@@ -37,7 +37,7 @@ def _and(items: list[str]) -> str:
 
 def _earlier_chat(conversation_context: str) -> str:
     if conversation_context and conversation_context != "No previous conversation.":
-        return f"Earlier in this chat (for context only):\n{conversation_context[-1500:]}\n\n"
+        return f"Earlier in this chat (background only; answer the latest question, not these):\n{conversation_context[-1500:]}\n\n"
     return ""
 
 
@@ -47,7 +47,11 @@ def _text_of(value: Any) -> str:
 
 def area_label(area: Any) -> Any:
     match = re.fullmatch(r"(.+?)\s*\((.+)\)", area) if isinstance(area, str) else None
-    return f"{match[1]} ({match[2].split(',')[0].strip()})" if match else area
+    if not match:
+        return area
+    code, first = match[1], match[2].split(",")[0].strip()
+    # A neighbourhood that only repeats the code ("Seksyen 16 (Seksyen 16 (Petaling Jaya))") adds nothing.
+    return code if first.casefold().startswith(code.casefold()) else f"{code} ({first})"
 
 
 def _without_technical(text: str, fallback: str) -> str:

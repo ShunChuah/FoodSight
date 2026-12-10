@@ -7,7 +7,7 @@ import FailureCard from "./FailureCard";
 import ErrorBoundary from "../ErrorBoundary";
 import UserQuestionBubble from "./UserQuestionBubble";
 import AIExplanationPanel from "../explanation/AIExplanationPanel";
-import { sendErrorText, submitChatQuery } from "../../services/submitChatQuery";
+import { prefetchLocation, sendErrorText, submitChatQuery } from "../../services/submitChatQuery";
 import { detailTabs, isGraphPending } from "../../services/detailsPresentation";
 import { hasMapView } from "../../services/mapPresentation";
 import { openReplies, repliesFor } from "../../services/quickReplies";
@@ -50,6 +50,11 @@ function ChatArea({
   const explanationTabs = explanationMessage ? tabsFor(explanationMessage) : [];
   const submissionInFlight = useRef(false);
   const wasSending = useRef(isSending);
+
+  // Ready the location before any "near me" question, when the user has already allowed it.
+  useEffect(() => {
+    prefetchLocation();
+  }, []);
 
   // A new answer with a map opens it straight away; answers already in a chat stay closed until asked for.
   useEffect(() => {

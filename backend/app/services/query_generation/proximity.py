@@ -75,10 +75,17 @@ def default_radius(query: str) -> int | None:
     return settings["default_radius_meters"]
 
 
+def _time_words() -> str:
+    # From the proximity policy: words after "at" that name a time, not a place.
+    return "".join(f"{re.escape(word)}|" for word in policy("proximity").get("time_words", []))
+
+
 def extract_explicit_location(user_query: str) -> str | None:
     match = re.search(
         (
             r"\b(?:near|in|at|around|within|close to)\s+"
+            # "at midnight" or "at 10pm" is a time, so the place is looked for further on.
+            rf"(?!(?:{_time_words()}\d{{1,2}}(?::\d{{2}})?\s*(?:am|pm)|\d{{1,2}}:\d{{2}})\b)"
             r"([a-z0-9][a-z0-9 .,'-]{1,80}?)"
             r"(?=\s+(?:for|with|under|below|above|that|serving|open|"
             r"by|ranked|sorted|ordered|compared|versus|vs|than|and|or|but|which|who|"

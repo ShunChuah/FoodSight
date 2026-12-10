@@ -7,36 +7,46 @@ from . import opening_hours
 from ...contracts import QueryPlan, RetrievalResult
 from ..maps.answer_map import answer_map, study_map
 from ..query_generation.coverage import outside_coverage
-from ..query_generation.proximity import default_radius
+from ..query_generation.proximity import coordinates_from_context, default_radius
 from ..query_generation.cypher_generation import (
     CUISINE_NAMES,
     INTENT_DEFAULTS,
     CypherResult,
+    RECOMMENDATION,
     RESTAURANT_DETAILS_FIELD,
     cuisine_labels,
     generate_cypher,
+    load_vocabulary,
     returns_restaurants,
 )
-from ..query_generation.scope import about_food
+from ..query_generation.cypher_validation import STAND_IN_SEARCH
+from ..query_generation.scope import about_food, food_words
 from ..shared.config import policy
 from ..shared.diagnostics import kg_debug, note_turn
+from ..maps.overlays import RADIUS_PARAMETERS
+from ..shared.graph_facts import landmark, largest_areas
 from ..shared.messages import response
 from ..shared.neo4j import execution_enabled
 from ..shared import progress
 from .answer_checks import asked_dish, serves_dish
-from .answer_text import TECHNICAL_WORDS
+from .answer_text import TECHNICAL_WORDS, area_label
+from . import clarification
+from .clarification import Clarification
 from .graph_reads import (
-    _anchor_question,
+    _area_parameters,
     _dish_places,
+    _matches_anywhere,
+    _named_place_id,
     _plain,
     _query_time,
     _relax,
     _run,
-    _unknown_area_question,
     _with_restaurant_details,
 )
+from .market_mix import analyse
 from .market_study import settings as market_settings, study
 from .opening_hours import _yesterday, open_now, time_asked
+from .presentation import distance_label
 from .ranking import candidate_pool, price_band, rank_for_intent, recommendation_intent, without_soft_filters
 
 
@@ -51,7 +61,9 @@ def query_graph(
     want_title: bool = False,
     may_clarify: bool = True,
     chat_state: str = "",
+    shown: tuple[str, ...] = (),
     loosened_plan: QueryPlan | None = None,
+    loosened_note: str | None = None,
 ) -> RetrievalResult:
     replies = replies if replies is not None else {}
     generate = partial(generate_cypher, user_query, conversation_context, location_context, deadline=deadline,
@@ -69,13 +81,22 @@ def query_graph(
         if retry.status == "clarify" and _same_options(retry.options):
             retry = generate(previous=("", NO_SECOND_QUESTION_ERROR), may_clarify=False)
         generated = retry if retry.status != "skipped_deadline" else generated
+    if generated.status == "rejected_validation" and generated.error == STAND_IN_SEARCH:
+        # The model searched text for a fact the graph does not record (a Michelin star): the answer is a decline,
+        # so no second model call is spent rewriting a query that cannot exist.
+        note_turn(outcome="declined: not recorded")
+        return RetrievalResult(status="unsupported", query_plan=QueryPlan(), message=UNSUPPORTED_REQUEST)
     if generated.status == "rejected_validation":
         retry = generate(previous=(generated.cypher or "", generated.error or ""), may_clarify=may_clarify)
         generated = _keep_details(retry, generated) if retry.status != "skipped_deadline" else generated
     note_turn(outcome=OUTCOMES.get(generated.status, generated.status))
     if generated.status == "clarify":
-        return _clarification(replies, generated.reply or "", generated.options)
+        return _ask(replies, clarification.from_model(generated.reply or "", generated.options))
     if generated.status == "explain":
+        # An explanation is for food and drink: one the model marks as about neither ("Who is Obama?") is out of scope.
+        # The model's judgement alone is not enough: an explanation full of food words is kept.
+        if not generated.food and food_words(generated.reply or "") < policy("coverage")["explanation_food_words"]:
+            return RetrievalResult(status="unsupported", query_plan=QueryPlan(), message=response("errors.out_of_scope"))
         return RetrievalResult(status="success", query_plan=QueryPlan(),
                                message=generated.reply)
     if generated.status == "cannot_answer":
@@ -93,16 +114,27 @@ def query_graph(
                                message=response("errors.validation" if status == "invalid_query" else "errors.retrieval"),
                                failure=None if status == "invalid_query" else _model_failure(generated.status))
 
-    plan = generated.plan
+    plan = _only_places_the_user_named(generated.plan, shown, user_query, conversation_context)
     note_turn(intent={name: value for name, value in plan.intent.items() if value != INTENT_DEFAULTS.get(name)})
     if not execution_enabled():
         return RetrievalResult(status="preview", query_plan=plan)
     progress.report_stage(progress.UNDERSTOOD, question_summary(plan, user_query))
-    progress.report_stage(progress.COMPARING if plan.intent.get("location_study") is True else progress.SEARCHING)
+    analysis = plan.intent.get("analysis", "none")
+    progress.report_stage(progress.COMPARING if plan.intent.get("location_study") is True or analysis != "none"
+                          else progress.SEARCHING)
+    if analysis in ("mix", "what_to_open", "pricing", "compare_areas"):
+        return _market_mix(plan, analysis, deadline, replies, generate)
     if plan.intent.get("location_study") is True:
         studied = _market_study(plan, generate, user_query, deadline)
         if studied is not None:
             return studied
+    # FR-50 checks that need no search: a named place not in the graph, a landmark meant but not named,
+    # an area name wider than one neighbourhood.
+    if may_clarify and loosened_plan is None:
+        asked = clarification.before_search(plan, coordinates_from_context(location_context) is not None, deadline,
+                                            user_query)
+        if asked:
+            return _ask(replies, asked)
     wanted = time_asked(plan.intent, opening_hours.now_local())
     best = _asks_best_rated(plan)
     intent = recommendation_intent(user_query, plan.intent, plan.cypher) if _discovery(plan) else None
@@ -138,16 +170,17 @@ def query_graph(
         relaxed = _relax(plan, deadline)
         if relaxed:
             plan, execution, widened = relaxed
-    budget_note = NO_BUDGET_PLACES if loosened_plan is not None else None
+    # Each rerun says why it was loosened; only the budget rerun owes the user a note.
+    budget_note = loosened_note
 
     rows = [{key: _plain(value) for key, value in row.items()} for row in execution.records]
     if radius:
         nearby = [row for row in rows if isinstance(row.get("distance_m"), (int, float)) and row["distance_m"] <= radius]
         note_turn(radius_added=radius)
         rows = nearby or rows
-    branches = _anchor_question(rows, deadline)
+    branches = clarification.after_search(rows, deadline)
     if branches:
-        return _clarification(replies, *branches)
+        return _ask(replies, branches)
     if rows and returns_restaurants(plan.cypher):
         pool = plan.result_limit * (OPEN_FIRST_POOL if prefer_open else 1)
         rows = _with_restaurant_details(rows if wanted or best or rank or meal else rows[:pool], deadline)
@@ -181,19 +214,44 @@ def query_graph(
         note_turn(budget_tier_dropped=True)
         looser = replace(plan, cypher=BUDGET_TIER.sub("true", BUDGET_PATTERN.sub("", plan.cypher)))
         loosened = query_graph(user_query, conversation_context, location_context, deadline=deadline,
-                               replies=replies, loosened_plan=looser)
+                               replies=replies, loosened_plan=looser, loosened_note=NO_BUDGET_PLACES)
         if loosened.records:
             return loosened
+    # A kind of place with too few places to fill an answer (one fine-dining place in PJ) widens to its related kinds;
+    # the ranking still puts the exact kind first and labels the others as alternatives.
+    related = _with_related_kinds(plan) if not rows and loosened_plan is None else None
+    if related is not None:
+        note_turn(kind_widened=True)
+        widened_kinds = query_graph(user_query, conversation_context, location_context, deadline=deadline,
+                                    replies=replies, loosened_plan=related)
+        if widened_kinds.records:
+            return widened_kinds
+    retyped = _areas_as_typed(plan, user_query) if not rows and loosened_plan is None else None
+    if retyped is not None:
+        note_turn(area_retyped=True)
+        rerun = query_graph(user_query, conversation_context, location_context, deadline=deadline,
+                            replies=replies, loosened_plan=retyped)
+        if rerun.records:
+            return rerun
     if not rows:
-        unknown_area = _unknown_area_question(plan, deadline, user_query, conversation_context)
+        unknown_area = clarification.after_empty(plan, user_query, conversation_context, deadline)
         if unknown_area:
-            return _clarification(replies, *unknown_area)
+            return _ask(replies, unknown_area)
         if re.search(r"COMPETES_WITH", plan.cypher):
-            return RetrievalResult(status="no_results", query_plan=plan, message=NO_COMPETITORS)
+            return _nearby_rivals(plan, deadline) or RetrievalResult(status="no_results", query_plan=plan,
+                                                                      message=NO_COMPETITORS)
         if filters_on_area(plan.cypher):
+            # Offer all of PJ only when PJ has a match; otherwise the wishes themselves clash.
+            if _matches_anywhere(plan, deadline) is False:
+                replies["quick_replies"] = list(generated.options)
+                return RetrievalResult(status="no_results", query_plan=plan,
+                                       message=response("clarify.no_match_anywhere"))
             replies["quick_replies"] = [SEARCH_ALL_PJ]
             return RetrievalResult(status="no_results", query_plan=plan,
                                    message=NO_MATCHES_IN_AREA if plan.business else NO_RESULTS_IN_AREA)
+        if shown and SHOWN_IDS.search(plan.cypher):
+            # A follow-up about the places just shown ("which ones are halal?"): none of them, not none anywhere.
+            return RetrievalResult(status="no_results", query_plan=plan, message=response("follow_up.none_of_shown"))
         return RetrievalResult(status="no_results", query_plan=plan, message=NO_RESULTS)
     notes = [_widened_note(widened)] if widened else []
     if not budget_note and rows and _discovery(plan) and plan.intent.get("budget") is True             and all(price_band(row) > 0 for row in rows):
@@ -202,11 +260,15 @@ def query_graph(
         notes.append(budget_note)
     if dish_message:
         notes.append(dish_message)
-    missing = _missing_places(rows, named_places(plan.parameters), user_query)
+    rows = _with_named_places(plan, rows, deadline)
+    missing = _missing_places(rows, named_places(plan), user_query)
     if missing:
         notes.append(f"I couldn't find {_join(missing)}, so I can't include {'it' if len(missing) == 1 else 'them'}.")
     if few_area_matches(plan, rows):
         replies["quick_replies"] = [SEARCH_ALL_PJ]
+    elif generated.options:
+        # An unclear question answered by its likeliest reading: the other readings are one tap away.
+        replies["quick_replies"] = list(generated.options)
     return RetrievalResult(
         status="success",
         query_plan=plan,
@@ -261,7 +323,15 @@ def _plural(kind: str) -> str:
 # What the app understood, in a few words for the processing card ("competition, SS 2, cafes").
 def question_summary(plan: QueryPlan, user_query: str) -> list[str]:
     words: list[str] = []
-    if plan.intent.get("location_study") is True:
+    if plan.intent.get("analysis") == "what_to_open":
+        words.append("what to open")
+    elif plan.intent.get("analysis") == "compare_areas":
+        words.append("area comparison")
+    elif plan.intent.get("analysis") == "pricing":
+        words.append("pricing")
+    elif plan.intent.get("analysis") == "mix":
+        words.append(f"{str(plan.intent.get('mix_by') or 'type').replace('_', ' ')} mix")
+    elif plan.intent.get("location_study") is True:
         words.append("where to open")
     elif plan.business:
         words.append("competition" if COMPETITOR_WORDS.search(user_query) or "COMPETES_WITH" in plan.cypher
@@ -294,7 +364,7 @@ def _dish_matches(rows: list[dict[str, Any]], plan: QueryPlan, user_query: str, 
     # A wider pool when the places must also be open at the time asked.
     limit = plan.result_limit * (OPEN_FIRST_POOL if wanted else 1)
     found = _dish_places(dish, cuisine_labels()[CUISINE_NAMES].get(dish), _area_pattern(plan), budget,
-                         limit, deadline, _search_circle(plan))
+                         limit, deadline, _search_circle(plan, rows, user_query, deadline))
     found = _with_restaurant_details(found, deadline) if found else []
     if wanted:
         found = [row for row in found
@@ -322,13 +392,25 @@ def _area_pattern(plan: QueryPlan) -> str | None:
     return None
 
 
-# The user's position and search radius when the query keeps to a distance ("near me"), so the dish search does too.
-def _search_circle(plan: QueryPlan) -> tuple[float, float, float] | None:
+# The circle the query keeps to, so the dish search keeps to it too: the user's position ("near me") or the named
+# landmark ("within 2km of Paradigm Mall", the one the results are near), with the query's radius, or the radius the
+# question implies when it gave none.
+def _search_circle(plan: QueryPlan, rows: list[dict[str, Any]] | None = None, question: str = "",
+                   deadline: float | None = None) -> tuple[float, float, float] | None:
+    def number(value: Any) -> bool:
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+
     match = re.search(r"\bdistance_m\s*<=\s*\$(\w+)", plan.cypher)
     values = [plan.parameters.get(name) for name in ("latitude", "longitude", match.group(1) if match else "")]
-    if all(isinstance(value, (int, float)) and not isinstance(value, bool) for value in values):
+    if all(number(value) for value in values):
         return values[0], values[1], values[2]
-    return None
+    ids = [row["restaurant_id"] for row in rows or [] if row.get("restaurant_id") is not None]
+    found = landmark(plan.intent.get("near"), ids, _query_time(deadline))
+    if not found:
+        return None
+    radius = next((plan.parameters[name] for name in RADIUS_PARAMETERS if number(plan.parameters.get(name))), None)
+    radius = radius or default_radius(question)
+    return (found["latitude"], found["longitude"], radius) if radius else None
 
 
 NO_STUDY_AREAS = ("I couldn't find enough restaurants in those areas to compare. Try another area, or ask about all "
@@ -386,17 +468,136 @@ def _market_study(plan: QueryPlan, generate: Callable[..., CypherResult], user_q
     plan = replace(plan, business=True)
     if not areas:
         return RetrievalResult(status="no_results", query_plan=plan, message=NO_STUDY_AREAS)
+    if len(areas) == 1:
+        areas = [_with_concept_gaps(areas[0], plan.intent.get("category"), deadline)]
     # The study keeps only the figures it compares, so the map's place cards read the full details.
     places = _with_restaurant_details(places, deadline) or places
     return RetrievalResult(status="success", query_plan=plan, records=areas,
-                           map_result=study_map(areas, competitors, places, timeout_seconds=_query_time(deadline)))
+                           map_result=study_map(areas, competitors, places, timeout_seconds=_query_time(deadline),
+                                                clusters=True))
+
+
+
+
+# A mix or what-to-open question runs the app's own analysis; the model's query is not used.
+def _market_mix(plan: QueryPlan, analysis: str, deadline: float | None, replies: dict,
+                generate: Callable[..., CypherResult] | None = None) -> RetrievalResult:
+    competitors = None
+    if analysis == "pricing":
+        # Pricing reads the concept's direct competitors from the model's query, as a location study does,
+        # and sends a query that is not a competitor list back once.
+        issue = _competitor_query_issue(plan.cypher)
+        if issue and generate:
+            retry = generate(previous=(plan.cypher, issue))
+            if retry.status == "success" and retry.plan and not _competitor_query_issue(retry.plan.cypher):
+                plan, issue = replace(retry.plan, intent=plan.intent), None
+        note_turn(cypher=plan.cypher, competitor_query_issue=issue)
+        if issue:
+            return RetrievalResult(status="no_results", query_plan=plan, message=NO_PRICING_CONCEPT)
+        execution = _run(plan, deadline, more_candidates=True, pool=market_settings()["max_competitors"])
+        if execution.status != "success":
+            return RetrievalResult(status="execution_error", query_plan=plan, message=execution.message,
+                                   failure=_search_failure(execution.status))
+        competitors = [row["restaurant_id"] for row in execution.records if row.get("restaurant_id") is not None]
+        if not competitors:
+            return RetrievalResult(status="no_results", query_plan=plan, message=NO_PRICING_CONCEPT)
+    found = analyse(analysis, plan.intent.get("areas") or [], timeout_seconds=_query_time(deadline),
+                    mix_by=plan.intent.get("mix_by") or "type", category=plan.intent.get("category"),
+                    competitor_ids=competitors, focus=plan.intent.get("focus") or [])
+    note_turn(business=True, analysis=analysis, rows=len(found[0]) if found else None)
+    if found is None:
+        return RetrievalResult(status="execution_error", query_plan=plan, message=response("errors.retrieval"),
+                               failure="search")
+    rows, places = found
+    if not rows and analysis == "compare_areas":
+        return RetrievalResult(status="no_results", query_plan=plan, message=NO_COMPARE_GROUP)
+    if not rows:
+        examples = [area_label(name) for name in largest_areas(3, timeout_seconds=_query_time(deadline))]
+        message = "I couldn't find that area in Petaling Jaya." + (
+            f" Try an area such as {_join(examples)}." if examples else "")
+        return RetrievalResult(status="no_results", query_plan=plan, message=message)
+    plan = replace(plan, business=plan.business or analysis in ("what_to_open", "pricing"))
+    area = rows[0]["area_name"]
+    where = f" in {area_label(area)}" if area else " in PJ"
+    if analysis == "what_to_open":
+        top = next((row["group"] for row in rows if row.get("role") == "Top opportunity"), None)
+        replies["quick_replies"] = [f"Which area in PJ suits a new {top} outlet?"] if top else []
+    elif analysis in ("pricing", "compare_areas"):
+        replies["quick_replies"] = []
+    else:
+        replies["quick_replies"] = [f"What kind of restaurant should I open{where}?"]
+    places = _with_restaurant_details(places, deadline) or places if places else []
+    # Compared areas take their rank colours; an analysed area its own.
+    outline = [{"area_name": name, "rank": rank} if analysis == "compare_areas" else
+               {"area_name": name, "role": "Analysed area"} for rank, name in enumerate(rows[0]["area_names"], 1)]
+    left_out = rows[0]["areas_left_out"]
+    note = (f"I looked at {area_label(area)} here. Ask about {' and '.join(left_out)} on its own to see it too."
+            if left_out else None)
+    return RetrievalResult(status="success", query_plan=plan, records=rows, message=note,
+                           map_result=study_map(outline, [], places, timeout_seconds=_query_time(deadline)))
+
+
+# One named area answers "is it good for X" and "what kind of X would do well": its assessment also lists the
+# concepts of that kind it lacks, from the what-to-open analysis.
+def _with_concept_gaps(area: dict[str, Any], category: str | None, deadline: float | None) -> dict[str, Any]:
+    found = analyse("what_to_open", [area["area_name"]], timeout_seconds=_query_time(deadline), category=category)
+    gaps = [row for row in (found[0] if found else [])
+            if row.get("role") == "Top opportunity" and row.get("signal") != "In line with PJ"]
+    if not gaps:
+        return area
+    terms = (RECOMMENDATION["categories"].get(category) or {}).get("terms") or []
+    return {**area, "concept_gaps": gaps, "concept_kind": terms[1] if len(terms) > 1 else None}
+
+
+NO_COMPARE_GROUP = ("I couldn't tell what to compare the areas on. Try, for example, \"Which areas have the most "
+                    "places for students?\" or \"Which areas have the most offices nearby?\"")
+NO_PRICING_CONCEPT = ("I couldn't tell which kind of place to price. Tell me the concept, for example \"How should I "
+                      "price a Japanese restaurant in SS 2?\"")
+# A place in no food cluster has no recorded competitors: the nearest places that share a cuisine with it.
+NEARBY_RIVALS = """
+MATCH (t:Restaurant)
+OPTIONAL MATCH (t)-[:LOCATED_IN]->(:Location)-[:IN_AREA]->(ta:Area)
+WITH t, toLower(t.name + ' ' + coalesce(ta.name, '')) AS label
+WHERE all(word IN $name_words WHERE label CONTAINS word)
+WITH t LIMIT 1
+MATCH (t)-[:LOCATED_IN]->(tl:Location)
+MATCH (t)-[:SERVES]->(:Cuisine)<-[:SERVES]-(r:Restaurant {counted_as_open: true})-[:LOCATED_IN]->(l:Location)
+WHERE r <> t
+WITH DISTINCT t, r, point.distance(point({latitude: l.latitude, longitude: l.longitude}),
+                                   point({latitude: tl.latitude, longitude: tl.longitude})) AS distance_m
+WHERE distance_m <= $radius_m
+RETURN r.restaurant_id AS restaurant_id, t.restaurant_id AS anchor_id, t.name AS competitor_of,
+       round(distance_m) AS distance_m
+ORDER BY distance_m
+LIMIT 5
+""".strip()
+NEARBY_RIVALS_NOTE = ("It has no competitors recorded in its food cluster, so these are the nearest places within "
+                      "{radius} that serve the same cuisine.")
+
+
+def _nearby_rivals(plan: QueryPlan, deadline: float | None) -> RetrievalResult | None:
+    words = plan.parameters.get("name_words")
+    if not isinstance(words, list) or not words:
+        return None
+    radius = market_settings()["fallback_competitor_radius_m"]
+    plan = replace(plan, cypher=NEARBY_RIVALS, parameters={"name_words": words, "radius_m": radius})
+    execution = _run(plan, deadline)
+    if execution.status != "success" or not execution.records:
+        return None
+    rows = _with_restaurant_details([{key: _plain(value) for key, value in row.items()} for row in execution.records],
+                                    deadline)
+    return RetrievalResult(status="success", query_plan=plan, records=rows,
+                           message=NEARBY_RIVALS_NOTE.format(radius=distance_label(radius)),
+                           map_result=answer_map(plan, rows, area_filter=False, timeout_seconds=_query_time(deadline)))
 
 
 ALL_MATCHES = 1000
 BUDGET_TIER = re.compile(r"\b\w+\.tier\s*=\s*'budget'|\b\w+\.tier\s+IN\s+\[\s*'budget'\s*\]", re.IGNORECASE)
 BUDGET_PATTERN = re.compile(r"\s*\{\s*tier\s*:\s*'budget'\s*\}")
-NO_BUDGET_PLACES = ("I couldn't find budget-priced places (under RM20) for that, so these are the most affordable ones "
-                    "I found.")
+# The budget tier ends where the mid tier starts, as the graph's tiers are set (categories.json).
+BUDGET_CEILING = load_vocabulary()["columns"]["price_range.tier"]["values"]["mid"]["min_price"]
+NO_BUDGET_PLACES = (f"I couldn't find budget-priced places (under RM{BUDGET_CEILING}) for that, so these are the most "
+                    "affordable ones I found.")
 
 
 # A budget tier the user only wished for (cheap) with no price given.
@@ -424,7 +625,7 @@ def _asks_best_rated(plan: QueryPlan) -> bool:
 
 def _discovery(plan: QueryPlan) -> bool:
     return (returns_restaurants(plan.cypher) and not plan.business
-            and RESTAURANT_DETAILS_FIELD not in plan.requested_fields and not named_places(plan.parameters))
+            and RESTAURANT_DETAILS_FIELD not in plan.requested_fields and not named_places(plan))
 
 
 def _well_reviewed(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -465,7 +666,13 @@ def _whole_word_matches(rows: list[dict[str, Any]], plan: QueryPlan) -> list[dic
     return exact or rows
 
 
-def named_places(parameters: dict[str, Any] | None) -> list[list[str]]:
+# The places a comparison names: what the model read from the question (intent places), else the $places list.
+def named_places(plan: QueryPlan) -> list[list[str]]:
+    places = (plan.intent or {}).get("places") or []
+    return places if len(places) >= 2 else _parameter_places(plan.parameters)
+
+
+def _parameter_places(parameters: dict[str, Any] | None) -> list[list[str]]:
     for value in (parameters or {}).values():
         if isinstance(value, list) and len(value) >= 2 and all(
                 isinstance(words, list) and words and all(isinstance(word, str) for word in words) for words in value):
@@ -473,14 +680,106 @@ def named_places(parameters: dict[str, Any] | None) -> list[list[str]]:
     return []
 
 
+def _matches_words(row: dict[str, Any], words: list[str]) -> bool:
+    label = re.sub(r"[\s'’]", "", f"{row.get('restaurant_name', '')} {row.get('area', '')}".casefold())
+    return all(re.sub(r"[\s'’]", "", word.casefold()) in label for word in words)
+
+
+# Whether a row is the one restaurant the question names (intent places, or the $name_words convention).
+def is_the_named_place(plan: QueryPlan, row: dict[str, Any]) -> bool:
+    places = (plan.intent or {}).get("places") or []
+    words = plan.parameters.get("name_words")
+    if not places and isinstance(words, list) and words and all(isinstance(word, str) for word in words):
+        places = [words]
+    return len(places) == 1 and _matches_words(row, places[0])
+
+
+# Every place a comparison names takes part, whatever query the model wrote: one it left out (five ZUS branches
+# filling the LIMIT, or a name it never searched) is looked up in the graph by itself.
+def _with_named_places(plan: QueryPlan, rows: list[dict[str, Any]], deadline: float | None) -> list[dict[str, Any]]:
+    added = []
+    for words in named_places(plan):
+        if any(_matches_words(row, words) for row in rows):
+            continue
+        found = _named_place_id(words, deadline)
+        if found is not None:
+            added += _with_restaurant_details([{"restaurant_id": found}], deadline)
+    if not added:
+        return rows
+    # Room for each named place: the most-reviewed of the others give way.
+    return [*rows[:max(1, plan.result_limit - len(added))], *added]
+
+
+# The words of a place as the user typed them, or None: "mcdonalds" finds "McDonald's", "zus coffee" "ZUS  Coffee".
+def _typed(words: list[str], text: str) -> str | None:
+    found = re.search(r"\W*".join("['’]?".join(map(re.escape, word)) for word in words), text, re.IGNORECASE)
+    return found.group(0) if found else None
+
+
+# Intent places are the places the user names. A model that copies the places the chat just showed into them turns
+# "what about halal ones?" into a comparison that brings back the places the new filter left out, so a place the
+# app showed stays only when the user typed it, in this question or an earlier one.
+def _only_places_the_user_named(plan: QueryPlan, shown: tuple[str, ...], question: str,
+                                conversation_context: str) -> QueryPlan:
+    places = (plan.intent or {}).get("places") or []
+    if not places or not shown:
+        return plan
+    typed = "\n".join([question, *re.findall(r"^User:\s*(.+)$", conversation_context or "", flags=re.MULTILINE)])
+    kept = [words for words in places if _typed(words, typed)
+            or not any(_matches_words({"restaurant_name": name}, words) for name in shown)]
+    if len(kept) == len(places):
+        return plan
+    kg_debug("Places shown earlier, not named by the user", [words for words in places if words not in kept])
+    return replace(plan, intent={**plan.intent, "places": kept})
+
+
+KIND_FILTER = re.compile(r"\b(\w+)\.restaurant_type\s*(?:=\s*'([^']+)'|IN\s*\[([^\]]*)\])", re.IGNORECASE)
+
+
+# The query with its kind-of-place filter widened to the category's related kinds (policy recommendation), or None
+# when the query does not filter on exactly that category's kinds.
+def _with_related_kinds(plan: QueryPlan) -> QueryPlan | None:
+    entry = policy("recommendation")["categories"].get(plan.intent.get("category"))
+    if not entry or not entry.get("related") or not returns_restaurants(plan.cypher):
+        return None
+    kinds = list(dict.fromkeys([*entry["types"], *entry["related"]]))
+
+    def widen(found: re.Match) -> str:
+        named = [found[2]] if found[2] else re.findall(r"'([^']+)'", found[3] or "")
+        if not named or not set(named) <= set(entry["types"]):
+            return found[0]
+        return f"{found[1]}.restaurant_type IN [{', '.join(repr(kind) for kind in kinds)}]"
+
+    cypher = KIND_FILTER.sub(widen, plan.cypher)
+    return replace(plan, cypher=cypher) if cypher != plan.cypher else None
+
+
+SHOWN_IDS = re.compile(r"\brestaurant_id\s+IN\s+\[\s*\d", re.IGNORECASE)
+
+
+def _said(text: str, question: str) -> bool:
+    return re.sub(r"\s+", "", str(text)).casefold() in re.sub(r"\s+", "", question).casefold()
+
+
+# The user's own words win over the model's copy of them: an area parameter the question never says ("seksyon 17")
+# while the intent read one area the question does say ("Seksyen 17") is the model's typo, not an unknown area.
+def _areas_as_typed(plan: QueryPlan, question: str) -> QueryPlan | None:
+    said = [area for area in plan.intent.get("areas") or [] if _said(area, question)]
+    if len(said) != 1:
+        return None
+    fixed = {name: said[0] for name, value, how in _area_parameters(plan)
+             if how != "pattern" and not _said(value, question) and value.casefold() != said[0].casefold()}
+    return replace(plan, parameters={**plan.parameters, **fixed}) if fixed else None
+
+
 def _missing_places(rows: list[dict[str, Any]], places: list[list[str]], question: str) -> list[str]:
-    labels = [f"{row.get('restaurant_name', '')} {row.get('area', '')}".casefold() for row in rows]
     missing = []
     for words in places:
-        if not any(all(word.casefold() in label for word in words) for label in labels):
-            typed = re.search(r"\W*".join(re.escape(word) for word in words), question, re.IGNORECASE)
+        if not any(_matches_words(row, words) for row in rows):
+            # Only a name the user typed is reported, as typed.
+            typed = _typed(words, question)
             if typed:
-                missing.append(typed.group(0))
+                missing.append(typed)
     return missing
 
 
@@ -490,7 +789,7 @@ def _join(names: list[str]) -> str:
 
 def few_area_matches(plan: QueryPlan, rows: list[dict[str, Any]]) -> bool:
     return (0 < len(rows) < min(FEW_RESULTS, plan.result_limit) and returns_restaurants(plan.cypher) and filters_on_area(plan.cypher)
-            and RESTAURANT_DETAILS_FIELD not in plan.requested_fields and not named_places(plan.parameters))
+            and RESTAURANT_DETAILS_FIELD not in plan.requested_fields and not named_places(plan))
 
 
 def _widened_note(radius: int) -> str:
@@ -525,11 +824,12 @@ FILLER_WORDS = {"the", "a", "an", "one", "branch", "outlet", "in", "at", "yes", 
 # A clarification whose option the question already names ("ZUS Coffee SS2") is not worth asking.
 def _already_said(question: str, options: tuple[str, ...] | list[str]) -> bool:
     asked = re.sub(r"[^a-z0-9]", "", question.lower())
+    named = 0
     for option in options or ():
         words = [word for word in re.findall(r"[a-z0-9]+", option.lower()) if word not in FILLER_WORDS]
-        if len(words) >= 2 and all(word in asked for word in words):
-            return True
-    return False
+        named += len(words) >= 2 and all(word in asked for word in words)
+    # Several options named in the question are the ambiguity itself ("Japanese Chinese food").
+    return named == 1
 
 
 SAME_OPTIONS_ERROR = ("Your options meant the same thing in different words. Offer readings that lead to different "
@@ -549,6 +849,12 @@ def _same_options(options: tuple[str, ...] | list[str]) -> bool:
         words = {SAME_MEANING.get(word, word) for word in re.findall(r"[a-z]+", option.lower())}
         keys.append(frozenset(words - OPTION_WORDS - {""}))
     return any(keys[i] and keys[i] == keys[j] for i in range(len(keys)) for j in range(i + 1, len(keys)))
+
+
+# Every clarifying question goes through here, so the turn log says which FR-50 check asked it.
+def _ask(replies: dict, asked: Clarification) -> RetrievalResult:
+    note_turn(clarification=f"{asked.kind}: {asked.check}")
+    return _clarification(replies, asked.question, asked.options)
 
 
 def _clarification(replies: dict, question: str, options: tuple[str, ...] | list[str]) -> RetrievalResult:
@@ -601,7 +907,7 @@ def _open_first_ranked(row: dict[str, Any]) -> tuple[bool, int, bool]:
 def _prefers_open(plan: QueryPlan) -> bool:
     planning = plan.intent.get("time") == "later" or plan.intent.get("day", "today") != "today"
     return not (planning or RESTAURANT_DETAILS_FIELD in plan.requested_fields
-                or len(named_places(plan.parameters)) >= 2)
+                or len(named_places(plan)) >= 2)
 
 
 COMPETITOR_WORDS = re.compile(r"\bcompet\w*|\brivals?\b", re.IGNORECASE)

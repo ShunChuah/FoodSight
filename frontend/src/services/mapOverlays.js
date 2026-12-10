@@ -1,15 +1,18 @@
-const GEOMETRY_TYPES = { area: ["Polygon", "MultiPolygon"], radius: ["Point"], density: ["MultiPoint"] };
+const GEOMETRY_TYPES = { area: ["Polygon", "MultiPolygon"], radius: ["Point"], density: ["MultiPoint"], clusters: ["MultiPoint"] };
 
 export const OVERLAY_GROUPS = [
   { id: "areas", kind: "area", label: "Area boundaries" },
   { id: "radius", kind: "radius", label: "Search radius" },
   { id: "density", kind: "density", label: "Competitor density" },
+  { id: "clusters", kind: "clusters", label: "Restaurant clusters" },
 ];
 
 const FIRST_ROLES = /^(Best Overall Opportunity|Best Fit|Strongest Existing Market|Area Assessment)$/;
 const RANK_COLORS = ["#16a34a", "#2563eb", "#9333ea", "#0891b2", "#ca8a04"];
 export const SEARCHED_AREA_COLOR = "#ff6129";
 export const RADIUS_COLOR = "#2563eb";
+export const DENSITY_COLOR = "#dc2626";
+export const CLUSTER_COLOR = "#7c3aed";
 
 const FACTS = {
   role: ["Role", (value) => value],
@@ -64,7 +67,8 @@ export function legendEntries(mapData) {
   for (const overlay of mapOverlays(mapData)) {
     if (overlay.kind === "area") entries.push({ id: overlay.id, color: areaColor(overlay), label: overlay.properties?.role ? `${overlay.label}: ${overlay.properties.role}` : overlay.label });
     if (overlay.kind === "radius") entries.push({ id: overlay.id, color: RADIUS_COLOR, label: overlay.properties?.radius_m ? `${overlay.label} (${FACTS.radius_m[1](overlay.properties.radius_m)})` : overlay.label });
-    if (overlay.kind === "density") entries.push({ id: overlay.id, color: "#dc2626", label: overlay.label });
+    if (overlay.kind === "density") entries.push({ id: overlay.id, color: DENSITY_COLOR, label: overlay.label });
+    if (overlay.kind === "clusters") entries.push({ id: overlay.id, color: CLUSTER_COLOR, label: overlay.label });
   }
   return entries;
 }

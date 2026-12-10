@@ -152,6 +152,8 @@ def validate_cypher(
             "column naming its group: WITH tier, collect(r)[0..1] AS picks UNWIND picks AS r "
             "RETURN r.restaurant_id AS restaurant_id, tier.",
         )
+    if _searches_text_for_a_word(cypher, variable_labels):
+        return False, STAND_IN_SEARCH
     doubled = _one_node_two_names(cypher, variable_labels)
     if doubled:
         return (
@@ -163,6 +165,28 @@ def validate_cypher(
             "AND 'Good for Children' IN facilities.",
         )
     return True, None
+
+
+STAND_IN_SEARCH = (
+    "Do not search restaurant names or review text for a written word: that stands in for information the graph does "
+    "not record (an award, a guide, a feature) and finds nothing. A place or dish the user names goes in a parameter "
+    "($name_words, $places, $dish).")
+TEXT_MATCH = r"\s*(?:CONTAINS|STARTS\s+WITH|ENDS\s+WITH|=~)\s*'[^']"
+
+
+# "toLower(coalesce(r.name, '')) CONTAINS 'michelin'", or review text searched for it: free text matched against a
+# word written into the query. Names and dishes the user gives always arrive as parameters, so a written word is a
+# guessed stand-in for a fact the graph does not hold.
+def _searches_text_for_a_word(cypher: str, variable_labels: dict[str, str]) -> bool:
+    for variable, label in variable_labels.items():
+        v = re.escape(variable)
+        if label == "Restaurant" and re.search(rf"\b{v}\.(?:name|brand)\s*(?:,\s*''\s*)?\)*{TEXT_MATCH}", cypher,
+                                               flags=re.IGNORECASE):
+            return True
+        if label == "Review" and re.search(rf"\b{v}\.text\b", cypher) and re.search(TEXT_MATCH, cypher,
+                                                                                  flags=re.IGNORECASE):
+            return True
+    return False
 
 
 # "f.name IN [parking...]" and later "'Good for Children' IN [f.name]" ask one node to have two names at once.

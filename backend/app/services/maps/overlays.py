@@ -4,15 +4,17 @@ import re
 from typing import Any
 
 from ...contracts import MapOverlay, QueryPlan
+from ..shared.graph_facts import landmark
 from ..shared.neo4j import execute_cypher
 
 logger = logging.getLogger(__name__)
 
 MAX_AREAS = 10
 AREA_BOUNDARIES = "MATCH (a:Area) WHERE a.boundary_geojson IS NOT NULL RETURN a.name AS name, a.boundary_geojson AS boundary"
+# The competitors inside the areas on the map; the study compares all of PJ's, but the map shows only these.
 PLACE_POINTS = """
-MATCH (r:Restaurant)-[:LOCATED_IN]->(l:Location)
-WHERE r.restaurant_id IN $ids AND l.latitude IS NOT NULL AND l.longitude IS NOT NULL
+MATCH (r:Restaurant)-[:LOCATED_IN]->(l:Location)-[:IN_AREA]->(a:Area)
+WHERE r.restaurant_id IN $ids AND a.name IN $areas AND l.latitude IS NOT NULL AND l.longitude IS NOT NULL
 RETURN l.latitude AS latitude, l.longitude AS longitude
 """.strip()
 ANCHOR_POINT = """
@@ -20,6 +22,16 @@ MATCH (t:Restaurant {restaurant_id: $id})-[:LOCATED_IN]->(l:Location)
 RETURN t.name AS name, l.latitude AS latitude, l.longitude AS longitude
 LIMIT 1
 """.strip()
+# Every restaurant in the food clusters that reach into the areas (all of PJ when no area is named), as heatmap points.
+CLUSTER_POINTS = """
+MATCH (c:Cluster)
+WHERE $areas = [] OR EXISTS { MATCH (c)-[:SPANS]->(a:Area) WHERE a.name IN $areas }
+MATCH (r:Restaurant {counted_as_open: true})-[:IN_CLUSTER]->(c)
+MATCH (r)-[:LOCATED_IN]->(l:Location)
+WHERE l.latitude IS NOT NULL AND l.longitude IS NOT NULL
+RETURN count(DISTINCT c) AS clusters, collect([round(l.longitude, 5), round(l.latitude, 5)]) AS points
+""".strip()
+READS_CLUSTERS = re.compile(r":\s*(?:Cluster\b|IN_CLUSTER\b|SPANS\b)")
 STUDY_FIGURES = ("restaurants", "competitors", "competitor_share", "area_price")
 RADIUS_PARAMETERS = ("radius_m", "default_radius_m")
 
@@ -72,7 +84,7 @@ def _point(latitude: Any, longitude: Any) -> dict[str, Any] | None:
 
 
 def study_overlays(areas: list[dict[str, Any]], competitor_ids: list[Any],
-                   timeout_seconds: float | None = None) -> list[MapOverlay]:
+                   timeout_seconds: float | None = None, clusters: bool = False) -> list[MapOverlay]:
     boundaries = _area_boundaries(timeout_seconds)
     overlays = []
     for rank, area in enumerate(areas, start=1):
@@ -83,13 +95,34 @@ def study_overlays(areas: list[dict[str, Any]], competitor_ids: list[Any],
         overlay = _area(area["area_name"], boundaries, properties)
         if overlay:
             overlays.append(overlay)
+    # Food hotspots only where they answer the question: choosing a location.
+    hotspots = cluster_overlay([area["area_name"] for area in areas], timeout_seconds) if clusters else None
+    if hotspots:
+        overlays.append(hotspots)
     if competitor_ids:
         points = [[round(row["longitude"], 5), round(row["latitude"], 5)]
-                  for row in _query(PLACE_POINTS, {"ids": competitor_ids}, timeout_seconds)]
+                  for row in _query(PLACE_POINTS, {"ids": competitor_ids,
+                                                   "areas": [area["area_name"] for area in areas]}, timeout_seconds)]
         if points:
             overlays.append(MapOverlay("density:competitors", "density", "Competitor density",
                                        {"type": "MultiPoint", "coordinates": points}, {"places": len(points)}))
     return overlays
+
+
+# Food hotspots (DBSCAN clusters of restaurants) as a heatmap; None when there are none.
+def cluster_overlay(area_names: list[str], timeout_seconds: float | None = None) -> MapOverlay | None:
+    # An optional layer: when it cannot be read, the map keeps its other overlays.
+    try:
+        found = _query(CLUSTER_POINTS, {"areas": area_names}, timeout_seconds)
+    except OverlayError:
+        logger.warning("Food clusters could not be read for the map")
+        return None
+    row = found[0] if found else {}
+    if not row.get("points"):
+        return None
+    return MapOverlay("clusters:restaurants", "clusters", "Restaurant clusters",
+                      {"type": "MultiPoint", "coordinates": row["points"]},
+                      {"clusters": row["clusters"], "places": len(row["points"])})
 
 
 def answer_overlays(plan: QueryPlan, rows: list[dict[str, Any]], *, area_filter: bool,
@@ -104,6 +137,11 @@ def answer_overlays(plan: QueryPlan, rows: list[dict[str, Any]], *, area_filter:
                  for rank, row in enumerate(compared[:MAX_AREAS], start=1)]
         found += [_area(name, boundaries, {}) for name in searched[:MAX_AREAS]]
         overlays += [overlay for overlay in found if overlay]
+    # A query that reads the food clusters themselves ("biggest food hubs") shows them as the heatmap.
+    if READS_CLUSTERS.search(plan.cypher or ""):
+        hotspots = cluster_overlay([], timeout_seconds)
+        if hotspots:
+            overlays.append(hotspots)
     centre = _search_centre(plan, rows, timeout_seconds)
     if centre:
         overlays.append(centre)
@@ -118,12 +156,16 @@ def _search_centre(plan: QueryPlan, rows: list[dict[str, Any]], timeout_seconds:
     if point:
         return MapOverlay("radius:user", "radius", "Your location", point, properties)
     anchors = list(dict.fromkeys(row["anchor_id"] for row in rows if row.get("anchor_id") is not None))
-    if len(anchors) != 1:
-        return None
-    found = _query(ANCHOR_POINT, {"id": anchors[0]}, timeout_seconds)
-    point = _point(found[0].get("latitude"), found[0].get("longitude")) if found else None
-    return MapOverlay("radius:anchor", "radius", found[0].get("name") or "Search centre", point, properties) \
-        if point else None
+    if len(anchors) == 1:
+        found = _query(ANCHOR_POINT, {"id": anchors[0]}, timeout_seconds)
+        point = _point(found[0].get("latitude"), found[0].get("longitude")) if found else None
+        return MapOverlay("radius:anchor", "radius", found[0].get("name") or "Search centre", point, properties) \
+            if point else None
+    # A named landmark ("near 1 Utama"): the one the results are near, the same one the dish search keeps to.
+    ids = list(dict.fromkeys(row["restaurant_id"] for row in rows if row.get("restaurant_id") is not None))
+    found = landmark((plan.intent or {}).get("near"), ids, timeout_seconds) if ids else None
+    point = _point(found.get("latitude"), found.get("longitude")) if found else None
+    return MapOverlay("radius:landmark", "radius", found["name"], point, properties) if point else None
 
 
 # An overlay that cannot be built never costs the answer its markers: the map shows them alone and says so.

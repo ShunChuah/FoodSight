@@ -36,20 +36,32 @@
     },
     {
       "question": "What is the average rating in each price tier?",
-      "cypher": "MATCH (r:Restaurant {counted_as_open: true})-[:PRICED_AT]->(p:PriceRange)\nOPTIONAL MATCH (r)-[:HAS_RATING]->(rt:Rating)\nRETURN p.tier AS price_tier, count(DISTINCT r) AS restaurants, round(avg(rt.rating_score) * 10) / 10 AS average_rating\nORDER BY average_rating DESC\nLIMIT 5",
-      "parameters": {}
+      "cypher": "MATCH (a:Area) RETURN count(a) AS areas",
+      "parameters": {},
+      "intent": {
+        "analysis": "mix",
+        "mix_by": "price_tier"
+      }
     },
     {
       "question": "Give me a quick snapshot of the food scene in Damansara Utama.",
-      "cypher": "MATCH (r:Restaurant {counted_as_open: true})-[:LOCATED_IN]->(:Location)-[:IN_AREA]->(a:Area)\nWHERE toLower(a.name) CONTAINS toLower($place)\nOPTIONAL MATCH (r)-[:HAS_RATING]->(rt:Rating)\nOPTIONAL MATCH (r)-[:PRICED_AT]->(p:PriceRange)\nWITH a, count(DISTINCT r) AS restaurants, round(avg(rt.rating_score), 1) AS average_rating,\n     round(avg(p.avg_meal_price)) AS average_meal_price\nRETURN a.name AS area_name, restaurants, average_rating, average_meal_price,\n       COLLECT { MATCH (x:Restaurant {counted_as_open: true})-[:LOCATED_IN]->(:Location)-[:IN_AREA]->(a)\n                 MATCH (x)-[:SERVES]->(c:Cuisine)\n                 WITH c.name AS cuisine, count(DISTINCT x) AS places ORDER BY places DESC LIMIT 5\n                 RETURN cuisine + ' (' + toString(places) + ')' } AS top_cuisines\nLIMIT 1",
-      "parameters": {
-        "place": "Damansara Utama"
+      "cypher": "MATCH (a:Area) RETURN count(a) AS areas",
+      "parameters": {},
+      "intent": {
+        "analysis": "mix",
+        "areas": [
+          "Damansara Utama"
+        ]
       }
     },
     {
       "question": "What share of PJ's restaurants serve Chinese, Malay, Indian and Western food?",
-      "cypher": "MATCH (x:Restaurant {counted_as_open: true})\nWITH count(x) AS pj_restaurants\nMATCH (r:Restaurant {counted_as_open: true})-[:SERVES]->(c:Cuisine)\nWITH pj_restaurants, r, CASE WHEN c.name STARTS WITH 'Chinese' THEN 'Chinese' WHEN c.name = 'Malay' THEN 'Malay'\n     WHEN c.name IN ['Indian', 'Indian Muslim'] THEN 'Indian' WHEN c.category = 'Western' THEN 'Western' END AS cuisine\nWHERE cuisine IS NOT NULL\nWITH pj_restaurants, cuisine, count(DISTINCT r) AS restaurants\nRETURN cuisine, restaurants, round(100.0 * restaurants / pj_restaurants, 1) AS share_pct\nORDER BY restaurants DESC\nLIMIT 4",
-      "parameters": {}
+      "cypher": "MATCH (a:Area) RETURN count(a) AS areas",
+      "parameters": {},
+      "intent": {
+        "analysis": "mix",
+        "mix_by": "cuisine"
+      }
     },
     {
       "question": "Who are the competitors of Village Park Restaurant?",
@@ -78,7 +90,7 @@
     },
     {
       "question": "Lunch near Paradigm Mall",
-      "cypher": "MATCH (r:Restaurant {counted_as_open: true})-[n:NEAR]->(np:NearbyPlace {kind: 'mall'})\nWHERE toLower(np.name) CONTAINS toLower($place)\nRETURN r.restaurant_id AS restaurant_id, round(n.distance_m) AS distance_m\nORDER BY distance_m\nLIMIT 5",
+      "cypher": "MATCH (r:Restaurant {counted_as_open: true})-[n:NEAR]->(np:NearbyPlace {kind: 'mall'})\nWHERE toLower(np.name) CONTAINS toLower($place)\nWITH r, min(n.distance_m) AS nearest, collect(np.name)[0] AS near_place\nRETURN r.restaurant_id AS restaurant_id, near_place, round(nearest) AS distance_m\nORDER BY distance_m\nLIMIT 5",
       "parameters": {
         "place": "paradigm mall"
       },
@@ -184,16 +196,35 @@
     },
     {
       "question": "Is SS2 saturated with cafes?",
-      "cypher": "MATCH (r:Restaurant {counted_as_open: true})-[:LOCATED_IN]->(:Location)-[:IN_AREA]->(a:Area)\nWITH r, a, a.name =~ $area_pattern AS here,\n     EXISTS { (r)-[:HAS_PROFILE]->(:BusinessProfile {restaurant_type: 'cafe'}) } AS cafe\nWITH head(collect(DISTINCT CASE WHEN here THEN a.name END)) AS area_name,\n     count(DISTINCT CASE WHEN here AND cafe THEN r END) AS cafes,\n     count(DISTINCT CASE WHEN here THEN r END) AS all_restaurants,\n     count(DISTINCT CASE WHEN cafe THEN r END) AS pj_cafes, count(DISTINCT r) AS pj_all\nWHERE all_restaurants > 0\nRETURN area_name, cafes, all_restaurants, round(100.0 * cafes / all_restaurants, 1) AS cafe_share_pct,\n       pj_cafes, pj_all AS pj_all_restaurants, round(100.0 * pj_cafes / pj_all, 1) AS pj_cafe_share_pct\nLIMIT 1",
-      "parameters": {
-        "area_pattern": "(?i)^SS ?2\\b.*"
+      "cypher": "MATCH (a:Area) RETURN count(a) AS areas",
+      "parameters": {},
+      "intent": {
+        "analysis": "mix",
+        "areas": [
+          "SS2"
+        ]
       }
     },
     {
       "question": "Which cuisines are missing in Kelana Jaya?",
-      "cypher": "MATCH (c:Cuisine)<-[:SERVES]-(any:Restaurant {counted_as_open: true})\nWITH c, count(DISTINCT any) AS in_pj\nOPTIONAL MATCH (c)<-[:SERVES]-(r:Restaurant {counted_as_open: true})-[:LOCATED_IN]->(:Location)-[:IN_AREA]->(a:Area)\nWHERE toLower(a.name) CONTAINS toLower($place)\nWITH c, in_pj, count(DISTINCT r) AS here\nRETURN c.name AS cuisine, sum(here) AS in_area, sum(in_pj) AS in_all_pj\nORDER BY in_area ASC, in_all_pj DESC\nLIMIT 5",
-      "parameters": {
-        "place": "Kelana Jaya"
+      "cypher": "MATCH (a:Area) RETURN count(a) AS areas",
+      "parameters": {},
+      "intent": {
+        "analysis": "what_to_open",
+        "areas": [
+          "Kelana Jaya"
+        ]
+      }
+    },
+    {
+      "question": "Which cuisine has the least competition in Kota Damansara?",
+      "cypher": "MATCH (a:Area) RETURN count(a) AS areas",
+      "parameters": {},
+      "intent": {
+        "analysis": "what_to_open",
+        "areas": [
+          "Kota Damansara"
+        ]
       }
     },
     {
@@ -201,13 +232,8 @@
       "cypher": "MATCH (r:Restaurant {counted_as_open: true})-[:SERVES]->(:Cuisine {name: 'Korean'})\nRETURN DISTINCT r.restaurant_id AS restaurant_id\nLIMIT 5",
       "parameters": {},
       "intent": {
-        "category": "none",
-        "preferences": [],
-        "budget": false,
-        "location_study": true,
-        "areas": [],
-        "objective": "low_competition",
-        "price_position": "none"
+        "analysis": "where_to_open",
+        "objective": "low_competition"
       }
     },
     {
@@ -216,12 +242,8 @@
       "parameters": {},
       "intent": {
         "category": "cafe",
-        "preferences": [],
-        "budget": false,
-        "location_study": true,
-        "areas": [],
-        "objective": "exposure",
-        "price_position": "none"
+        "analysis": "where_to_open",
+        "objective": "exposure"
       }
     },
     {
@@ -229,41 +251,62 @@
       "cypher": "MATCH (r:Restaurant {counted_as_open: true})-[:SERVES]->(:Cuisine {category: 'Western'})\nRETURN DISTINCT r.restaurant_id AS restaurant_id\nLIMIT 5",
       "parameters": {},
       "intent": {
-        "category": "none",
-        "preferences": [],
-        "budget": false,
-        "location_study": true,
+        "analysis": "where_to_open",
         "areas": [
           "Kota Damansara",
           "SS2"
         ],
-        "objective": "balanced",
         "price_position": "premium"
       }
     },
     {
       "question": "How many chains vs independent restaurants are there in SS2?",
-      "cypher": "MATCH (r:Restaurant {counted_as_open: true})-[:LOCATED_IN]->(:Location)-[:IN_AREA]->(a:Area)\nWHERE a.name =~ $area_pattern\nRETURN a.name AS area_name,\n       count(DISTINCT CASE WHEN r.brand IS NOT NULL THEN r END) AS chain_outlets,\n       count(DISTINCT CASE WHEN r.brand IS NULL THEN r END) AS independents,\n       count(DISTINCT r) AS all_restaurants\nLIMIT 1",
-      "parameters": {
-        "area_pattern": "(?i)^SS ?2\\b.*"
+      "cypher": "MATCH (a:Area) RETURN count(a) AS areas",
+      "parameters": {},
+      "intent": {
+        "analysis": "mix",
+        "mix_by": "business_style",
+        "areas": [
+          "SS2"
+        ]
       }
     },
     {
       "question": "How many halal restaurants are there in Kota Damansara compared with PJ?",
-      "cypher": "MATCH (r:Restaurant {counted_as_open: true})-[:LOCATED_IN]->(:Location)-[:IN_AREA]->(a:Area)\nOPTIONAL MATCH (r)-[:HAS_PROFILE]->(bp:BusinessProfile)\nWITH r, a, toLower(a.name) CONTAINS toLower($place) AS here, bp.halal_status = 'halal' AS halal\nWITH head(collect(DISTINCT CASE WHEN here THEN a.name END)) AS area_name,\n     count(DISTINCT CASE WHEN here AND halal THEN r END) AS halal_restaurants,\n     count(DISTINCT CASE WHEN here THEN r END) AS all_restaurants,\n     count(DISTINCT CASE WHEN halal THEN r END) AS pj_halal_restaurants, count(DISTINCT r) AS pj_all\nWHERE all_restaurants > 0\nRETURN area_name, halal_restaurants, all_restaurants, round(100.0 * halal_restaurants / all_restaurants, 1) AS halal_share_pct,\n       pj_halal_restaurants, pj_all AS pj_all_restaurants, round(100.0 * pj_halal_restaurants / pj_all, 1) AS pj_halal_share_pct\nLIMIT 1",
-      "parameters": {
-        "place": "Kota Damansara"
+      "cypher": "MATCH (a:Area) RETURN count(a) AS areas",
+      "parameters": {},
+      "intent": {
+        "analysis": "mix",
+        "mix_by": "halal",
+        "areas": [
+          "Kota Damansara"
+        ]
       }
     },
     {
       "question": "Which areas have the most student-focused cafes?",
-      "cypher": "MATCH (r:Restaurant {counted_as_open: true})-[:HAS_PROFILE]->(bp:BusinessProfile {restaurant_type: 'cafe'})\nWHERE 'students' IN bp.target_segment\nMATCH (r)-[:LOCATED_IN]->(:Location)-[:IN_AREA]->(a:Area)\nRETURN a.name AS area_name, count(DISTINCT r) AS student_cafes\nORDER BY student_cafes DESC\nLIMIT 5",
-      "parameters": {}
+      "cypher": "MATCH (a:Area) RETURN count(a) AS areas",
+      "parameters": {},
+      "intent": {
+        "analysis": "compare_areas",
+        "category": "cafe",
+        "mix_by": "target_segment",
+        "focus": [
+          "students"
+        ]
+      }
     },
     {
       "question": "Which areas have the most offices around their restaurants?",
-      "cypher": "MATCH (r:Restaurant {counted_as_open: true})-[:LOCATED_IN]->(:Location)-[:IN_AREA]->(a:Area)\nMATCH (r)-[:HAS_NEARBY]->(nc:NearbyContext)\nWITH a.name AS area_name, count(DISTINCT r) AS restaurants, round(avg(nc.offices_500m), 1) AS offices_nearby\nWHERE restaurants >= 10\nRETURN area_name, restaurants, offices_nearby\nORDER BY offices_nearby DESC\nLIMIT 5",
-      "parameters": {}
+      "cypher": "MATCH (a:Area) RETURN count(a) AS areas",
+      "parameters": {},
+      "intent": {
+        "analysis": "compare_areas",
+        "mix_by": "nearby",
+        "focus": [
+          "office"
+        ]
+      }
     },
     {
       "question": "Where are the biggest food hubs in PJ?",
@@ -271,10 +314,20 @@
       "parameters": {}
     },
     {
+      "question": "Where are the densest food spots in PJ?",
+      "cypher": "MATCH (c:Cluster)-[:SPANS]->(a:Area)\nWITH c, collect(a.name)[0..3] AS areas\nRETURN areas, round(c.density_score) AS restaurants_per_km2, c.restaurant_count AS restaurants\nORDER BY restaurants_per_km2 DESC\nLIMIT 5",
+      "parameters": {}
+    },
+    {
       "question": "What price should I set for a new Thai restaurant in Kota Damansara?",
-      "cypher": "MATCH (r:Restaurant {counted_as_open: true})-[:LOCATED_IN]->(:Location)-[:IN_AREA]->(a:Area)\nOPTIONAL MATCH (r)-[:PRICED_AT]->(p:PriceRange)\nWITH r, p, toLower(a.name) CONTAINS toLower($place) AS here,\n     EXISTS { (r)-[:SERVES]->(:Cuisine {name: 'Thai'}) } AS thai\nRETURN count(DISTINCT CASE WHEN here AND thai THEN r END) AS competitors,\n       min(CASE WHEN here AND thai THEN p.avg_meal_price END) AS lowest_competitor_price,\n       round(avg(CASE WHEN here AND thai THEN p.avg_meal_price END)) AS average_competitor_price,\n       max(CASE WHEN here AND thai THEN p.avg_meal_price END) AS highest_competitor_price,\n       round(avg(CASE WHEN here THEN p.avg_meal_price END)) AS area_average_price,\n       round(avg(CASE WHEN thai THEN p.avg_meal_price END)) AS pj_thai_average_price\nLIMIT 1",
-      "parameters": {
-        "place": "Kota Damansara"
+      "cypher": "MATCH (r:Restaurant {counted_as_open: true})-[:SERVES]->(:Cuisine {name: 'Thai'})\nRETURN DISTINCT r.restaurant_id AS restaurant_id\nLIMIT 5",
+      "parameters": {},
+      "intent": {
+        "analysis": "pricing",
+        "areas": [
+          "Kota Damansara"
+        ],
+        "meal": true
       }
     },
     {
@@ -292,7 +345,7 @@
       ]
     },
     {
-      "question": "Where can I get good BBQ?",
+      "question": "Good BBQ in Uptown",
       "action": "clarify",
       "reply": "Do you mean grilling at your own table, or barbecued dishes like satay and roast meat?",
       "options": [
@@ -301,9 +354,9 @@
       ]
     },
     {
-      "question": "recommend me cheap but expensive restaurant to have dinner",
+      "question": "A cheap but luxurious restaurant in SS 2",
       "action": "clarify",
-      "reply": "Sure! Do you want cheap eats, fine dining or one of each for dinner?",
+      "reply": "Do you want cheap eats, fine dining or one of each?",
       "options": [
         "Cheap eats",
         "Fine dining",
@@ -311,14 +364,13 @@
       ]
     },
     {
-      "question": "recommend me cheap and expensive japanese chinese restaurant",
+      "question": "Japanese Chinese food in Uptown",
       "action": "clarify",
-      "reply": "Happy to help! Do you mean cheap or fine-dining, and Japanese or Chinese?",
+      "reply": "Do you mean Japanese, Chinese, or some of each?",
       "options": [
-        "Cheap Japanese",
-        "Cheap Chinese",
-        "Fine-dining Japanese",
-        "Fine-dining Chinese"
+        "Japanese food",
+        "Chinese food",
+        "Some of each"
       ]
     },
     {

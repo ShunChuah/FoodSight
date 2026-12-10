@@ -10,6 +10,7 @@ from typing import Any
 
 from ..query_generation.cypher_generation import load_vocabulary
 from ..shared.config import policy
+from ..shared.graph_facts import area_density, rating_range
 from ..shared.neo4j import execute_cypher
 
 # All of PJ in one pass: each area's restaurants, reviews and prices, and the direct competitors among them.
@@ -43,11 +44,10 @@ WITH area_name, np.kind AS kind, count(DISTINCT np) AS places
 RETURN area_name, collect([kind, places]) AS nearby
 """.strip()
 
-DIMENSIONS = ("market", "competition", "generators", "price", "differentiation", "confidence", "competitor_strength")
+DIMENSIONS = ("market", "competition", "generators", "price", "differentiation", "confidence", "competitor_strength",
+              "density")
 OBJECTIVES = ("balanced", "exposure", "low_competition", "strongest_market")
 PRICE_POSITIONS = ("none", "budget", "mid", "premium")
-# Competitor ratings run from about 3.5 to 4.8 in PJ: lower leaves more room to stand out.
-TOP_RATING, LOW_RATING = 4.8, 3.5
 
 
 # Checked once against categories.json, so a renamed nearby kind fails at start-up.
@@ -64,10 +64,6 @@ def settings() -> dict:
     if unknown:
         raise ValueError(f"market_study names unknown nearby kinds: {sorted(unknown)}")
     return values
-
-
-def objectives() -> list[str]:
-    return list(OBJECTIVES)
 
 
 def _number(value: Any) -> float | None:
@@ -192,7 +188,8 @@ def _weights(objective: str, price_position: str, target_price: float | None) ->
 
 # Each dimension from 0 to 1 per area, normalised across the compared areas; None where an area has no data.
 def _dimensions(areas: list[dict[str, Any]], price_position: str, target_price: float | None,
-                boosted: set[str], objective: str = "balanced") -> list[dict[str, float | None]]:
+                boosted: set[str], objective: str = "balanced",
+                ratings: tuple[float, float] | None = None) -> list[dict[str, float | None]]:
     values = settings()
     reviews = _scaled([_log(area["reviews"]) for area in areas])
     size = _scaled([float(area["restaurants"]) for area in areas])
@@ -204,6 +201,9 @@ def _dimensions(areas: list[dict[str, Any]], price_position: str, target_price: 
                                 for kind, count in area["nearby_places"].items() if kind in values["nearby"]))
                       if area["nearby_places"] else None for area in areas])
     area_price = _scaled([_number(area["area_price"]) for area in areas])
+    # Packed food streets draw passing trade: hotspot density times the share of the area's places in hotspots.
+    # An area with no hotspot scores 0; unknown (the clusters could not be read) leaves the dimension out.
+    density = _scaled([_log(_hotspot_density(area)) if area.get("density_known") else None for area in areas])
     strength = _scaled([_log(float(area["competitor_reviews"] or 0)) for area in areas])
     count = _scaled([float(area["competitors"]) for area in areas])
     dimensions = []
@@ -226,8 +226,10 @@ def _dimensions(areas: list[dict[str, Any]], price_position: str, target_price: 
         elif price_position == "budget" and area_price[i] is not None:
             price = 1 - area_price[i]
         differentiation = None
-        if area["competitor_rating"] is not None:
-            room = max(0.0, min(1.0, (TOP_RATING - area["competitor_rating"]) / (TOP_RATING - LOW_RATING)))
+        if area["competitor_rating"] is not None and ratings:
+            # Within PJ's usual spread of ratings, lower leaves more room to stand out.
+            low, top = ratings
+            room = max(0.0, min(1.0, (top - area["competitor_rating"]) / (top - low)))
             negative = area["negative_share"]
             differentiation = 0.7 * room + 0.3 * negative / 100 if negative is not None else room
         dimensions.append({
@@ -238,8 +240,16 @@ def _dimensions(areas: list[dict[str, Any]], price_position: str, target_price: 
             "differentiation": differentiation,
             "confidence": 0.5 * area["rated_share"] + 0.3 * area["priced_share"] + 0.2 * bool(area["nearby_places"]),
             "competitor_strength": None if strength[i] is None else 0.6 * strength[i] + 0.4 * (count[i] or 0),
+            "density": density[i],
         })
     return dimensions
+
+
+def _hotspot_density(area: dict[str, Any]) -> float:
+    clusters = area.get("clusters")
+    if not clusters or not area["restaurants"]:
+        return 0.0
+    return clusters["density"] * min(1.0, clusters["clustered"] / area["restaurants"])
 
 
 def _score(dimensions: dict[str, float | None], weights: dict[str, float]) -> float:
@@ -253,16 +263,16 @@ def _compact(text: str) -> str:
 
 
 # Areas the user named ("SS2", "Damansara Utama"), matched on the section code or a place in its brackets.
+# A neighbourhood can span several areas (Damansara Utama is in SS 20 and SS 21): each one counts.
 def named_areas(names: list[str], area_names: list[str]) -> list[str]:
     found = []
     for name in names or []:
         wanted = _compact(str(name))
         for area in area_names:
             code, _, places = area.partition(" (")
-            if wanted and (wanted == _compact(code)
+            if wanted and (wanted == _compact(code) or wanted == _compact(area)
                            or any(wanted == _compact(place) for place in places.rstrip(")").split(","))):
                 found.append(area)
-                break
     return list(dict.fromkeys(found))
 
 
@@ -326,13 +336,19 @@ def study(competitor_ids: list[Any], intent: dict[str, Any], question: str,
     around = ({row["area_name"]: dict(row.get("nearby") or []) for row in nearby.records}
               if nearby.status == "success" else {})
     areas = [_area(row, around.get(row["area_name"])) for row in eligible]
+    density = area_density(timeout_seconds=timeout_seconds)
+    for area in areas:
+        area["clusters"] = (density or {}).get(area["area_name"])
+        area["density_known"] = density is not None
+        area["hotspot_density"] = area["clusters"]["density"] if area["clusters"] else None
 
     objective = intent.get("objective") if intent.get("objective") in OBJECTIVES else "balanced"
     price_position = intent.get("price_position") if intent.get("price_position") in PRICE_POSITIONS else "none"
     target_price = float(intent["target_price"]) if isinstance(intent.get("target_price"), (int, float))         and intent["target_price"] > 0 else None
     boosted = {kind for name in intent.get("preferences") or [] for kind in values["preference_nearby"].get(name, [])}
     weights = _weights(objective, price_position, target_price)
-    for area, dimensions in zip(areas, _dimensions(areas, price_position, target_price, boosted, objective)):
+    ratings = rating_range(values["rated_minimum_reviews"], timeout_seconds=timeout_seconds)
+    for area, dimensions in zip(areas, _dimensions(areas, price_position, target_price, boosted, objective, ratings)):
         area["dimensions"] = {name: round(value, 3) for name, value in dimensions.items() if value is not None}
         area["score"] = _score(dimensions, weights)
     order = sorted(areas, key=lambda area: (-area["score"], area["area_name"]))

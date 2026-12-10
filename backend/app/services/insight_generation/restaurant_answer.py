@@ -54,6 +54,7 @@ def render_restaurants(rows: list[dict[str, Any]], introduction: str, descriptio
             ending = _worth_visiting(conclusion) if conclusion else ""
             parts = [heading, _without_markers(introduction), sections.strip(), _without_markers(ending)]
             return "\n\n".join(part for part in parts if part and part.strip())
+        body = _not_in(body, introduction)
     elif compare:
         body = "\n\n".join(_compare_entry(row, descriptions.get(index)) for index, row in enumerate(rows, 1))
         conclusion = f"**My recommendation:** {_sentence(conclusion)}" if conclusion and conclusion.strip() else ""
@@ -84,8 +85,27 @@ def _brand_branches(rows: list[dict[str, Any]], places: list[list[str]] | None =
     picked = []
     for branches in groups.values():
         best = max(branches, key=lambda row: row.get("review_count") or 0)
-        picked.append({**best, "most_reviewed_branch": True} if len(branches) > 1 else best)
+        # Most-reviewed of the branches this search found (in the area asked), not of every branch in PJ.
+        picked.append({**best, "most_reviewed_branch": len(branches)} if len(branches) > 1 else best)
     return picked
+
+
+WORDS = re.compile(r"[a-z0-9]+")
+SAME_FACT_SHARE = 0.8
+
+
+# The card lines the opening has not already said: "where is it" answers with the address, so the card's Address line
+# would only repeat it. A line is said when most of its words are in the opening; no line left drops the card.
+def _not_in(body: str, introduction: str) -> str:
+    said = set(WORDS.findall(introduction.lower()))
+    heading, *lines = body.split("\n")
+    kept = []
+    for line in lines:
+        value = line.split(":", 1)[-1]
+        words = WORDS.findall(value.lower())
+        if not words or sum(word in said for word in words) / len(words) < SAME_FACT_SHARE:
+            kept.append(line)
+    return "\n".join([heading, *kept]) if any(line.strip() for line in kept) else ""
 
 
 def _worth_visiting(text: str) -> str:
@@ -96,7 +116,8 @@ def _worth_visiting(text: str) -> str:
 def _compare_entry(row: dict[str, Any], best_for: str | None) -> str:
     area = area_label(row.get("area"))
     lines = [f"**{row['restaurant_name']}" + (f" — {area}" if area else "") + "**"
-             + (" *(most-reviewed PJ branch)*" if row.get("most_reviewed_branch") else "")]
+             + (f" *(most-reviewed of {row['most_reviewed_branch']} branches found)*"
+                if row.get("most_reviewed_branch") else "")]
     if isinstance(row.get("average_rating"), (int, float)):
         reviews = f" ({row['review_count']:,} Google reviews)" if isinstance(row.get("review_count"), int) else ""
         lines.append(f"- Rating: {row['average_rating']:.1f}/5{reviews}")

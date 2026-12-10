@@ -22,11 +22,15 @@ def search_state(plan: QueryPlan, rows: list[dict[str, Any]], place: str | None 
         "business": plan.business,
         "filters": query_filters(plan.cypher, plan.parameters),
         "area": _area(plan, rows) or place,
-        "places_named": [" ".join(words) for words in named_places(plan.parameters)],
+        "places_named": [" ".join(words) for words in named_places(plan)],
         "shown": places[:MAX_SHOWN],
         "areas_shown": [row["area_name"] for row in rows if row.get("area_name") and not places][:MAX_SHOWN],
     }
     return {key: value for key, value in state.items() if value not in (None, [], {})}
+
+
+def shown_places(state: dict | None) -> tuple[str, ...]:
+    return tuple(place["name"] for place in (state or {}).get("shown") or [] if place.get("name"))
 
 
 def query_filters(cypher: str, parameters: dict[str, Any]) -> dict[str, list[str]]:
@@ -42,7 +46,8 @@ def query_filters(cypher: str, parameters: dict[str, Any]) -> dict[str, list[str
 def state_prompt(state: dict | None) -> str:
     if not state or state.get("version") != STATE_VERSION:
         return ""
-    lines = ["What this chat is about so far (keep it for follow-ups unless the user changes it):",
+    lines = ["Carried over from earlier turns. A follow-up keeps every item below in its query unless the latest "
+             "question changes it (\"Kelana Jaya instead\" changes only the area) or asks something new:",
              f"- Asked as: {'a business owner or analyst' if state.get('business') else 'a diner'}"]
     for column, values in (state.get("filters") or {}).items():
         lines.append(f"- {column}: {', '.join(values)}")
@@ -57,6 +62,9 @@ def state_prompt(state: dict | None) -> str:
         lines.append("  For 'it', 'that one' or 'the second one', set details true and return only that place: "
                      "MATCH (r:Restaurant {restaurant_id: <its id>}) RETURN r.restaurant_id AS restaurant_id. "
                      "The app adds its details itself.")
+        lines.append("  For a question about these places (\"which ones are halal?\", \"which of these is cheapest?\"), "
+                     "keep them by id (WHERE r.restaurant_id IN [their ids]) and add the new filter or order. "
+                     "They were shown, not named by the user: leave intent places empty for them.")
     if state.get("areas_shown"):
         lines.append("- Areas shown last, in order: " + "; ".join(
             f"{index}. {area}" for index, area in enumerate(state["areas_shown"], 1)))

@@ -10,13 +10,13 @@ from ...contracts import GuardrailDecision
 from ..insight_generation.answer_writer import generate_answer
 from ..insight_generation.graph_evidence import build_graph_evidence
 from ..insight_generation.graph_query import query_graph
-from ..query_generation.coverage import coverage_reply
+from ..query_generation.coverage import area_choices, coverage_reply
 from ..query_generation.location import resolve_location
 from ..query_generation.scope import classify_query_scope
 from ..shared import progress
 from ..shared.diagnostics import kg_debug, note_turn, turn_record
 from ..shared.messages import response
-from .conversation_state import search_state, state_prompt
+from .conversation_state import search_state, shown_places, state_prompt
 
 NO_LOCATION = "No location context provided."
 NO_CONVERSATION = "No previous conversation."
@@ -89,6 +89,11 @@ def _respond(user_query, messages, location_context, location_permission_denied,
     if decision.location_required and location_context == NO_LOCATION and not location_permission_denied:
         note_turn(outcome="location_request")
         return AssistantTurn(LOCATION_REQUEST_ANSWER)
+    if decision.location_required and location_context == NO_LOCATION:
+        # FR-50 (missing): with the position refused, "near me" has no place to search, so ask for an area,
+        # offering the areas with the most places to eat in the graph.
+        note_turn(outcome="location_request", clarification="missing: area instead of position")
+        return AssistantTurn(response("location.area_instead"), quick_replies=list(area_choices()))
 
     progress.set_place(decision.detected_location if decision.location_kind == "named" else None)
     if title_needed is None:
@@ -99,7 +104,7 @@ def _respond(user_query, messages, location_context, location_permission_denied,
     replies: dict = {}
     result = query_graph(user_query, conversation_context, location_context, deadline=deadline,
                          replies=replies, want_title=title_needed, may_clarify=may_clarify,
-                         chat_state=state_text)
+                         chat_state=state_text, shown=shown_places(chat_state) if state_text else ())
     answer = generate_answer(user_query, result, conversation_context=conversation_context, deadline=deadline,
                              on_answer=on_answer)
     note_turn(result=result.status, answer=answer.status, used_llm=answer.used_llm)
@@ -123,7 +128,8 @@ def assess_query_guardrails(user_query: str, conversation_context: str = NO_CONV
     if screen.status == "out_of_scope":
         return GuardrailDecision(status="out_of_scope", message=OUT_OF_SCOPE_ANSWER)
     if screen.status == "unsupported":
-        return GuardrailDecision(status="unsupported", scope=screen.scope, message=screen.reason)
+        return GuardrailDecision(status="unsupported", scope=screen.scope, message=screen.reason,
+                                 suggestions=screen.suggestions)
     location = resolve_location(user_query)
     if location.kind == "outside" and location.outside:
         coverage = coverage_reply(location.text, location.outside, conversation_context)

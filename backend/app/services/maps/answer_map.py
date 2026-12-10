@@ -12,6 +12,6 @@ def answer_map(plan: QueryPlan, rows: list[dict[str, Any]], *, area_filter: bool
 
 
 def study_map(areas: list[dict[str, Any]], competitor_ids: list[Any], places: list[dict[str, Any]],
-              timeout_seconds: float | None = None) -> MapResult:
-    overlays, failed = safely(study_overlays, areas, competitor_ids, timeout_seconds=timeout_seconds)
+              timeout_seconds: float | None = None, clusters: bool = False) -> MapResult:
+    overlays, failed = safely(study_overlays, areas, competitor_ids, timeout_seconds=timeout_seconds, clusters=clusters)
     return build_map_result(places, overlays, failed)

@@ -84,7 +84,7 @@ class MapFeature:
         }
 
 
-MapOverlayKind = Literal["area", "radius", "density"]
+MapOverlayKind = Literal["area", "radius", "density", "clusters"]
 
 
 # A spatial overlay drawn under the markers. area: a Polygon outline; radius: the search centre as a Point, with

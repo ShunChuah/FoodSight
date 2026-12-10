@@ -59,7 +59,6 @@ class ChatPreflightResponse(BaseModel):
     detectedLocation: str | None = None
     decisionToken: str
     traceId: str | None = None
-    traceId: str | None = None
 
 
 class ChatRenameRequest(BaseModel):

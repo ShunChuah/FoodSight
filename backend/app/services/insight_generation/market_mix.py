@@ -1,0 +1,414 @@
+# What kinds of places an area has, which concepts it lacks and how competitors price (policy "market_mix" in
+# query_assumptions.json). One query reads every open restaurant in PJ; the app computes each share, benchmark and
+# signal, and the answer model only explains them.
+
+import math
+from functools import lru_cache
+from statistics import median
+from typing import Any
+
+from ..query_generation.cypher_generation import RECOMMENDATION, load_vocabulary
+from ..shared.config import policy
+from ..shared.graph_facts import rating_range
+from ..shared.neo4j import execute_cypher
+from .answer_text import area_label
+from .market_study import named_areas, settings as study_settings
+
+
+PLACES = """
+MATCH (r:Restaurant {counted_as_open: true})-[:LOCATED_IN]->(l:Location)-[:IN_AREA]->(a:Area)
+OPTIONAL MATCH (r)-[:HAS_PROFILE]->(bp:BusinessProfile)
+OPTIONAL MATCH (r)-[:HAS_RATING]->(rt:Rating)
+OPTIONAL MATCH (r)-[:PRICED_AT]->(p:PriceRange)
+RETURN r.restaurant_id AS restaurant_id, r.name AS restaurant_name, a.name AS area_name,
+       l.latitude AS latitude, l.longitude AS longitude, bp.restaurant_type AS kind,
+       COLLECT { MATCH (r)-[:SERVES]->(c:Cuisine) RETURN c.name } AS cuisines,
+       rt.rating_score AS average_rating, rt.total_reviews AS review_count, p.avg_meal_price AS average_price,
+       p.tier AS price_tier, bp.business_style AS business_style, bp.halal_status AS halal,
+       bp.target_segment AS target_segment, bp.service_style AS service_style, bp.ambiance AS ambiance
+""".strip()
+# Columns that hold several values per place, so their shares can add up to more than 100%.
+MANY_VALUES = ("cuisine", "target_segment", "ambiance")
+# Distinct nearby places of each kind around each area's restaurants (NEAR is drawn within 500 m or 1 km).
+NEARBY_BY_AREA = """
+MATCH (r:Restaurant {counted_as_open: true})-[:LOCATED_IN]->(:Location)-[:IN_AREA]->(a:Area)
+MATCH (r)-[:NEAR]->(np:NearbyPlace)
+WHERE $kinds = [] OR np.kind IN $kinds
+RETURN a.name AS area_name, np.kind AS kind, count(DISTINCT np) AS places
+""".strip()
+NOT_KNOWN = "Not known"
+TYPE_NAMES = {"bar_pub": "Bar or pub", "drinks_shop": "Drinks shop", "dessert_shop": "Dessert shop",
+              "casual_restaurant": "Casual restaurant", None: "Not classified"}
+
+
+@lru_cache(maxsize=1)
+def settings() -> dict:
+    values = policy("market_mix")
+    if set(values["weights"]) - {"gap", "demand", "room"}:
+        raise ValueError("market_mix weights may only be gap, demand and room")
+    return values
+
+
+def type_name(kind: Any) -> str:
+    return TYPE_NAMES.get(kind) or str(kind).replace("_", " ").capitalize()
+
+
+def _number(value: Any) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _share(part: int, whole: int) -> float | None:
+    return round(100 * part / whole, 1) if whole else None
+
+
+# "Under RM20 per person." becomes "Budget (under RM20)", from the tier definitions the graph's tiers follow.
+@lru_cache(maxsize=1)
+def tier_names() -> dict[str, str]:
+    values = load_vocabulary()["columns"]["price_range.tier"]["values"]
+    return {tier: f"{tier.replace('mid', 'mid-range').capitalize()} "
+                  f"({detail['definition'].removesuffix(' per person.').replace('Under', 'under')})"
+            for tier, detail in values.items()}
+
+
+def _label(value: Any) -> str:
+    if value in (None, "", "unknown"):
+        return NOT_KNOWN
+    return str(value).replace("_", " ").capitalize()
+
+
+def _values(place: dict[str, Any], by: str) -> list[str]:
+    if by == "cuisine":
+        return list(place.get("cuisines") or [])
+    if by == "type":
+        return [type_name(place.get("kind"))]
+    if by == "price_tier":
+        return [tier_names().get(place.get("price_tier"), NOT_KNOWN)]
+    value = place.get(by)
+    return [_label(item) for item in value] if isinstance(value, list) else [_label(value)]
+
+
+# Places whose value for this column is recorded. Comparisons with PJ divide by these, so an area whose listings are
+# patchier (more "Not known") never reads as having fewer halal places, or fewer of any cuisine.
+def _known(places: list[dict[str, Any]], by: str) -> int:
+    return sum(any(value != NOT_KNOWN for value in _values(place, by)) for place in places)
+
+
+def _groups(places: list[dict[str, Any]], by: str) -> dict[str, list[dict[str, Any]]]:
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for place in places:
+        for name in dict.fromkeys(_values(place, by)):
+            groups.setdefault(name, []).append(place)
+    return groups
+
+
+# The kinds a category such as "cafe" covers (policy recommendation.categories), so a mix can be "among cafes".
+def in_category(places: list[dict[str, Any]], category: str | None) -> list[dict[str, Any]]:
+    types = (RECOMMENDATION["categories"].get(category) or {}).get("types") if category else None
+    return [place for place in places if place.get("kind") in types] if types else places
+
+
+def _median_reviews(places: list[dict[str, Any]]) -> int | None:
+    counts = [place["review_count"] for place in places if isinstance(place.get("review_count"), int)]
+    return round(median(counts)) if counts else None
+
+
+# A group's own figures; the rating only from places with enough reviews to trust it.
+def _figures(places: list[dict[str, Any]]) -> dict[str, Any]:
+    minimum = settings()["rated_minimum_reviews"]
+    rated = [place["average_rating"] for place in places if _number(place.get("average_rating")) is not None
+             and (place.get("review_count") or 0) >= minimum]
+    prices = [place["average_price"] for place in places if _number(place.get("average_price")) is not None]
+    return {"average_rating": round(sum(rated) / len(rated), 1) if rated else None, "rated_places": len(rated),
+            "median_reviews": _median_reviews(places),
+            "average_price": round(sum(prices) / len(prices), 1) if prices else None}
+
+
+def _compared(share: float | None, pj_share: float | None, places: int) -> str | None:
+    if share is None or not pj_share:
+        return None
+    if not places:
+        return "none here yet"
+    ratio, values = share / pj_share, settings()
+    if ratio >= values["crowded_ratio"]:
+        return "much more common than across PJ"
+    if ratio >= values["more_ratio"]:
+        return "more common than across PJ"
+    if ratio <= values["under_ratio"]:
+        return "much less common than across PJ"
+    if ratio <= 1 / values["more_ratio"]:
+        return "less common than across PJ"
+    return "about the same as PJ"
+
+
+# Crowded: well above PJ's share, either by ratio (with enough places to count) or by percentage points.
+def _signal(share: float, pj_share: float, places: int, area: str) -> str:
+    values = settings()
+    if not places:
+        return f"Not in {area_label(area)} yet"
+    ratio = share / pj_share
+    if (ratio >= values["crowded_ratio"] and places >= 3) or \
+            (ratio >= values["more_ratio"] and share - pj_share >= values["crowded_points"]):
+        return "Crowded"
+    return "Under-supplied" if ratio <= values["under_ratio"] else "In line with PJ"
+
+
+def _examples(places: list[dict[str, Any]], limit: int = 2) -> list[str]:
+    return [place["restaurant_name"] for place in
+            sorted(places, key=lambda place: -(place.get("review_count") or 0))[:limit] if place.get("restaurant_name")]
+
+
+# Each group in the area (or all of PJ) with its share, PJ's share and its own figures, most common first.
+def _mix(scope: list[dict[str, Any]], everyone: list[dict[str, Any]], by: str, area: str | None) -> list[dict[str, Any]]:
+    local, pj = _groups(scope, by), _groups(everyone, by)
+    known_here, known_pj = _known(scope, by), _known(everyone, by)
+    rows = []
+    for name, places in local.items():
+        share, pj_share = _share(len(places), len(scope)), _share(len(pj.get(name, [])), len(everyone))
+        compared: dict[str, Any] = {}
+        if area and name != NOT_KNOWN:
+            known_share, pj_known_share = _share(len(places), known_here), _share(len(pj.get(name, [])), known_pj)
+            compared = {"known_share_pct": known_share, "pj_known_share_pct": pj_known_share,
+                        "compared_with_pj": _compared(known_share, pj_known_share, len(places))}
+        rows.append({"group": name, "places": len(places), "share_pct": share,
+                     **({"pj_share_pct": pj_share, **compared,
+                         "pj_average_rating": _figures(pj.get(name, []))["average_rating"]} if area else {}),
+                     **_figures(places)})
+    tiers = list(tier_names().values())
+    rows.sort(key=lambda row: (row["group"] == NOT_KNOWN, tiers.index(row["group"]) if row["group"] in tiers else 0,
+                               -row["places"], row["group"]))
+    if area:
+        # Common across PJ but missing here is a finding too.
+        floor = settings()["missing_min_pj_share"]
+        rows += [{"group": name, "places": 0, "share_pct": 0.0, "pj_share_pct": _share(len(places), len(everyone)),
+                  "compared_with_pj": "none here yet"}
+                 for name, places in sorted(pj.items(), key=lambda item: -len(item[1]))
+                 if name not in local and name != NOT_KNOWN and _share(len(places), len(everyone)) >= floor]
+    return rows
+
+
+def _scaled_demand(reviews: int | None, overall: int | None) -> float | None:
+    if not reviews or not overall:
+        return None
+    return max(0.0, min(1.0, 0.5 + math.log2(reviews / overall) / 2))
+
+
+def _score(parts: dict[str, float | None]) -> float:
+    weights = settings()["weights"]
+    used = [(weights[name], value) for name, value in parts.items() if value is not None and weights.get(name)]
+    total = sum(weight for weight, _ in used)
+    return round(100 * sum(weight * value for weight, value in used) / total, 1) if total else 0.0
+
+
+# Concepts (cuisines) ranked by three signals: fewer here than across PJ (gap), many reviews per place across PJ
+# (demand), and local places rated low enough to beat (room). A concept with no place here is a possible gap,
+# not proven demand, so its gap is capped.
+def _concepts(scope: list[dict[str, Any]], everyone: list[dict[str, Any]], area: str | None,
+              ratings: tuple[float, float] | None = None) -> list[dict[str, Any]]:
+    values = settings()
+    local, pj = _groups(scope, "cuisine"), _groups(everyone, "cuisine")
+    known_here, known_pj = _known(scope, "cuisine"), _known(everyone, "cuisine")
+    overall = _median_reviews(everyone)
+    rows = []
+    for name, pj_places in pj.items():
+        if name in values["not_concepts"] or len(pj_places) < values["min_pj_places"]:
+            continue
+        places = local.get(name, [])
+        share, pj_share = _share(len(places), len(scope)), _share(len(pj_places), len(everyone))
+        # The gap is judged among places with a recorded cuisine, like every comparison with PJ.
+        known_share, pj_known_share = _share(len(places), known_here), _share(len(pj_places), known_pj)
+        figures = _figures(places)
+        gap = None
+        if area and pj_known_share and known_share is not None:
+            gap = (max(-1.0, min(1.0, (pj_known_share - known_share) / pj_known_share)) + 1) / 2
+            if not places:
+                gap = min(gap, values["no_place_cap"])
+        rating = figures["average_rating"]
+        room = max(0.0, min(1.0, (ratings[1] - rating) / (ratings[1] - ratings[0]))) \
+            if rating is not None and ratings else None
+        pj_reviews = _median_reviews(pj_places)
+        parts = {"gap": gap, "demand": _scaled_demand(pj_reviews, overall), "room": room}
+        rows.append({"group": name, "places": len(places), "share_pct": share, "pj_places": len(pj_places),
+                     "pj_share_pct": pj_share, "pj_median_reviews": pj_reviews, "all_median_reviews": overall,
+                     "pj_average_price": _figures(pj_places)["average_price"], **figures,
+                     "signal": _signal(known_share, pj_known_share, len(places), area)
+                     if area and pj_known_share and known_share is not None else None,
+                     "existing": _examples(places), "score": _score(parts),
+                     "_places": places})
+    rows.sort(key=lambda row: (-row["score"], row["group"]))
+    return rows
+
+
+def _pick(concepts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    values = settings()
+    # An opportunity also needs at least typical interest: an empty gap nobody reviews is not one.
+    top = [row for row in concepts if row["signal"] != "Crowded" and row["pj_median_reviews"] and row["all_median_reviews"]
+           and row["pj_median_reviews"] >= values["min_interest_ratio"] * row["all_median_reviews"]
+           ][:values["opportunities"]]
+    crowded = sorted((row for row in concepts if row["signal"] == "Crowded"),
+                     key=lambda row: row["pj_share_pct"] - row["share_pct"])[:values["crowded_shown"]]
+    for row in top:
+        row["role"] = "Top opportunity"
+    for row in crowded:
+        row["role"] = "Crowded"
+    rest = [row for row in concepts if row not in top and row not in crowded]
+    shown = top + rest[:max(0, values["max_rows"] - len(top) - len(crowded))] + crowded
+    return sorted(shown, key=lambda row: (-row["score"], row["group"]))
+
+
+# A name the analysis already covers ("Damansara Uptown" inside Damansara Utama); an unknown name never is.
+def _inside(areas: list[str], covered: list[str]) -> bool:
+    return bool(areas) and set(areas) <= set(covered)
+
+
+def _scope_label(name: Any, covered: list[str]) -> str:
+    if len(covered) == 1:
+        return covered[0]
+    return f"{str(name).strip()} ({' and '.join(area.partition(' (')[0] for area in covered)})"
+
+
+# The analysis rows (each carries the analysis, area and totals) and the places to show on the map.
+# None when the graph could not be read; ([], []) when a named area is unknown.
+def analyse(analysis: str, areas: list[str], timeout_seconds: float | None = None, *, mix_by: str = "type",
+            category: str | None = None, competitor_ids: list[Any] | None = None, focus: list[str] | None = None
+            ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]] | None:
+    found = execute_cypher(PLACES, {}, timeout_seconds=timeout_seconds, purpose="market mix")
+    if found.status != "success":
+        return None
+    # Narrowing a split by type to one type ("cafes" in a type mix) would leave a single 100% row, so it is ignored.
+    if mix_by == "type" and analysis in ("mix", "compare_areas"):
+        category = None
+    if analysis == "compare_areas":
+        return compare_areas(in_category(found.records, category), mix_by, focus or [], category, timeout_seconds)
+    every_area = sorted({place["area_name"] for place in found.records})
+    # The first known name the user gave, with every area it covers; other names are left for their own question.
+    first = next((name for name in areas or [] if named_areas([name], every_area)), None)
+    if areas and first is None:
+        return [], []
+    covered = named_areas([first], every_area) if first else []
+    label = _scope_label(first, covered) if covered else None
+    everyone = in_category(found.records, None if analysis == "pricing" else category)
+    scope = [place for place in everyone if place["area_name"] in covered] if covered else everyone
+    if not scope:
+        return [], []
+    totals = {"analysis": analysis, "area_name": label, "area_names": covered, "area_restaurants": len(scope),
+              "pj_restaurants": len(everyone), "areas_left_out": [str(name) for name in areas if name != first
+                                 and not _inside(named_areas([name], every_area), covered)],
+              "category": category if category in RECOMMENDATION["categories"] else None, "mix_by": mix_by}
+    if analysis == "pricing":
+        rows, places = _pricing(scope, everyone, set(competitor_ids or []))
+        return [{**totals, **row} for row in rows], places
+    if analysis == "what_to_open":
+        ratings = rating_range(settings()["rated_minimum_reviews"], timeout_seconds=timeout_seconds)
+        rows = _pick(_concepts(scope, everyone, label, ratings))
+        places = [place for row in rows if row.get("role") == "Top opportunity" for place in row.pop("_places")]
+        for row in rows:
+            row.pop("_places", None)
+        return [{**totals, **row} for row in rows], places
+    rows = _mix(scope, everyone, mix_by, label)
+    return [{**totals, **row} for row in rows[:settings()["max_rows"] + 5]], []
+
+
+def _price(place: dict[str, Any]) -> float | None:
+    return _number(place.get("average_price"))
+
+
+def _priced(place: dict[str, Any]) -> dict[str, Any]:
+    return {"restaurant_name": place["restaurant_name"], "average_price": place.get("average_price"),
+            "average_rating": place.get("average_rating"), "review_count": place.get("review_count")}
+
+
+# The concept's competitors here and across PJ, one row per price tier: how many, at what price and how well rated.
+def _pricing(scope: list[dict[str, Any]], everyone: list[dict[str, Any]], competitor_ids: set[Any]
+             ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    here = [place for place in scope if place["restaurant_id"] in competitor_ids]
+    pj = [place for place in everyone if place["restaurant_id"] in competitor_ids]
+    if not pj:
+        return [], []
+    prices = sorted(price for place in here if (price := _price(place)) is not None)
+    pj_prices = sorted(price for place in pj if (price := _price(place)) is not None)
+    area_prices = [price for place in scope if (price := _price(place)) is not None]
+    minimum = settings()["rated_minimum_reviews"]
+    rated = [place for place in here if _number(place.get("average_rating")) is not None
+             and (place.get("review_count") or 0) >= minimum]
+    summary = {
+        "competitors_here": len(here), "competitors_pj": len(pj),
+        "price_low": prices[0] if prices else None, "price_typical": round(median(prices), 1) if prices else None,
+        "price_high": prices[-1] if prices else None,
+        "pj_price_typical": round(median(pj_prices), 1) if pj_prices else None,
+        "pj_price_low": pj_prices[0] if pj_prices else None, "pj_price_high": pj_prices[-1] if pj_prices else None,
+        "area_average_price": round(sum(area_prices) / len(area_prices), 1) if area_prices else None,
+        "cheapest": _priced(min(here, key=lambda place: _price(place) or 1e9)) if prices else None,
+        "dearest": _priced(max(here, key=lambda place: _price(place) or 0)) if len(prices) > 1 else None,
+        "best_rated": _priced(max(rated, key=lambda place: (place["average_rating"], place["review_count"])))
+        if rated else None,
+    }
+    local, across = _groups(here, "price_tier"), _groups(pj, "price_tier")
+    rows = [{"group": name, "places": len(local.get(name, [])), "share_pct": _share(len(local.get(name, [])), len(here)),
+             "pj_share_pct": _share(len(places), len(pj)), "pj_average_price": _figures(places)["average_price"],
+             "pj_average_rating": _figures(places)["average_rating"], **_figures(local.get(name, [])), **summary}
+            for name, places in across.items()]
+    tiers = list(tier_names().values())
+    rows.sort(key=lambda row: (row["group"] not in tiers, tiers.index(row["group"]) if row["group"] in tiers else 0))
+    return rows, here
+
+
+def _focus_labels(mix_by: str, focus: list[str]) -> set[str]:
+    labels = set()
+    for value in focus:
+        key = value.strip().lower().replace(" ", "_").replace("-", "_")
+        if mix_by == "price_tier":
+            labels.add(tier_names().get(key, ""))
+        elif mix_by == "type":
+            labels.add(type_name(key))
+        elif mix_by == "cuisine":
+            labels.add(value.strip())
+        else:
+            labels.add(_label(key))
+    return {label.lower() for label in labels if label}
+
+
+# Areas ranked by one group: the share of each area's places in it (so a big area does not win on size alone),
+# or for nearby, the distinct offices, universities and so on around its restaurants. Small areas are left out.
+def compare_areas(everyone: list[dict[str, Any]], mix_by: str, focus: list[str], category: str | None,
+                  timeout_seconds: float | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]] | None:
+    minimum, limit = study_settings()["min_restaurants"], settings()["areas_compared"]
+    by_area: dict[str, list[dict[str, Any]]] = {}
+    for place in everyone:
+        by_area.setdefault(place["area_name"], []).append(place)
+    eligible = {area: places for area, places in by_area.items() if len(places) >= minimum}
+    totals = {"analysis": "compare_areas", "area_name": None, "mix_by": mix_by, "focus": focus,
+              "category": category if category in RECOMMENDATION["categories"] else None,
+              "pj_restaurants": len(everyone), "area_restaurants": len(everyone), "areas_left_out": [],
+              "min_restaurants": minimum}
+    if mix_by == "nearby":
+        kinds = [value.strip().lower() for value in focus]
+        found = execute_cypher(NEARBY_BY_AREA, {"kinds": kinds}, timeout_seconds=timeout_seconds,
+                               purpose="nearby by area")
+        if found.status != "success":
+            return None
+        nearby: dict[str, dict[str, int]] = {}
+        for row in found.records:
+            if row["area_name"] in eligible:
+                nearby.setdefault(row["area_name"], {})[row["kind"]] = row["places"]
+        rows = [{"group": area, "restaurants": len(eligible[area]), "nearby": counts, "places": sum(counts.values())}
+                for area, counts in nearby.items()]
+        rows.sort(key=lambda row: (-row["places"], row["group"]))
+        rows = rows[:limit]
+        totals["focus"] = kinds or sorted({kind for row in rows for kind in row["nearby"]})
+    else:
+        wanted = _focus_labels(mix_by, focus)
+        if not wanted:
+            return [], []
+        matching = lambda place: any(value.lower() in wanted for value in _values(place, mix_by))  # noqa: E731
+        pj_matching = [place for place in everyone if matching(place)]
+        totals["pj_share_pct"] = _share(len(pj_matching), len(everyone))
+        rows = []
+        for area, places in eligible.items():
+            chosen = [place for place in places if matching(place)]
+            rows.append({"group": area, "restaurants": len(places), "places": len(chosen),
+                         "share_pct": _share(len(chosen), len(places)), **_figures(chosen)})
+        rows.sort(key=lambda row: (-row["share_pct"], -row["places"], row["group"]))
+        rows = rows[:limit]
+        totals["most_places"] = max(rows, key=lambda row: row["places"])["group"] if rows else None
+    totals["area_names"] = [row["group"] for row in rows[:3]]
+    return [{**totals, **row} for row in rows], []

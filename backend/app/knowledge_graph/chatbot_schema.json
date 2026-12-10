@@ -96,6 +96,10 @@
         "restaurant_count": {
           "type": "INTEGER",
           "description": "Restaurants in the cluster."
+        },
+        "density_score": {
+          "type": "FLOAT",
+          "description": "Restaurant density: restaurants per km2 inside the cluster's outline."
         }
       }
     },
@@ -316,7 +320,7 @@
     "market share": "round(100.0 * restaurants of one kind / all active restaurants in the same area, 1)",
     "chain / independent": "r.brand IS NOT NULL (an outlet of a brand with branches) / r.brand IS NULL",
     "near a school, university, hospital, mall, hotel or office": "(r)-[n:NEAR]->(np:NearbyPlace {kind: '...'}) with n.distance_m, or the counts on NearbyContext",
-    "food hub or food cluster": "(c:Cluster) ranked by c.restaurant_count; (c)-[:SPANS]->(a:Area) gives the sections it reaches"
+    "food hub or food cluster": "(c:Cluster) ranked by c.restaurant_count, or by c.density_score for the densest or most packed; (c)-[:SPANS]->(a:Area) gives the sections it reaches"
   },
   "query_expansions": {
     "Chinese": {

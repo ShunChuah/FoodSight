@@ -3,8 +3,9 @@
   "description": "Search policies and defaults only. Category meanings, aliases and price tiers are defined in categories.json. Restart the backend after edits. Explicit user constraints take precedence. Schema capabilities and security ceilings remain in code; deployment/model settings remain in .env.",
   "policy": {
     "coverage": {
-      "description": "Only records connected through an Area to this City are supported. Search-radius expansion never extends city coverage. Unknown place names are not proof that a place is outside the city. A question that asks to search one of outside_places (\"nasi lemak in Bangsar\") is answered before any LLM call: it says only the city is covered and offers the region's nearby_areas (popular_areas when it has none) as quick replies. nearby_areas and popular_areas must name a graph area: its section code (\"SS 2\") or a place in its brackets (\"Kota Damansara\"). Never list a place the graph has as an area (Bandar Sunway, Taman Sri Subang, Sungai Way, Kelana Jaya), nor one that starts an area's name (\"Taman Desa\" would catch Taman Desa Ria).",
+      "description": "Only records connected through an Area to this City are supported. Search-radius expansion never extends city coverage. Unknown place names are not proof that a place is outside the city. A question that asks to search one of outside_places (\"nasi lemak in Bangsar\") is answered before any LLM call: it says only the city is covered and offers the region's nearby_areas as quick replies, or when it has none the areas with the most open restaurants in the graph (popular_areas only when the graph cannot be read). nearby_areas and popular_areas must name a graph area: its section code (\"SS 2\") or a place in its brackets (\"Kota Damansara\"). Never list a place the graph has as an area (Bandar Sunway, Taman Sri Subang, Sungai Way, Kelana Jaya), nor one that starts an area's name (\"Taman Desa\" would catch Taman Desa Ria). A general explanation is refused as not about food only when the model says so and it mentions fewer than explanation_food_words food words from categories.json (one stray word such as \"American\" is not enough to keep it).",
       "city": "Petaling Jaya",
+      "explanation_food_words": 2,
       "popular_areas": ["SS 2", "Damansara Utama", "Kota Damansara"],
       "outside_places": [
         {
@@ -57,6 +58,12 @@
         }
       ]
     },
+    "alcohol": {
+      "description": "FoodSight recommends food and non-alcoholic drinks only. A question that asks for pubs, bars or alcohol (any of terms, as a whole word) is answered before any LLM call with response alcohol.decline and suggestions as quick replies. Words inside not_alcohol (a salad bar, an alcohol-free place, whether a place serves alcohol, which a halal check needs) are taken out first, so those questions go on as usual.",
+      "terms": ["pub", "pubs", "bar", "bars", "beer", "beers", "alcohol", "alcoholic", "liquor", "wine", "wines", "cocktail", "cocktails", "whisky", "whiskey", "vodka", "booze", "brewery", "breweries", "happy hour", "nightclub", "nightclubs", "minum arak", "arak"],
+      "not_alcohol": ["salad bar", "juice bar", "dessert bar", "snack bar", "milk bar", "coffee bar", "tea bar", "sushi bar", "chocolate bar", "granola bar", "protein bar", "ginger beer", "root beer", "no alcohol", "without alcohol", "alcohol free", "alcohol-free", "non alcoholic", "non-alcoholic", "serve alcohol", "serves alcohol", "serving alcohol", "sell alcohol", "sells alcohol"],
+      "suggestions": ["Nice cafes to chill in PJ", "Late-night supper spots in PJ", "Dessert places in PJ"]
+    },
     "alternatives": {
       "description": "After an empty discovery search, expand only a system-default nearby radius. Explicit food, price, numeric distance, amenities and other requirements remain fixed until the user changes them. Explain every expansion.",
       "enabled": true,
@@ -72,7 +79,7 @@
       "maximum_limit": 25
     },
     "proximity": {
-      "description": "Straight-line distance over available dataset records. Explicit distance wins, then an explicit mode, then venue/general defaults. A larger radius does not extend dataset coverage.",
+      "description": "Straight-line distance over available dataset records. Explicit distance wins, then an explicit mode, then venue/general defaults. A larger radius does not extend dataset coverage. time_words after \"at\" are a time, never a place (\"at midnight in SS 2\").",
       "modes": {
         "radius_search": {"terms": ["near me", "nearby", "around me", "around here", "close to me", "current location"]},
         "nearest_search": {"terms": ["nearest", "closest"], "default_limit": 1},
@@ -80,6 +87,7 @@
         "distance_measurement": {"terms": ["distance from", "distance between", "distance to", "how far"], "requires_radius": false},
         "delivery_search": {"terms": ["delivery", "delivers near me", "can deliver here"]}
       },
+      "time_words": ["midnight", "noon", "night"],
       "default_radius_meters": 3000,
       "venue_radius_meters": {
         "cafe": 2000,
@@ -109,7 +117,7 @@
       }
     },
     "recommendation": {
-      "description": "Ranks discovery results by what the question is after. Categories map words to business_profile.restaurant_type values (related ones are shown only as labelled alternatives); preferences map mood and occasion words to ambiance, target_segment and facility.name values, and opens_by is the latest opening time today that suits a meal. The query model names the intent (category, preferences, budget, ranking); the terms here are the fallback and add what it missed. An explicit ranking re-sorts by that metric. Ratings are Bayesian averages that pull a rating towards the PJ average until a place has prior_reviews reviews. candidate_pool is how many matches are ranked, mood_candidate_pool when the request has a mood or occasion (the query orders matches by rating, so a well-fitting lower-rated place must still be a candidate). Weights are percentages; price joins only when the user mentions a budget, and distance only for a search around the user's position (closer scores higher within the radius). A matched tag counts by how specific it is: one held by specific_share of PJ's places or fewer counts fully, a common one counts less but never below specificity_floor, since it is still what the user asked for. AI-inferred tags (ambiance, target_segment) are scaled by the profile's evidence level; Google facilities count fully. Several matched tags add up (each one raises the fit, never past 1). A preference's conflicts are tags that work against it (casual and students for a romantic dinner): they cut the fit by up to conflict_penalty. Places are grouped by fit first (strong, some, none by fit_tiers) and ordered by the score within a group, so popularity never outranks a much better fit.",
+      "description": "Ranks discovery results by what the question is after. Categories map words to business_profile.restaurant_type values (related ones are shown only as labelled alternatives); preferences map mood and occasion words to ambiance, target_segment and facility.name values, and opens_by is the latest opening time today that suits a meal. The query model names the intent (category, preferences, budget, ranking); the terms here are the fallback and add what it missed. An explicit ranking re-sorts by that metric. Ratings are Bayesian averages that pull a rating towards the PJ average until a place has prior_reviews reviews. candidate_pool is how many matches are ranked, mood_candidate_pool when the request has a mood or occasion (the query orders matches by rating, so a well-fitting lower-rated place must still be a candidate). Weights are percentages; price joins only when the user asks for a price level without a number (a number is a filter in the query): price_positions maps that level to the price_range.tier values it means, a place in one of them fits fully and each tier further away loses 1/price_tier_steps of the fit, and places in the wanted tiers are listed first. Distance joins whenever the results carry a distance, around the user's position or a named place (closer scores higher within the radius). A matched tag counts by how specific it is: one held by specific_share of PJ's places or fewer counts fully, a common one counts less but never below specificity_floor, since it is still what the user asked for. AI-inferred tags (ambiance, target_segment) are scaled by the profile's evidence level; Google facilities count fully. Several matched tags add up (each one raises the fit, never past 1). A preference's conflicts are tags that work against it (casual and students for a romantic dinner): they cut the fit by up to conflict_penalty. Places are grouped by fit first (strong, some, none by fit_tiers) and ordered by the score within a group, so popularity never outranks a much better fit.",
       "weights": {"category": 35, "ambiance": 30, "suitability": 15, "rating": 10, "reviews": 10, "price": 20, "distance": 20},
       "specific_share": 0.05,
       "specificity_floor": 0.4,
@@ -120,6 +128,10 @@
       "candidate_pool": 100,
       "mood_candidate_pool": 400,
       "prior_reviews": 50,
+      "price_positions": {"budget": ["budget"], "mid": ["mid"], "premium": ["upscale", "luxury"]},
+      "price_tier_steps": 2,
+      "rating_scale": {"low": 3.5, "high": 5.0},
+      "full_reviews": 2000,
       "ranking_terms": {
         "popularity": ["most popular", "popular", "famous", "most reviewed"],
         "rating": ["highest rated", "top rated", "best rated", "highly rated"],
@@ -177,12 +189,13 @@
       "unless_category": ["dessert", "bakery"]
     },
     "market_study": {
-      "description": "Where to open an F&B outlet. The query model names the concept (its direct competitors) and the user's objective; the app computes every figure per area and ranks areas on six dimensions, each normalised across the eligible areas. weights are percentages; objectives replace some of them; a dimension with no data for an area is left out of that area's score, never counted as zero. Areas need min_restaurants unless the user names them. An area with no competitors gets at most no_competitor_cap for competition, because demand there is unverified; when the user asks for low competition, competition is judged on share alone and the cap is no_competitor_cap_low_competition. The score is shown only when every compared area has at least show_score_min_confidence of its data. A positioning alternative must score at least alternative_min_score_share of the first choice. For a restaurant concept, places of the not_restaurant_competitors kinds are not direct competitors, even when they carry the cuisine. Nearby kinds come from categories.json nearby_place.kind; customers says who each kind could bring.",
-      "weights": {"market": 25, "competition": 25, "generators": 20, "price": 15, "differentiation": 10, "confidence": 5},
+      "description": "Where to open an F&B outlet. The query model names the concept (its direct competitors) and the user's objective; the app computes every figure per area and ranks areas on its dimensions, each normalised across the eligible areas. density (FR-35) is the restaurant density of the area's food clusters (Cluster.density_score, restaurants per km2, weighted by how many of the area's places each cluster holds) times the share of its places in clusters: packed food streets draw passing trade; an area with no cluster scores 0. weights are percentages; objectives replace some of them; a dimension with no data for an area is left out of that area's score, never counted as zero. Areas need min_restaurants unless the user names them. An area with no competitors gets at most no_competitor_cap for competition, because demand there is unverified; when the user asks for low competition, competition is judged on share alone and the cap is no_competitor_cap_low_competition. The score is shown only when every compared area has at least show_score_min_confidence of its data. A positioning alternative must score at least alternative_min_score_share of the first choice. A restaurant in no food cluster has no recorded COMPETES_WITH links: its competitors are then the places within fallback_competitor_radius_m that share a cuisine with it (the tier is left out, since few places pass both). For a restaurant concept, places of the not_restaurant_competitors kinds are not direct competitors, even when they carry the cuisine. Nearby kinds come from categories.json nearby_place.kind; customers says who each kind could bring.",
+      "weights": {"market": 20, "competition": 25, "generators": 15, "price": 15, "differentiation": 10, "confidence": 5,
+                  "density": 10},
       "objectives": {
-        "exposure": {"market": 40, "competition": 15},
-        "low_competition": {"market": 10, "competition": 50, "generators": 10},
-        "strongest_market": {"competition": 0, "differentiation": 0, "competitor_strength": 50}
+        "exposure": {"market": 35, "competition": 15, "density": 20},
+        "low_competition": {"market": 10, "competition": 50, "generators": 10, "density": 5},
+        "strongest_market": {"competition": 0, "differentiation": 0, "competitor_strength": 50, "density": 15}
       },
       "min_restaurants": 15,
       "no_competitor_cap": 0.7,
@@ -193,6 +206,7 @@
       "max_areas": 3,
       "alternative_min_score_share": 0.6,
       "max_competitors": 2000,
+      "fallback_competitor_radius_m": 2000,
       "not_restaurant_competitors": ["drinks_shop", "dessert_shop", "bakery", "cafe"],
       "nearby": {
         "school": {"weight": 1, "customers": "parents and students"},
@@ -204,6 +218,24 @@
         "station": {"weight": 0.5, "customers": "commuters"}
       },
       "preference_nearby": {"family": ["mall", "school"], "study": ["university", "school"], "groups": ["office", "mall"]}
+    },
+    "market_mix": {
+      "description": "What kinds of places an area has (type_mix, cuisine_mix) and which concepts it lacks (what_to_open). The app reads every open restaurant once and computes each share against PJ's. A group is more common at more_ratio of PJ's share, much more common at crowded_ratio; a concept is crowded at crowded_ratio with at least 3 places, or above more_ratio and at least crowded_points percentage points over PJ; much less common or under-supplied at under_ratio. Concepts are cuisines with at least min_pj_places across PJ, minus not_concepts, scored from weights: gap (fewer here than across PJ), demand (median reviews per place across PJ against all places) and room (local rating among places with rated_minimum_reviews). A top opportunity is not crowded and its typical reviews are at least min_interest_ratio of all places'. A concept with no place in the area has its gap capped at no_place_cap, since demand there is unverified. compare_areas ranks up to areas_compared areas (each with market_study.min_restaurants) by the share of their places in the group asked, or by distinct nearby places for nearby. A mix also lists groups missing from the area that are at least missing_min_pj_share percent of PJ.",
+      "weights": {"gap": 45, "demand": 35, "room": 20},
+      "min_pj_places": 10,
+      "not_concepts": ["Other"],
+      "no_place_cap": 0.65,
+      "more_ratio": 1.15,
+      "crowded_ratio": 1.5,
+      "crowded_points": 3,
+      "under_ratio": 0.67,
+      "rated_minimum_reviews": 50,
+      "missing_min_pj_share": 2,
+      "opportunities": 3,
+      "min_interest_ratio": 0.9,
+      "crowded_shown": 2,
+      "max_rows": 10,
+      "areas_compared": 8
     },
     "price_matching": {
       "default_currency": "MYR",

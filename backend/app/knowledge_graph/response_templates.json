@@ -30,10 +30,26 @@
     "narration_limited": "You’ve played a lot of new map tours. Please try again in {wait}."
   },
   "location": {
-    "permission": "I can find {venue} near you if you share your location. Is that okay?"
+    "permission": "I can find {venue} near you if you share your location. Is that okay?",
+    "area_instead": "No problem. Which area in Petaling Jaya should I look in? You can also type any area or landmark."
   },
   "coverage": {
     "outside_nearby": "Sorry, I only know food and drink places in {city} for now, so I can’t look in {place}. The closest areas I cover are {areas}. Tap one below to search there, or tell me another area in PJ.",
     "outside_far": "Sorry, I only know food and drink places in {city} for now, so I can’t look in {place}. If you’re ever in PJ, {areas} have lots of places to eat. Tap one below to search there, or tell me another area in PJ."
+  },
+  "clarify": {
+    "conflict": "One place can't be all of that. Which matters most to you?",
+    "vague_place": "Which {kind} do you mean?",
+    "broad_area": "{place} covers a few neighbourhoods. Which one do you mean?",
+    "whole_area": "All of {place}",
+    "no_match_anywhere": "Sorry, no place in Petaling Jaya matches all of that. Try leaving out one of your wishes.",
+    "unknown_place": "I couldn't find that restaurant. What is it called, and which area is it in?",
+    "did_you_mean": "I couldn't find that exact restaurant. Did you mean one of these?"
+  },
+  "follow_up": {
+    "none_of_shown": "None of the places I just showed match that. Ask me to search the whole area for it instead."
+  },
+  "alcohol": {
+    "decline": "Sorry, I don't recommend pubs, bars or places for drinking alcohol, as drinking isn't good for your health. How about a cafe, a dessert place or a supper spot instead?"
   }
 }

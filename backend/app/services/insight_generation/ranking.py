@@ -6,16 +6,12 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
-from ..query_generation.cypher_generation import load_vocabulary
+from ..query_generation.cypher_generation import PRICE_POSITIONS, load_vocabulary
 from ..shared.config import policy
 from ..shared.neo4j import execute_cypher
 from .presentation import money_label, time_label
 
-FULL_RATING, LOW_RATING = 5.0, 3.5
-MANY_REVIEWS = 2000
-BUDGET_PRICE, DEAR_PRICE = 10, 40
 RANKINGS = ("relevance", "popularity", "rating", "price", "distance")
-NO_CATEGORY = "none"
 FALLBACK_PRIOR = 4.2
 PJ_RATING = "MATCH (:Restaurant {counted_as_open: true})-[:HAS_RATING]->(rt:Rating) RETURN avg(rt.rating_score) AS mean"
 
@@ -30,7 +26,8 @@ class Intent:
     segments: tuple[str, ...] = ()
     facilities: tuple[str, ...] = ()
     opens_by: int | None = None
-    budget: bool = False
+    # The price bands (0 budget ... 3 luxury) the user asked for without a number; () when price was not asked.
+    price_bands: tuple[int, ...] = ()
     ranking: str = "relevance"
     # Tags that work against the request.
     conflicts: tuple[str, ...] = ()
@@ -40,9 +37,13 @@ class Intent:
         return self.ranking != "relevance"
 
     @property
+    def budget(self) -> bool:
+        return 0 in self.price_bands
+
+    @property
     def active(self) -> bool:
         return bool(self.types or self.ambiance or self.segments or self.facilities or self.opens_by
-                    or self.budget or self.explicit)
+                    or self.price_bands or self.explicit)
 
 
 def _pattern(terms: list[str]) -> re.Pattern:
@@ -69,7 +70,19 @@ def _policy() -> dict:
                 raise ValueError(f"recommendation policy names unknown {key} values: {sorted(unknown)}")
     if set(settings.get("ranking_terms", {})) - set(RANKINGS):
         raise ValueError("recommendation ranking_terms may only name " + ", ".join(RANKINGS[1:]))
+    positions = settings["price_positions"]
+    unknown = (set(positions) - set(PRICE_POSITIONS)) | {tier for tiers in positions.values() for tier in tiers
+                                                         if tier not in price_tiers()}
+    if unknown:
+        raise ValueError(f"recommendation price_positions names unknown values: {sorted(unknown)}")
     return settings
+
+
+# The graph's price tiers, cheapest first, with the price each starts at (categories.json price_range.tier).
+@lru_cache(maxsize=1)
+def price_tiers() -> dict[str, float]:
+    values = load_vocabulary()["columns"]["price_range.tier"]["values"]
+    return dict(sorted(((name, float(entry["min_price"])) for name, entry in values.items()), key=lambda item: item[1]))
 
 
 def categories() -> list[str]:
@@ -119,18 +132,21 @@ def recommendation_intent(question: str, named: dict | None = None, cypher: str 
             opens_by = min(filter(None, [opens_by, _minutes(entry["opens_by"])]))
     if from_model:
         ranking = named.get("ranking") if named.get("ranking") in RANKINGS else "relevance"
-        budget = named.get("budget") is True
+        position = named.get("price_position") if named.get("price_position") in settings["price_positions"] else \
+            "budget" if named.get("budget") is True else None
     else:
         ranking = next((kind for kind, terms in settings["ranking_terms"].items()
                         if _pattern(terms).search(question)), "relevance")
-        budget = bool(_pattern(settings["budget_terms"]).search(question))
+        position = "budget" if _pattern(settings["budget_terms"]).search(question) else None
+    bands = list(price_tiers())
+    price_bands = tuple(bands.index(tier) for tier in settings["price_positions"].get(position, []))
     return Intent(
         category=next((name for name in settings["categories"] if name in chosen), None),
         types=tuple(dict.fromkeys(types)), venues=tuple(dict.fromkeys(venues)),
         related=tuple(value for value in dict.fromkeys(related) if value not in types),
         ambiance=tuple(ambiance.items()), segments=tuple(dict.fromkeys(segments)),
         facilities=tuple(dict.fromkeys(facilities)), opens_by=opens_by,
-        budget=budget, ranking=ranking,
+        price_bands=price_bands, ranking=ranking,
         # A tag the request itself asks for never counts against it.
         conflicts=tuple(value for value in dict.fromkeys(conflicts)
                         if value not in dict(ambiance) and value not in segments))
@@ -307,13 +323,16 @@ def _score(row: dict[str, Any], intent: Intent, kind: str) -> tuple[float, float
         parts.append((weights["distance"], _clip(1 - distance / radius)))
     rated = bayesian_rating(row)
     reviews = row.get("review_count") if isinstance(row.get("review_count"), int) else 0
-    parts.append((weights["rating"], _clip((rated - LOW_RATING) / (FULL_RATING - LOW_RATING)) if rated else 0.0))
-    parts.append((weights["reviews"], _clip(math.log10(1 + reviews) / math.log10(1 + MANY_REVIEWS))))
-    if intent.budget:
+    # Rating earns from rating_scale low (nothing) to high (full); popularity is full at full_reviews, on a log scale.
+    low, high = settings["rating_scale"]["low"], settings["rating_scale"]["high"]
+    parts.append((weights["rating"], _clip((rated - low) / (high - low)) if rated else 0.0))
+    parts.append((weights["reviews"], _clip(math.log10(1 + reviews) / math.log10(1 + settings["full_reviews"]))))
+    if intent.price_bands:
+        # Fits fully in a wanted tier and loses 1/price_tier_steps per tier away; an unpriced place earns nothing.
+        steps = tiers_away(row, intent)
+        parts.append((weights["price"], _clip(1 - steps / settings["price_tier_steps"]) if steps is not None else 0.0))
         price = row.get("average_price")
-        cheap = _clip((DEAR_PRICE - price) / (DEAR_PRICE - BUDGET_PRICE)) if isinstance(price, (int, float)) else 0.0
-        parts.append((weights["price"], cheap))
-        if isinstance(price, (int, float)) and cheap > 0:
+        if steps == 0 and isinstance(price, (int, float)):
             reasons.append(f"around {money_label(price, 'MYR')} per person (estimated)")
     total = sum(weight for weight, _ in parts)
     score = 100 * sum(weight * value for weight, value in parts) / total if total else 0.0
@@ -322,17 +341,23 @@ def _score(row: dict[str, Any], intent: Intent, kind: str) -> tuple[float, float
     return score, fit, reasons
 
 
-PRICE_BANDS = ("budget", "mid", "upscale", "luxury")
-
-
-# 0 budget, 1 mid, 2 upscale, 3 luxury; unpriced places come last.
+# 0 budget, 1 mid, 2 upscale, 3 luxury (the graph's tiers, cheapest first), from the tier or else the average price;
+# unpriced places come last.
 def price_band(row: dict[str, Any]) -> int:
-    if row.get("price_tier") in PRICE_BANDS:
-        return PRICE_BANDS.index(row["price_tier"])
+    tiers = price_tiers()
+    if row.get("price_tier") in tiers:
+        return list(tiers).index(row["price_tier"])
     price = row.get("average_price")
     if isinstance(price, (int, float)) and not isinstance(price, bool):
-        return 0 if price < 20 else 1 if price < 60 else 2 if price < 150 else 3
-    return len(PRICE_BANDS)
+        return max(index for index, start in enumerate(tiers.values()) if price >= start)
+    return len(tiers)
+
+
+# How many tiers a place is from the nearest one the user asked for; None when it has no price.
+def tiers_away(row: dict[str, Any], intent: Intent) -> int | None:
+    band = price_band(row)
+    return None if band == len(price_tiers()) or not intent.price_bands else \
+        min(abs(band - wanted) for wanted in intent.price_bands)
 
 
 # Fit groups come first, so a popular weak match never outranks a strong one.
@@ -379,8 +404,10 @@ def rank_for_intent(rows: list[dict[str, Any]], intent: Intent) -> list[dict[str
         if kind != "exact":
             found = _words(row["restaurant_type"]) if row.get("restaurant_type") else "a different kind of place"
             alternative = f"{found}, not a {_words(intent.category or 'match')}"
-        # Cheapest band first (for a budget request), then fit group, then score or the explicit ranking.
-        band = price_band(row) if intent.budget else 0
+        # The wanted price tier first, then the nearest ones (unpriced last), then fit group, then score or the
+        # explicit ranking: a price level the user asked for is never jumped by a better-rated place in another tier.
+        steps = tiers_away(row, intent) if intent.price_bands else 0
+        band = len(price_tiers()) if steps is None else steps
         order = (band, -fit_tier(fit), _explicit_key(row, intent.ranking) if intent.explicit else -score)
         # fit_tier stays so "open now first" never crosses fit groups.
         scored.append((kind, order, index, {**row, "why_it_matches": reasons, "alternative": alternative,

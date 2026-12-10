@@ -8,7 +8,6 @@ COMPARISON_METRICS = {
     "distance_m": ("closest", min, "shortest distance"),
     "review_count": ("most_reviews", max, "most reviews"),
 }
-PRICE_TIER_LABELS = {"budget": "budget-friendly", "mid": "mid-range", "premium": "premium"}
 
 
 def distance_label(value: Any) -> str | None:
@@ -38,13 +37,6 @@ def hours_label(hours: Any) -> Any:
         return hours
     text = re.sub(r"\b(\d{1,2}):(\d{2})\b", lambda match: time_label(int(match[1]), int(match[2])), hours)
     return re.sub(r"(?<=[ap]m)\s*[-–]\s*(?=\d)", " – ", text)
-
-
-def price_tier_label(value: Any) -> str | None:
-    if not value:
-        return None
-    tier = str(value).strip().lower()
-    return PRICE_TIER_LABELS.get(tier, tier.replace("_", " "))
 
 
 def comparison_evidence(rows: list[dict]) -> list[dict]:

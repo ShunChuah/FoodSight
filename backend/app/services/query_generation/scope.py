@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 from functools import lru_cache
 
+from ..shared.config import policy
 from ..shared.messages import response
 from ..shared.text import contains_phrase, normalize_query_text
 from .cypher_generation import load_vocabulary
@@ -64,10 +65,14 @@ class ScopeDecision:
     status: str
     scope: str | None = None
     reason: str | None = None
+    suggestions: tuple[str, ...] = ()
 
 
 def classify_query_scope(user_query: str, conversation_context: str = "No previous conversation.") -> ScopeDecision:
     normalized = normalize_query_text(user_query)
+    if asks_for_alcohol(normalized):
+        return ScopeDecision(status="unsupported", scope="fnb", reason=response("alcohol.decline"),
+                             suggestions=tuple(policy("alcohol")["suggestions"]))
     if CLEAR_NON_FNB_REQUEST.fullmatch(normalized) or WEATHER_REQUEST.match(normalized):
         return ScopeDecision(status="out_of_scope")
     fnb_signal = has_fnb_signal(user_query)
@@ -78,6 +83,16 @@ def classify_query_scope(user_query: str, conversation_context: str = "No previo
                              reason=response("errors.unsupported_capability", capabilities=", ".join(unsupported)))
     # Missing keywords are not evidence that the request is unrelated: the model decides.
     return ScopeDecision(status="supported", scope=scope or "fnb")
+
+
+# Pubs, bars and alcohol (policy "alcohol"): phrases that only look like them ("salad bar", "alcohol-free",
+# "does it serve alcohol") are taken out first, so a halal check or a juice bar is never refused.
+def asks_for_alcohol(text: str) -> bool:
+    settings = policy("alcohol")
+    text = normalize_query_text(text)
+    for phrase in sorted(settings["not_alcohol"], key=len, reverse=True):
+        text = re.sub(rf"(?<!\w){re.escape(phrase)}(?!\w)", " ", text)
+    return contains_phrase(text, set(settings["terms"]))
 
 
 def has_fnb_signal(text: str) -> bool:
@@ -97,6 +112,11 @@ def _food_terms() -> re.Pattern:
 
 def about_food(text: str) -> bool:
     return has_fnb_signal(text) or bool(_food_terms().search(text.casefold()))
+
+
+# How many food and drink words from the vocabulary a text uses, counting repeats.
+def food_words(text: str) -> int:
+    return len(_food_terms().findall(text.casefold()))
 
 
 def _fnb_scope(normalized: str, conversation_context: str, fnb_signal: bool) -> str | None:

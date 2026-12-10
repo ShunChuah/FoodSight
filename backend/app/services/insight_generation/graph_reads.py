@@ -8,7 +8,7 @@ from typing import Any
 
 from . import opening_hours
 from ...contracts import QueryPlan
-from ..query_generation.coverage import coverage_reply, named_outside_place, outside_coverage
+from ..query_generation.coverage import area_choices, coverage_reply, named_outside_place, outside_coverage
 from ..query_generation.cypher_generation import check_cypher, relaxed_parameters, translate_cuisines
 from ..shared.config import policy
 from ..shared.diagnostics import kg_debug
@@ -80,12 +80,6 @@ ORDER BY coalesce(rt.total_reviews, 0) DESC
 """.strip()
 AREA_BY_PATTERN = "MATCH (a:Area) WHERE a.name =~ $value RETURN count(a) AS areas"
 AREA_BY_TEXT = "MATCH (a:Area) WHERE toLower(a.name) CONTAINS toLower($value) RETURN count(a) AS areas"
-BUSY_AREAS = """
-MATCH (r:Restaurant {counted_as_open: true})-[:LOCATED_IN]->(:Location)-[:IN_AREA]->(a:Area)
-RETURN a.name AS area, count(r) AS restaurants
-ORDER BY restaurants DESC
-LIMIT 4
-""".strip()
 
 
 DISH_PLACES = """
@@ -140,36 +134,69 @@ def _anchor_question(rows: list[dict[str, Any]], deadline: float | None) -> tupl
     return "I found a few places with that name. Which one do you mean?", list(dict.fromkeys(options))[:4]
 
 
-def _unknown_area_question(plan: QueryPlan, deadline: float | None, question: str = "",
-                           conversation_context: str = "") -> tuple[str, list[str]] | None:
-    area_variables = set(re.findall(r"\(\s*([A-Za-z_]\w*)\s*:\s*Area\b", plan.cypher))
-    for variable in area_variables:
+# The area values a query filters by: (parameter, value, how it is compared: pattern, contains or equals).
+def _area_parameters(plan: QueryPlan) -> list[tuple[str, str, str]]:
+    found = []
+    for variable in set(re.findall(r"\(\s*([A-Za-z_]\w*)\s*:\s*Area\b", plan.cypher)):
         v = re.escape(variable)
         pattern = re.search(rf"\b{v}\.name\s*=~\s*\$(\w+)", plan.cypher)
-        text = re.search(rf"toLower\(\s*{v}\.name\s*\)\s*(?:CONTAINS|=|STARTS\s+WITH)\s*toLower\(\s*\$(\w+)\s*\)"
-                         rf"|\b{v}\.name\s*(?:=|CONTAINS)\s*\$(\w+)", plan.cypher, flags=re.IGNORECASE)
+        text = re.search(rf"toLower\(\s*{v}\.name\s*\)\s*(CONTAINS|=|STARTS\s+WITH)\s*toLower\(\s*\$(\w+)\s*\)"
+                         rf"|\b{v}\.name\s*(=|CONTAINS)\s*\$(\w+)", plan.cypher, flags=re.IGNORECASE)
         if pattern:
-            check, value, label = AREA_BY_PATTERN, plan.parameters.get(pattern.group(1)), None
+            found.append((pattern.group(1), "pattern"))
         elif text:
-            value = plan.parameters.get(text.group(1) or text.group(2))
-            check, label = AREA_BY_TEXT, value
-        else:
-            continue
-        if not isinstance(value, str):
-            continue
+            operator = (text.group(1) or text.group(3)).upper()
+            found.append((text.group(2) or text.group(4), "equals" if operator == "=" else "contains"))
+    return [(name, plan.parameters[name], how) for name, how in found if isinstance(plan.parameters.get(name), str)]
+
+
+def _unknown_area_question(plan: QueryPlan, deadline: float | None, question: str = "",
+                           conversation_context: str = "") -> tuple[str, list[str]] | None:
+    for _, value, how in _area_parameters(plan):
+        label = None if how == "pattern" else value
         outside = named_outside_place(label) if label else None
         if outside:
             coverage = (outside_coverage(question, conversation_context, anywhere=True)
                         or coverage_reply(question, outside, conversation_context))
             return coverage.message, list(coverage.suggestions)
+        check = AREA_BY_PATTERN if how == "pattern" else AREA_BY_TEXT
         found = execute_cypher(check, {"value": value}, timeout_seconds=_query_time(deadline))
         if found.status != "success" or (found.records and found.records[0].get("areas")):
             continue
-        busy = execute_cypher(BUSY_AREAS, {}, timeout_seconds=_query_time(deadline), purpose="busy areas").records
         place = f"an area called “{label}”" if label else "that area"
         return (f"I couldn't find {place} in Petaling Jaya, which is the area I cover. Which area should I look in?",
-                [row["area"] for row in busy if row.get("area")])
+                list(area_choices()))
     return None
+
+
+NAMED_PLACE = """
+MATCH (r:Restaurant {counted_as_open: true})
+OPTIONAL MATCH (r)-[:LOCATED_IN]->(:Location)-[:IN_AREA]->(a:Area)
+WITH r, replace(replace(replace(toLower(r.name + ' ' + coalesce(a.name, '')), "'", ''), '’', ''), ' ', '') AS label
+WHERE all(word IN $words WHERE label CONTAINS word)
+OPTIONAL MATCH (r)-[:HAS_RATING]->(rt:Rating)
+RETURN r.restaurant_id AS restaurant_id
+ORDER BY coalesce(rt.total_reviews, 0) DESC
+LIMIT 1
+""".strip()
+
+
+# The open restaurant a name means (its most-reviewed branch), compared without spaces or apostrophes.
+def _named_place_id(words: list[str], deadline: float | None) -> Any:
+    compact = [word.lower().replace("'", "").replace("’", "").replace(" ", "") for word in words]
+    found = execute_cypher(NAMED_PLACE, {"words": compact}, timeout_seconds=_query_time(deadline), purpose="named place")
+    return found.records[0]["restaurant_id"] if found.status == "success" and found.records else None
+
+
+# Whether the query finds anything once its area filter is lifted; None when that cannot be tried.
+def _matches_anywhere(plan: QueryPlan, deadline: float | None) -> bool | None:
+    areas = _area_parameters(plan)
+    if not areas or any(how == "equals" for _, _, how in areas):
+        return None
+    parameters = {**plan.parameters, **{name: "(?i).*" if how == "pattern" else "" for name, _, how in areas}}
+    execution = execute_cypher(*translate_cuisines(plan.cypher, parameters), timeout_seconds=_query_time(deadline),
+                               purpose="search anywhere")
+    return bool(execution.records) if execution.status == "success" else None
 
 
 def _run(plan: QueryPlan, deadline: float | None, more_candidates: bool = False,

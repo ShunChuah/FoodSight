@@ -33,20 +33,14 @@ ANALYSIS_OPENINGS = {"areas": "Here are the areas I'd shortlist, best first.",
                      "groups": "Here's what the available records show.",
                      "restaurants": "Here's how these places compare.",
                      "reviews": "Here's what the available reviews show."}
-LIMITATIONS = {
-    "areas": "Restaurant counts show existing supply, not customer demand or profitability, and rent, parking and "
-             "foot traffic aren't in my data.",
-    "groups": "These figures show existing supply in the available records, not customer demand or profitability.",
-    "restaurants": "Ratings and prices are benchmarks from the available records, not sales or market share.",
-    "reviews": "These reviews are the available sample, not every customer's experience.",
-}
 HIDDEN_COLUMNS = {"restaurant_id", "anchor_id", "competitor_ids", "position", "latitude", "longitude",
                   "main_competitors", "compared_with_pj", "currency", "weekly_hours", "hours"}
 COLUMN_NAMES = {"area_name": "Area", "all_restaurants": "Restaurants", "avg_rating": "Average rating",
                 "average_rating": "Average rating", "avg_meal_price": "Average meal price",
                 "average_price": "Average meal price", "average_meal_price": "Average meal price",
                 "share_pct": "Share", "pj_share_pct": "PJ share", "review_count": "Reviews",
-                "total_reviews": "Reviews", "price_tier": "Price tier"}
+                "total_reviews": "Reviews", "price_tier": "Price tier",
+                "density_score": "Restaurants per km²", "restaurants_per_km2": "Restaurants per km²"}
 
 
 def _hidden(key: str) -> bool:
@@ -84,7 +78,7 @@ def _analysis(user_query: str, rows: list[dict[str, Any]], note: str | None, con
         return AnswerResult(status="fallback", text=response("errors.no_results"))
     sample = _review_sample(rows) if kind == "reviews" else ""
     audience = "The user is a diner, not a business: set implication and recommendation to \"\".\n\n" if diner else ""
-    prompt = _earlier_chat(conversation_context) + audience + f"User question: {user_query}\n\n{sample}Evidence:\n" + "\n".join(
+    prompt = _earlier_chat(conversation_context) + audience + f"Latest question: {user_query}\n\n{sample}Evidence:\n" + "\n".join(
         (f"[A{index}] " if areas else "- ") + json.dumps(item, ensure_ascii=False, default=str)
         for index, item in enumerate(evidence, 1))
     known = _numbers(prompt)
@@ -124,7 +118,8 @@ def render_analysis(rows: list[dict[str, Any]], kind: str, payload: dict | None 
     if answer and kind == "reviews":
         answer = _sampled(answer, rows)
     lines = [clean_opening(answer) if answer else ANALYSIS_OPENINGS[kind]]
-    figures = _figures(rows, kind)
+    # One number ("SS 2 has 56 restaurants") is the opening sentence itself; a table of it would only repeat it.
+    figures = [] if answer and _one_number(rows, kind) else _figures(rows, kind)
     if figures:
         table = figures[0].startswith("|")
         lines += ["", f"**{_figure_title(rows, kind, question)}**", *([""] if table else []),
@@ -137,7 +132,6 @@ def render_analysis(rows: list[dict[str, Any]], kind: str, payload: dict | None 
     for key in () if diner else ("implication", "recommendation"):
         if _text_of(payload.get(key)):
             lines += ["", f"**{titles[key]}**", _sentence(_text_of(payload[key]))]
-    lines += ["", _sentence(_text_of(payload.get("limitation")) or LIMITATIONS[kind])]
     return "\n".join(lines)
 
 
@@ -145,6 +139,12 @@ def _finding(text: str) -> str:
     text = _sentence(re.sub(r"\s*\((?:mentions? in )?\d+ (?:mentions?|rows?)\)", "", _text_of(text)))
     label = re.match(r"([^:]{2,40}):\s+(.+)", text)
     return f"- **{label.group(1)}:** {label.group(2)}" if label else f"- {text}"
+
+
+def _one_number(rows: list[dict[str, Any]], kind: str) -> bool:
+    numbers = [value for key, value in (rows[0].items() if len(rows) == 1 else ())
+               if not _hidden(key) and isinstance(value, (int, float)) and not isinstance(value, bool)]
+    return kind == "groups" and len(rows) == 1 and len(numbers) == 1
 
 
 def _figure_title(rows: list[dict[str, Any]], kind: str, question: str = "") -> str:
@@ -231,16 +231,26 @@ def _sentiment_figures(rows: list[dict[str, Any]]) -> list[str]:
 
 # Counts, shares and averages as a table: one column per area or group (and PJ overall when the rows carry PJ
 # figures) for a few rows, one row per group for more. None when the rows are not a group comparison.
+def _names(value: Any) -> bool:
+    return isinstance(value, str) or (isinstance(value, list) and bool(value)
+                                      and all(isinstance(item, str) for item in value))
+
+
+# The row label is the first text column wherever it sits, and may be a list of names ("PJU 3, PJU 5").
 def _group_table(rows: list[dict[str, Any]]) -> list[str] | None:
-    columns = [key for key in rows[0] if not _hidden(key) and not isinstance(rows[0].get(key), (dict, list))]
-    label = columns[0] if columns and isinstance(rows[0].get(columns[0]), str) else None
-    metrics = [key for key in columns if key != label]
+    columns = [key for key in rows[0] if not _hidden(key)
+               and (not isinstance(rows[0].get(key), (dict, list)) or _names(rows[0].get(key)))]
+    label = next((key for key in columns if _names(rows[0].get(key))), None)
+    metrics = [key for key in columns if key != label and not isinstance(rows[0].get(key), list)]
     if not label or not metrics:
         return None
-    rows = [row for row in rows if row.get(label) not in (None, "")] or rows
-    names = [(lambda name: name[:1].upper() + name[1:])(
-        area_label(row[label]) if label == "area_name" else _cell(label, row[label])) if row.get(label) else ""
-             for row in rows]
+    rows = [row for row in rows if row.get(label) not in (None, "", [])] or rows
+
+    def name(value: Any) -> str:
+        text = ", ".join(area_label(item) for item in value) if isinstance(value, list) else             area_label(value) if label == "area_name" else _cell(label, value)
+        return text[:1].upper() + text[1:]
+
+    names = [name(row[label]) if row.get(label) else "" for row in rows]
     if len(rows) > 4:
         table = ["| " + _column_name(label) + " | " + " | ".join(_column_name(key) for key in metrics) + " |",
                  "|---|" + "---:|" * len(metrics)]

@@ -14,7 +14,8 @@ from .answer_evidence import _restaurant_evidence, about_time, asked_day
 from .answer_model import _model_answer
 from .answer_prompts import ANSWER_INSTRUCTIONS, CARD_FORMAT, COMPARE_FORMAT, LIST_FORMAT
 from .answer_text import _earlier_chat, _without_markers
-from .graph_query import few_area_matches, named_places
+from .graph_query import few_area_matches, is_the_named_place, named_places
+from .mix_answer import mix_answer
 from .opening_hours import weekday_today
 from .restaurant_answer import _brand_branches, _render_model_answer, _restaurant_fallback
 
@@ -39,8 +40,14 @@ ANALYSIS_LAYOUTS = ("areas", "reviews", "restaurants", "groups")
 
 def answer_layout(retrieval: RetrievalResult) -> str:
     rows, plan = retrieval.records, retrieval.query_plan
+    if rows and rows[0].get("analysis") in ("mix", "what_to_open", "pricing", "compare_areas"):
+        return "mix"
     restaurants = bool(rows) and all(row.get("restaurant_name") for row in rows)
-    card = restaurants and len(rows) == 1 and RESTAURANT_DETAILS_FIELD in plan.requested_fields
+    # A card is the named place itself: asked about in detail, or the one place the question names ("where is
+    # malgudi"). A competitor of it (rows with anchor_id) is a list.
+    card = (restaurants and len(rows) == 1
+            and (RESTAURANT_DETAILS_FIELD in plan.requested_fields or is_the_named_place(plan, rows[0]))
+            and rows[0].get("anchor_id") is None and not rows[0].get("competitor_of"))
     shortlist = bool(rows) and not restaurants and all("main_competitors" in row for row in rows)
     reviews = any("review" in row for row in rows)
     # Market figures and reviews across places always get an analysis; places only when a business asked.
@@ -49,7 +56,7 @@ def answer_layout(retrieval: RetrievalResult) -> str:
     if card:
         return "card"
     picks_one = plan.intent.get("answer") == "pick_one"
-    return "compare" if len(rows) >= 2 and (len(named_places(plan.parameters)) >= 2 or picks_one) else "list"
+    return "compare" if len(rows) >= 2 and (len(named_places(plan)) >= 2 or picks_one) else "list"
 
 
 # Only the places the model has started describing.
@@ -76,12 +83,15 @@ def _answer(user_query: str, retrieval: RetrievalResult, conversation_context: s
     rows = retrieval.records
     layout = answer_layout(retrieval)
     note_turn(layout=layout)
+    if layout == "mix":
+        return mix_answer(user_query, rows, note, conversation_context, deadline, on_answer,
+                          business=retrieval.query_plan.business)
     if layout in ANALYSIS_LAYOUTS:
         return _analysis(user_query, rows, note, conversation_context, deadline, layout, on_answer,
                          business=retrieval.query_plan.business)
     card = layout == "card"
     if layout == "compare":
-        rows = _brand_branches(rows, named_places(retrieval.query_plan.parameters))
+        rows = _brand_branches(rows, named_places(retrieval.query_plan))
     dish = None if card else asked_dish(user_query, retrieval.query_plan.parameters)
     unconfirmed = dish_note(rows, dish) if dish else None
     if unconfirmed:
@@ -99,7 +109,7 @@ def _answer(user_query: str, retrieval: RetrievalResult, conversation_context: s
     if few_area_matches(retrieval.query_plan, rows):
         context += (f"Only {len(rows)} place{'s' if len(rows) > 1 else ''} in the area the user asked about "
                     "match. In the conclusion, say so in a few words and offer to look across Petaling Jaya.\n\n")
-    prompt = context + f"User question: {user_query}\n\nEvidence:\n" + "\n".join(
+    prompt = context + f"Latest question: {user_query}\n\nEvidence:\n" + "\n".join(
         f"[R{index}] {json.dumps(item, ensure_ascii=False, default=str)}" for index, item in enumerate(evidence, 1))
     output_format = CARD_FORMAT if card else COMPARE_FORMAT if compare else LIST_FORMAT
     known = _numbers(prompt)

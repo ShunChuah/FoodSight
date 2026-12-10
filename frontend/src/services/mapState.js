@@ -5,7 +5,7 @@ export const BASEMAPS = ["map", "satellite"];
 export const MAP_COMMANDS = {
   set_basemap: { basemap: BASEMAPS },
   toggle_basemap: {},
-  toggle_overlay: { overlay: ["areas", "radius", "density"], visible: [true, false, undefined] },
+  toggle_overlay: { overlay: ["areas", "radius", "density", "clusters"], visible: [true, false, undefined] },
   reset_view: {},
   expand_map: { expanded: [true, false, undefined] },
   select_place: { id: "a place id on this map" },
@@ -14,9 +14,8 @@ export const MAP_COMMANDS = {
 
 export function initialMapState(mapData) {
   const groups = overlayGroups(mapData).map((group) => group.id);
+  // Every layer that helps the decision starts on; the outlines sit above the heatmaps, and the legend hides any.
   const visible = Object.fromEntries(groups.map((id) => [id, true]));
-  // A heatmap over area outlines hides them, so it starts off when areas are shown.
-  if (visible.density && visible.areas) visible.density = false;
   return { basemap: "map", visible, groups, fitRequest: 0, expanded: false, selected: null, tour: null };
 }
 

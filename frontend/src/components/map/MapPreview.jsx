@@ -85,16 +85,23 @@ function radiusGraphics(overlays) {
   });
 }
 
-function densityLayer(overlays) {
-  const points = overlays.filter((overlay) => overlay.kind === "density").flatMap((overlay) => overlay.geometry.coordinates);
+// Competitors heat red; restaurant clusters (food hotspots) heat purple, so the two never read as one.
+const HEAT_COLORS = {
+  density: [{ ratio: 0, color: "rgba(220, 38, 38, 0)" }, { ratio: 0.2, color: "rgba(250, 204, 21, 0.45)" },
+    { ratio: 0.6, color: "rgba(249, 115, 22, 0.7)" }, { ratio: 1, color: "rgba(220, 38, 38, 0.85)" }],
+  clusters: [{ ratio: 0, color: "rgba(124, 58, 237, 0)" }, { ratio: 0.2, color: "rgba(196, 181, 253, 0.4)" },
+    { ratio: 0.6, color: "rgba(139, 92, 246, 0.6)" }, { ratio: 1, color: "rgba(109, 40, 217, 0.8)" }],
+};
+
+function heatLayer(overlays, kind) {
+  const chosen = overlays.filter((overlay) => overlay.kind === kind);
+  const points = chosen.flatMap((overlay) => overlay.geometry.coordinates);
   if (!points.length) return null;
   return new FeatureLayer({
-    title: "Competitor density", geometryType: "point", spatialReference: WGS84, objectIdField: "ObjectID",
+    title: chosen[0].label, geometryType: "point", spatialReference: WGS84, objectIdField: "ObjectID",
     fields: [{ name: "ObjectID", type: "oid" }], popupEnabled: false,
     source: points.map(([longitude, latitude], index) => new Graphic({ geometry: { type: "point", longitude, latitude }, attributes: { ObjectID: index + 1 } })),
-    renderer: { type: "heatmap", radius: 24, maxDensity: 0.01, minDensity: 0,
-      colorStops: [{ ratio: 0, color: "rgba(220, 38, 38, 0)" }, { ratio: 0.2, color: "rgba(250, 204, 21, 0.45)" },
-        { ratio: 0.6, color: "rgba(249, 115, 22, 0.7)" }, { ratio: 1, color: "rgba(220, 38, 38, 0.85)" }] },
+    renderer: { type: "heatmap", radius: 24, maxDensity: 0.01, minDensity: 0, colorStops: HEAT_COLORS[kind] },
   });
 }
 
@@ -190,11 +197,12 @@ function MapPreview({ mapData, darkMode = false, playRequest = 0, script = null 
       const layers = {
         areas: new GraphicsLayer({ title: "Area boundaries", graphics: areaGraphics(overlays) }),
         radius: new GraphicsLayer({ title: "Search radius", graphics: radiusGraphics(overlays) }),
-        density: densityLayer(overlays),
+        density: heatLayer(overlays, "density"),
+        clusters: heatLayer(overlays, "clusters"),
         markers: markerLayer(places),
         you: new GraphicsLayer({ title: "Your location" }),
       };
-      const map = new ArcGISMap({ layers: [layers.areas, layers.density, layers.radius, layers.markers, layers.you].filter(Boolean) });
+      const map = new ArcGISMap({ layers: [layers.clusters, layers.density, layers.areas, layers.radius, layers.markers, layers.you].filter(Boolean) });
       // Web Mercator is set up front because the basemap arrives in a later effect, and the view would otherwise
       // take its projection from the WGS84 overlays and leave the basemap tiles blank.
       view = new MapView({ container: container.current, map, center: NEUTRAL_CENTER, zoom: 13, spatialReference: { wkid: 3857 },
@@ -276,7 +284,7 @@ function MapPreview({ mapData, darkMode = false, playRequest = 0, script = null 
     const layers = layersRef.current;
     if (!layers) return;
     const shown = { radius: scene?.focus.type === "radius", areas: ["area", "areas"].includes(scene?.focus.type) };
-    for (const group of ["areas", "radius", "density"]) {
+    for (const group of ["areas", "radius", "density", "clusters"]) {
       if (layers[group]) layers[group].visible = state.visible[group] !== false || Boolean(shown[group]);
     }
     layers.markers.visible = !scene || scene.places;

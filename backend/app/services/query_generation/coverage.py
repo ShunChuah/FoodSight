@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 from ..shared.config import policy
+from ..shared.graph_facts import largest_areas
 from ..shared.messages import response
 from .scope import about_food
 
@@ -68,9 +69,16 @@ def outside_coverage(question: str, conversation_context: str = "", *, anywhere:
     return coverage_reply(question, place, conversation_context) if place else None
 
 
+# Areas to offer when the user must pick one: those with the most places to eat in the graph, by their short name;
+# the configured popular_areas only if the graph cannot be read.
+def area_choices() -> tuple[str, ...]:
+    largest = tuple(dict.fromkeys(short_area(name) for name in largest_areas(MAX_SUGGESTIONS)))
+    return (largest or tuple(policy("coverage")["popular_areas"]))[:MAX_SUGGESTIONS]
+
+
 def coverage_reply(question: str, place: OutsidePlace, conversation_context: str = "") -> CoverageReply:
     settings = policy("coverage")
-    areas = (place.nearby_areas or tuple(settings["popular_areas"]))[:MAX_SUGGESTIONS]
+    areas = (place.nearby_areas or area_choices())[:MAX_SUGGESTIONS]
     message = response("coverage.outside_nearby" if place.nearby_areas else "coverage.outside_far",
                        city=settings["city"], place=place.name, areas=_join(areas))
     user_turns = " ".join(re.findall(r"^User:\s*(.+)$", conversation_context or "", flags=re.MULTILINE))
@@ -89,3 +97,11 @@ def _suggestion(question: str, place: OutsidePlace, area: str, food: bool) -> st
 
 def _join(names: tuple[str, ...]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+# "PJU 5 (Kota Damansara, Sierra Damansara)" reads as "Kota Damansara"; a bare code such as "SS 2" stays.
+def short_area(area: str) -> str:
+    code, _, places = area.partition(" (")
+    first = (places[:-1] if places.endswith(")") else places).split(",")[0].strip()
+    # A neighbourhood that only repeats the code ("Seksyen 16 (Seksyen 16 (Petaling Jaya))") is the code itself.
+    return first if first and not first.casefold().startswith(code.casefold()) else code
