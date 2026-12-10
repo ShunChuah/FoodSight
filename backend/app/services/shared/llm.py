@@ -324,13 +324,18 @@ def _build_llm_request(
     return payload, headers
 
 
+REASONING_EFFORTS = {"none", "minimal", "low", "medium", "high", "xhigh", "max"}
+
+
+# Only send reasoning settings to models that accept them (gpt-5 and LLM_REASONING_MODELS); other models would fail.
 def _supports_reasoning_effort(model: str) -> bool:
-    return bool(re.fullmatch(r"gpt-5(?:-(?:mini|nano))?(?:-\d{4}-\d{2}-\d{2})?", model))
+    listed = {name.strip() for name in os.getenv("LLM_REASONING_MODELS", "").split(",") if name.strip()}
+    return model in listed or bool(re.fullmatch(r"gpt-5(?:-(?:mini|nano))?(?:-\d{4}-\d{2}-\d{2})?", model))
 
 
 def _configure_reasoning(payload: dict, model: str, style: str, effort: str) -> None:
     effort = effort.strip().lower()
-    if effort not in {"minimal", "low", "medium", "high"} or not _supports_reasoning_effort(model):
+    if effort not in REASONING_EFFORTS or not _supports_reasoning_effort(model):
         return
     if style == "responses":
         payload["reasoning"] = {"effort": effort}
@@ -361,7 +366,7 @@ def _configure_query_request(payload: dict, model: str, style: str, response_sch
     structured = bool(response_schema) and query_uses_structured_outputs()
     effort = os.getenv("LLM_QUERY_REASONING_EFFORT", "minimal").strip().lower()
     supports_minimal = _supports_reasoning_effort(model)
-    if effort not in {"minimal", "low", "medium", "high"} or not supports_minimal:
+    if effort not in REASONING_EFFORTS or not supports_minimal:
         effort = None
 
     if style == "responses":
