@@ -17,6 +17,7 @@ import AttributionViewModel from "@arcgis/core/widgets/Attribution/AttributionVi
 import { basemapSpec } from "../../services/mapBasemaps";
 import { RADIUS_COLOR, areaColor, legendEntries, mapOverlays, overlayFacts, overlayGroups, polygonRings } from "../../services/mapOverlays";
 import { mapPlaces } from "../../services/mapPlaces";
+import { markerImage, symbolKey, symbolLegend } from "../../services/mapSymbols";
 import { SCENE_MS, applyTourScript, cinematicScenes, shortOpening } from "../../services/cinematicScript";
 import { saveVoicePreference, voicePreference } from "../../services/tourVoice";
 import { tourVoice } from "../../services/narrator";
@@ -48,17 +49,30 @@ function dotSymbol(selected) {
   return { type: "simple-marker", style: "circle", color: selected ? SELECTED_COLOR : MARKER_COLOR, size: selected ? 18 : 13, outline: { color: "white", width: 2 } };
 }
 
-function markerRenderer(selected) {
-  return { type: "unique-value", field: "placeId", defaultSymbol: dotSymbol(false), uniqueValueInfos: selected ? [{ value: selected, symbol: dotSymbol(true) }] : [] };
+// A venue-type icon (OpenStreetMap Carto) where one exists, otherwise the plain dot; the selected place is larger and darker.
+function placeSymbol(key, selected) {
+  const url = markerImage(key, selected ? SELECTED_COLOR : MARKER_COLOR);
+  const size = selected ? 30 : 22;
+  return url ? { type: "picture-marker", url, width: size, height: size } : dotSymbol(selected);
+}
+
+function markerRenderer(places, selected) {
+  const keys = [...new Set(places.map(symbolKey))];
+  return {
+    type: "unique-value",
+    valueExpression: `IIf($feature.placeId == ${JSON.stringify(selected ?? "")}, "selected:", "") + $feature.symbolKey`,
+    defaultSymbol: dotSymbol(false),
+    uniqueValueInfos: keys.flatMap((key) => [{ value: key, symbol: placeSymbol(key, false) }, { value: `selected:${key}`, symbol: placeSymbol(key, true) }]),
+  };
 }
 
 function markerLayer(places) {
   return new FeatureLayer({
     title: "Restaurants", geometryType: "point", spatialReference: WGS84, objectIdField: "ObjectID", outFields: ["*"], popupEnabled: false,
-    fields: [{ name: "ObjectID", type: "oid" }, { name: "placeId", type: "string" }],
+    fields: [{ name: "ObjectID", type: "oid" }, { name: "placeId", type: "string" }, { name: "symbolKey", type: "string" }],
     source: places.map((place, index) => new Graphic({ geometry: { type: "point", longitude: place.longitude, latitude: place.latitude },
-      attributes: { ObjectID: index + 1, placeId: place.id } })),
-    renderer: markerRenderer(null),
+      attributes: { ObjectID: index + 1, placeId: place.id, symbolKey: symbolKey(place) } })),
+    renderer: markerRenderer(places, null),
   });
 }
 
@@ -171,8 +185,9 @@ function MapPreview({ mapData, darkMode = false, playRequest = 0, script = null 
   const handledPlay = useRef(playRequest);
   const [voiceOn, setVoiceOn] = useState(voicePreference);
   const voiceWorks = tourVoice.isSupported();
-  const legend = useMemo(() => [...(places.length ? [{ id: "restaurants", color: MARKER_COLOR, label: "Restaurants" }] : []),
-    ...legendEntries(mapData)], [places, mapData]);
+  const legend = useMemo(() => [...symbolLegend(places).map(({ key, label }) => ({
+    id: `places:${key}`, color: MARKER_COLOR, icon: markerImage(key, MARKER_COLOR), label: label ?? "Other food places" })),
+  ...legendEntries(mapData)], [places, mapData]);
   // A failure belongs to the result it happened on; the next result gets a fresh try.
   const error = failure?.places === places ? failure.message : null;
   const hovered = hover && places.find((place) => place.id === hover.id);
@@ -370,7 +385,7 @@ function MapPreview({ mapData, darkMode = false, playRequest = 0, script = null 
   }, [state.selected, places, overlays]);
 
   useEffect(() => {
-    if (layersRef.current) layersRef.current.markers.renderer = markerRenderer(tourPlace ?? state.selected);
+    if (layersRef.current) layersRef.current.markers.renderer = markerRenderer(places, tourPlace ?? state.selected);
   }, [tourPlace, state.selected, places, overlays]);
 
   const zoom = (step) => viewRef.current?.goTo({ zoom: viewRef.current.zoom + step }).catch(() => {});

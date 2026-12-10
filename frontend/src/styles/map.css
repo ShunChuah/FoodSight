@@ -25,6 +25,7 @@
 .map-layer-toggle:hover { background: #f4f4f5; }
 .map-legend-row { display: flex; align-items: center; gap: 8px; margin: 2px 0; font-size: 13px; color: #344054; }
 .map-legend-row i { flex: none; width: 10px; height: 10px; border-radius: 50%; }
+.map-legend-icon { flex: none; width: 18px; height: 18px; }
 .map-close { width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; padding: 0; border: none; background: transparent; color: #09090b; cursor: pointer; }
 .map-close svg { width: 24px; height: 24px; stroke-width: 2.5; }
 .map-close:hover { color: #ff6129; }

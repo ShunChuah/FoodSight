@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Eye, EyeOff, House, Info, Layers, List, LocateFixed, Map as MapIcon, Maximize2, Minimize2, Minus, Plus, Satellite, X } from "lucide-react";
+import { SYMBOL_CREDIT } from "../../services/mapSymbols";
 
 function ControlButton({ label, pressed, onClick, children, busy = false }) {
   return <button type="button" className="map-control" title={label} aria-label={label} aria-pressed={pressed} aria-busy={busy || undefined} onClick={onClick}>
@@ -44,7 +45,8 @@ export function MapControls({ state, groups, legend, locating, onZoom, onLocate,
       <ControlButton label="Legend" pressed={panel === "legend"} onClick={() => toggle("legend")}><List aria-hidden="true" /></ControlButton>
       {panel === "legend" && <div className="map-popover is-beside" role="group" aria-label="Legend">
         <p className="map-popover-title">Legend</p>
-        {legend.map((entry) => <p key={entry.id} className="map-legend-row"><i style={{ background: entry.color }} />{entry.label}</p>)}
+        {legend.map((entry) => <p key={entry.id} className="map-legend-row">
+          {entry.icon ? <img className="map-legend-icon" src={entry.icon} alt="" /> : <i style={{ background: entry.color }} />}{entry.label}</p>)}
       </div>}
     </div>}
   </>;
@@ -67,6 +69,7 @@ export function MapCredits({ credits }) {
     {open ? <p className="map-credits-pill">
       <button type="button" onClick={() => setOpen(false)} aria-label="Hide map credits"><X aria-hidden="true" /></button>
       {credits && <span>© {credits}</span>}
+      <span>{SYMBOL_CREDIT}</span>
       <span>Powered by <a href="https://www.esri.com" target="_blank" rel="noopener noreferrer">Esri</a></span>
     </p> : <button type="button" className="map-control is-small" onClick={() => setOpen(true)} aria-label="Map credits" title="Map credits"><Info aria-hidden="true" /></button>}
   </div>;
