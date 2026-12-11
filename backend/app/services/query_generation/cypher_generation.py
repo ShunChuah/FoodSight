@@ -53,7 +53,7 @@ INTENT_DEFAULTS = {"category": "none", "preferences": [], "budget": False, "loca
                    "objective": "balanced", "price_position": "none", "meal": False, "answer": "list",
                    "day": "today", "time": "", "ranking": "relevance", "best": False, "target_price": 0,
                    "customer_focus": False, "analysis": "none", "mix_by": "type",
-                   "focus": [], "places": [], "near": {"kind": "none", "name": "", "which": "none"}}
+                   "focus": [], "cuisines": [], "places": [], "near": {"kind": "none", "name": "", "which": "none"}}
 # FR-49: what the question names, read from the question itself so later checks never parse the generated Cypher.
 NEAR_WHICH = ("none", "named", "any", "unnamed")
 MAX_PLACES = 4
@@ -109,7 +109,12 @@ INTENT_SCHEMA = {
             "and other nearby kinds).")},
         "focus": {"type": "array", "items": {"type": "string"}, "description": (
             "For mix and compare_areas, the mix_by values the user asks about, lowercase (students; office, "
-            "university; delivery; cafe); [] when they ask for the whole split.")},
+            "university; delivery; cafe); [] when they ask for the whole split. A cuisine that only narrows the "
+            "places goes in cuisines (\"most halal Chinese places\": focus [\"halal\"]).")},
+        "cuisines": {"type": "array", "items": {"type": "string"}, "description": (
+            "Cuisines (cuisine.name values) an analysis is narrowed to, split by another mix_by: \"price mix of "
+            "Japanese restaurants\" = [\"Japanese\"] with price_tier; \"most halal Chinese places\" = the Chinese "
+            "cuisines with halal; [] otherwise.")},
         "places": {"type": "array", "items": {"type": "array", "items": {"type": "string"}},
                    "description": "Each restaurant or brand the user names, as lowercase words without apostrophes "
                                   "or area (\"ZUS Coffee or Calibrate\" = [[\"zus\", \"coffee\"], [\"calibrate\"]]); "
@@ -126,7 +131,7 @@ INTENT_SCHEMA = {
     },
     "required": ["category", "preferences", "budget", "areas", "objective", "price_position",
                  "meal", "answer", "day", "time", "ranking", "best", "target_price", "customer_focus",
-                 "analysis", "mix_by", "focus", "places", "near"],
+                 "analysis", "mix_by", "focus", "cuisines", "places", "near"],
     "additionalProperties": False,
 }
 
@@ -950,6 +955,7 @@ def normalised_intent(intent: dict[str, Any] | None, business: bool = True) -> d
     for name in ("meal", "budget", "customer_focus", "best"):
         intent[name] = intent.get(name) is True
     intent["places"] = _named(intent.get("places"))
+    intent["cuisines"] = _cuisines(intent.get("cuisines"))
     areas = intent.get("areas") if isinstance(intent.get("areas"), list) else []
     intent["areas"] = [area for area in areas if str(area).strip() and not whole_city(area)]
     intent["near"] = _landmark(intent.get("near"))
@@ -960,6 +966,13 @@ def normalised_intent(intent: dict[str, Any] | None, business: bool = True) -> d
     price = intent.get("target_price")
     intent["target_price"] = float(price) if isinstance(price, (int, float)) and not isinstance(price, bool) and price > 0 else 0
     return intent
+
+
+# Known cuisine names only.
+def _cuisines(values: Any) -> list[str]:
+    known = {name.casefold(): name for name in load_vocabulary()["columns"]["cuisine.name"]["values"]}
+    names = [known.get(str(value).strip().casefold()) for value in values] if isinstance(values, list) else []
+    return list(dict.fromkeys(name for name in names if name))[:3]
 
 
 # Named places as lists of lowercase words, at most MAX_PLACES; anything malformed is dropped.

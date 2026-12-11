@@ -86,6 +86,7 @@ def build_graph_evidence(records: list[dict[str, Any]], scope: EvidenceScope | N
         found += result.records
 
     asked = _asked_values(cypher, parameters) | {area.casefold() for area in areas if scope}
+    asked |= {value.casefold() for value in (scope.matched if scope else ())}
     asked |= _asked_patterns(cypher, parameters)
     found, parts = _fold_details(found, asked) if len(ids) > 1 else (found, {})
     nodes: dict[str, dict] = {}
@@ -226,4 +227,4 @@ def _caption(label: str | None, properties: dict) -> str:
         value = response("graph.hours", hours=hours_label(properties.get(weekday_today())))
     elif label == "BusinessProfile" and properties.get("service_style"):
         value = _words(properties["service_style"])
-    return value or str(label or "Node")
+    return value or ""  # the app shows the type name

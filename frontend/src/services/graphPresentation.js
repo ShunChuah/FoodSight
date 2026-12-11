@@ -151,7 +151,7 @@ export function spreadOverlaps(points, { gap = 6, rounds = 80, fixed = new Set()
 export const PICK_MARK = "★";
 
 function nodeData(node, measure) {
-  const name = node.name || node.id;
+  const name = node.name || nodeType(node.label).label;
   const size = nodeSize(node.label);
   return {
     id: node.id,

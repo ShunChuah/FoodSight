@@ -34,15 +34,29 @@ def _rows_shown() -> int:
     return policy("market_mix")["table_rows"]
 
 
-def _among(rows: list[dict[str, Any]]) -> str:
-    category = rows[0].get("category")
+# e.g. "Japanese cafes"; "" when not narrowed.
+def _narrowed(rows: list[dict[str, Any]]) -> str:
+    category, cuisines = rows[0].get("category"), _cuisine_words(rows[0].get("cuisines") or [])
+    if not category and not cuisines:
+        return ""
     terms = (RECOMMENDATION["categories"].get(category) or {}).get("terms") or []
-    return f" among {terms[1] if len(terms) > 1 else category}" if category else ""
+    kind = terms[1] if len(terms) > 1 else category or "places"
+    return f"{cuisines} {kind}".strip()
+
+
+# "Chinese (Malaysia)" reads as "Chinese".
+def _cuisine_words(cuisines: list[str]) -> str:
+    families = list(dict.fromkeys(name.partition(" (")[0] for name in cuisines))
+    return ", ".join(families[:-1]) + " or " + families[-1] if len(families) > 1 else "".join(families)
+
+
+def _among(rows: list[dict[str, Any]]) -> str:
+    narrowed = _narrowed(rows)
+    return f" among {narrowed}" if narrowed else ""
 
 
 def _kind_plural(rows: list[dict[str, Any]]) -> str:
-    terms = (RECOMMENDATION["categories"].get(rows[0].get("category")) or {}).get("terms") or []
-    return terms[1] if len(terms) > 1 else "places"
+    return _narrowed(rows) or "places"
 
 
 # The app's own labels and bare figures in brackets ("(role Top opportunity)", "(823 typical)") never reach the reader.
@@ -182,7 +196,7 @@ def _mix_table(rows: list[dict[str, Any]], first: str) -> list[str]:
         table = _table([first, "Places", "Share", "Average rating", "Average price"], [False, True, True, True, True],
                        [[row["group"], str(row["places"]), _pct(_here(row)), _rating(row.get("average_rating")),
                          _cell(row.get("average_price"), _money)] for row in shown])
-    lines = [f"**{title}**" + (f" ({rows[0]['area_restaurants']:,} open places)" if area else ""), "", *table]
+    lines = [f"**{title}**" + (f" ({rows[0]['area_restaurants']:,} open {_kind_plural(rows)})" if area else ""), "", *table]
     rest = [row for row in groups if row not in shown and row["places"]]
     if rest:
         close = area and all(row.get("compared_with_pj") == SAME for row in rest)
@@ -443,7 +457,7 @@ def compare_highlights(rows: list[dict[str, Any]]) -> list[str]:
     if first["mix_by"] == "nearby":
         return lines
     if first.get("pj_share_pct") is not None:
-        lines.append(f"Across PJ, {_pct(first['pj_share_pct'])} of places are "
+        lines.append(f"Across PJ, {_pct(first['pj_share_pct'])} of {_kind_plural(rows)} are "
                      + (f"for {' or '.join(first['focus'])}." if first["mix_by"] == "target_segment"
                         else f"{' or '.join(first['focus'])}."))
     most = next((row for row in rows if row["group"] == first.get("most_places")), None)
@@ -507,7 +521,7 @@ def render_mix(rows: list[dict[str, Any]], payload: dict | None = None, business
         if top:
             lines += ["", f"**{response('analyst.top_pick', group=top['group'])}**", *_concept_bullets(top)]
     elif kind == "compare_areas":
-        lines += ["", f"**{_compare_title(rows)}** (areas with {rows[0]['min_restaurants']}+ open places)", "",
+        lines += ["", f"**{_compare_title(rows)}** (areas with {rows[0]['min_restaurants']}+ open {_kind_plural(rows)})", "",
                   *_compare_table(rows)]
         highlights = compare_highlights(rows)
         if highlights:
@@ -536,7 +550,7 @@ def render_mix(rows: list[dict[str, Any]], payload: dict | None = None, business
 
 def _evidence(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     hidden = {"analysis", "area_name", "area_names", "areas_left_out", "area_restaurants", "pj_restaurants", "score",
-              "all_median_reviews", "mix_by", "category", "focus", "most_places", "min_restaurants",
+              "all_median_reviews", "mix_by", "category", "cuisines", "focus", "most_places", "min_restaurants",
               *PRICING_SUMMARY}
     # Plain names, so the model's words never echo field names such as pj_median_reviews.
     plain = {"pj_median_reviews": "typical Google reviews per place across PJ",

@@ -553,7 +553,8 @@ def _market_mix(plan: QueryPlan, analysis: str, deadline: float | None, replies:
             return RetrievalResult(status="no_results", query_plan=plan, message=NO_PRICING_CONCEPT)
     found = analyse(analysis, plan.intent.get("areas") or [], timeout_seconds=_query_time(deadline),
                     mix_by=plan.intent.get("mix_by") or "type", category=plan.intent.get("category"),
-                    competitor_ids=competitors, focus=plan.intent.get("focus") or [])
+                    competitor_ids=competitors, focus=plan.intent.get("focus") or [],
+                    cuisines=plan.intent.get("cuisines") or [])
     note_turn(business=True, analysis=analysis, rows=len(found[0]) if found else None)
     if found is None:
         return RetrievalResult(status="execution_error", query_plan=plan, message=response("errors.retrieval"),
@@ -596,20 +597,23 @@ def _market_mix(plan: QueryPlan, analysis: str, deadline: float | None, replies:
         marked = {row["group"]: {"rank": row["rank"]} for row in rows[:3] if row.get("rank")}
     else:
         shown = group_places(*mapped, timeout_seconds=_query_time(deadline), scope=scope,
-                             marks_in=list(marked) if compared else None) if mapped else None
+                             marks_in=list(marked) if compared else None,
+                             cuisines=rows[0].get("cuisines")) if mapped else None
     shown = shown or places or []
     shown = _with_restaurant_details(shown, deadline) or shown if shown else []
     return RetrievalResult(status="success", query_plan=plan, records=rows, message=note,
                            map_result=site_map_result(list(marked), marked, shown, [],
                                                       timeout_seconds=_query_time(deadline), whole=not area,
                                                       hotspots=analysis == "density", tour=tour),
-                           evidence=_evidence(shown, list(marked), hotspots=analysis == "density"))
+                           evidence=_evidence(shown, list(marked), hotspots=analysis == "density",
+                                              matched=plan.intent.get("cuisines") or []))
 
 
 # The places and areas an analysis used.
-def _evidence(places: list[dict[str, Any]], areas: list[str], hotspots: bool = False) -> EvidenceScope:
+def _evidence(places: list[dict[str, Any]], areas: list[str], hotspots: bool = False,
+              matched: list[str] | None = None) -> EvidenceScope:
     ids = tuple(place["restaurant_id"] for place in places or [] if place.get("restaurant_id") is not None)
-    return EvidenceScope(restaurant_ids=ids, areas=tuple(areas), hotspots=hotspots)
+    return EvidenceScope(restaurant_ids=ids, areas=tuple(areas), hotspots=hotspots, matched=tuple(matched or []))
 
 
 # The group whose places the map shows: (column, values, category), or None.

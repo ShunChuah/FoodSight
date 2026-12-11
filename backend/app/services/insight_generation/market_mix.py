@@ -108,10 +108,14 @@ def _groups(places: list[dict[str, Any]], by: str) -> dict[str, list[dict[str, A
     return groups
 
 
-# The kinds a category such as "cafe" covers (policy recommendation.categories), so a mix can be "among cafes".
-def in_category(places: list[dict[str, Any]], category: str | None) -> list[dict[str, Any]]:
+# Places of a category (e.g. cafe) that serve any of the cuisines.
+def in_category(places: list[dict[str, Any]], category: str | None,
+                cuisines: list[str] | None = None) -> list[dict[str, Any]]:
     types = (RECOMMENDATION["categories"].get(category) or {}).get("types") if category else None
-    return [place for place in places if place.get("kind") in types] if types else places
+    places = [place for place in places if place.get("kind") in types] if types else places
+    wanted = {_same(name) for name in cuisines or []}
+    return [place for place in places if wanted & {_same(name) for name in place.get("cuisines") or []}] \
+        if wanted else places
 
 
 def _median_reviews(places: list[dict[str, Any]]) -> int | None:
@@ -295,8 +299,8 @@ def _scope_label(name: Any, covered: list[str]) -> str:
 # The analysis rows (each carries the analysis, area and totals) and the places to show on the map.
 # None when the graph could not be read; ([], []) when a named area is unknown.
 def analyse(analysis: str, areas: list[str], timeout_seconds: float | None = None, *, mix_by: str = "type",
-            category: str | None = None, competitor_ids: list[Any] | None = None, focus: list[str] | None = None
-            ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]] | None:
+            category: str | None = None, competitor_ids: list[Any] | None = None, focus: list[str] | None = None,
+            cuisines: list[str] | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]] | None:
     found = execute_cypher(PLACES, {}, timeout_seconds=timeout_seconds, purpose="market mix")
     if found.status != "success":
         return None
@@ -306,9 +310,17 @@ def analyse(analysis: str, areas: list[str], timeout_seconds: float | None = Non
         focus = sorted({type_name(kind) for kind in (RECOMMENDATION["categories"].get(category) or {}).get("types") or []})
     if mix_by == "type" and analysis in ("mix", "compare_areas"):
         category = None
+    # A cuisine split focuses on the cuisine instead. Only mixes and area comparisons are narrowed.
+    if mix_by == "cuisine" and cuisines and not focus:
+        focus = [name.lower() for name in cuisines]
+    cuisines = [] if mix_by == "cuisine" or analysis not in ("mix", "compare_areas") else list(cuisines or [])
     if analysis == "compare_areas":
-        return compare_areas(in_category(found.records, category), mix_by, focus or [], category, timeout_seconds,
-                             areas)
+        found_areas = compare_areas(in_category(found.records, category, cuisines), mix_by, focus or [], category,
+                                    timeout_seconds, areas)
+        if found_areas is None:
+            return None
+        rows, places = found_areas
+        return [{**row, "cuisines": cuisines} for row in rows], places
     every_area = sorted({place["area_name"] for place in found.records})
     # The first known name the user gave, with every area it covers; other names are left for their own question.
     first = next((name for name in areas or [] if named_areas([name], every_area)), None)
@@ -316,7 +328,7 @@ def analyse(analysis: str, areas: list[str], timeout_seconds: float | None = Non
         return [], []
     covered = named_areas([first], every_area) if first else []
     label = _scope_label(first, covered) if covered else None
-    everyone = in_category(found.records, None if analysis == "pricing" else category)
+    everyone = in_category(found.records, None if analysis == "pricing" else category, cuisines)
     scope = [place for place in everyone if place["area_name"] in covered] if covered else everyone
     if not scope:
         return [], []
@@ -331,7 +343,8 @@ def analyse(analysis: str, areas: list[str], timeout_seconds: float | None = Non
     totals = {"analysis": analysis, "area_name": label, "area_names": covered, "area_restaurants": len(scope),
               "pj_restaurants": len(everyone), "areas_left_out": [str(name) for name in areas if name != first
                                  and not _inside(named_areas([name], every_area), covered)],
-              "category": category if category in RECOMMENDATION["categories"] else None, "mix_by": mix_by}
+              "category": category if category in RECOMMENDATION["categories"] else None, "mix_by": mix_by,
+              "cuisines": cuisines}
     if analysis == "pricing":
         rows, places = _pricing(scope, everyone, set(competitor_ids or []))
         return [{**totals, **row} for row in rows], places
@@ -504,11 +517,11 @@ def _same(text: str) -> str:
 # Given ids (a concept's direct competitors) are the group itself. None when the group has no place.
 def group_places(mix_by: str, groups: list[str], category: str | None = None, timeout_seconds: float | None = None,
                  scope: list[str] | None = None, ids: list[Any] | None = None,
-                 marks_in: list[str] | None = None) -> list[dict[str, Any]] | None:
+                 marks_in: list[str] | None = None, cuisines: list[str] | None = None) -> list[dict[str, Any]] | None:
     found = execute_cypher(PLACES, {}, timeout_seconds=timeout_seconds, purpose="map places")
     if found.status != "success":
         return None
-    everyone = in_category(found.records, category)
+    everyone = in_category(found.records, category, cuisines)
     if ids is not None:
         chosen = set(ids)
         matching = [place for place in everyone if place["restaurant_id"] in chosen]

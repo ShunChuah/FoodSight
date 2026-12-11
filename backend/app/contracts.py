@@ -133,6 +133,7 @@ class EvidenceScope:
     restaurant_ids: tuple = ()
     areas: tuple = ()
     hotspots: bool = False
+    matched: tuple = ()
 
 
 @dataclass
