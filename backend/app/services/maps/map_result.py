@@ -1,6 +1,6 @@
 from typing import Any
 
-from ...contracts import MapBounds, MapFeature, MapOverlay, MapPoint, MapResult
+from ...contracts import MapBounds, MapFeature, MapOverlay, MapPoint, MapResult, MapTour
 from ..shared.config import policy
 from ..shared.messages import response
 
@@ -14,7 +14,7 @@ MAP_PROPERTY_FIELDS = (
 
 
 def build_map_result(records: list[dict[str, Any]], overlays: list[MapOverlay] | tuple = (),
-                     overlay_failed: bool = False) -> MapResult:
+                     overlay_failed: bool = False, tour: MapTour = "picks") -> MapResult:
     if not records and not overlays:
         return MapResult(status="empty")
     features, seen, missing_coordinates = [], set(), False
@@ -48,6 +48,7 @@ def build_map_result(records: list[dict[str, Any]], overlays: list[MapOverlay] |
         message=" ".join(notes) or None,
         center=MapPoint(latitude=sum(latitudes) / len(latitudes), longitude=sum(longitudes) / len(longitudes)),
         bounds=MapBounds(south=min(latitudes), west=min(longitudes), north=max(latitudes), east=max(longitudes)),
+        tour=tour,
     )
 
 

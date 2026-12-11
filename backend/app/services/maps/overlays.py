@@ -32,7 +32,7 @@ WHERE l.latitude IS NOT NULL AND l.longitude IS NOT NULL
 RETURN count(DISTINCT c) AS clusters, collect([round(l.longitude, 5), round(l.latitude, 5)]) AS points
 """.strip()
 READS_CLUSTERS = re.compile(r":\s*(?:Cluster\b|IN_CLUSTER\b|SPANS\b)")
-STUDY_FIGURES = ("restaurants", "competitors", "competitor_share", "area_price")
+STUDY_FIGURES = ("restaurants", "competitors", "competitor_share", "area_price", "places", "share_pct")
 RADIUS_PARAMETERS = ("radius_m", "default_radius_m")
 
 _boundaries: dict[str, dict] | None = None
@@ -88,7 +88,7 @@ def study_overlays(areas: list[dict[str, Any]], competitor_ids: list[Any],
     boundaries = _area_boundaries(timeout_seconds)
     overlays = []
     for rank, area in enumerate(areas, start=1):
-        properties = {"role": area.get("role"), "rank": rank,
+        properties = {"role": area.get("role"), "rank": area.get("rank") or rank,
                       **{key: area[key] for key in STUDY_FIGURES if area.get(key) is not None}}
         if area.get("show_score") and area.get("score") is not None:
             properties["score"] = area["score"]
@@ -126,11 +126,13 @@ def cluster_overlay(area_names: list[str], timeout_seconds: float | None = None)
 
 
 def answer_overlays(plan: QueryPlan, rows: list[dict[str, Any]], *, area_filter: bool,
-                    timeout_seconds: float | None = None) -> list[MapOverlay]:
+                    timeout_seconds: float | None = None, searched: list[str] | None = None) -> list[MapOverlay]:
     overlays = []
     compared = [row for row in rows if isinstance(row.get("area_name"), str)]
-    searched = list(dict.fromkeys(row["area"] for row in rows if isinstance(row.get("area"), str))) \
-        if area_filter else []
+    # The areas searched, when the places shown lie outside them; otherwise the areas the places are in.
+    if searched is None:
+        searched = list(dict.fromkeys(row["area"] for row in rows if isinstance(row.get("area"), str))) \
+            if area_filter else []
     if compared or searched:
         boundaries = _area_boundaries(timeout_seconds)
         found = [_area(row["area_name"], boundaries, {"rank": rank, **_figures(row, {"latitude", "longitude"})})

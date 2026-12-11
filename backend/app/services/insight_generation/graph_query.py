@@ -267,7 +267,8 @@ def query_graph(
             if nearest:
                 return RetrievalResult(
                     status="success", query_plan=plan, records=nearest,
-                    map_result=answer_map(plan, nearest, area_filter=True, timeout_seconds=_query_time(deadline)),
+                    map_result=answer_map(plan, nearest, area_filter=True, timeout_seconds=_query_time(deadline),
+                                          searched=areas),
                     message=response("analyst.nearest_outside", where=_join([area_label(area) for area in areas])))
         if filters_on_area(plan.cypher):
             # Offer all of PJ only when PJ has a match; otherwise the wishes themselves clash.
@@ -561,16 +562,19 @@ def _market_mix(plan: QueryPlan, analysis: str, deadline: float | None, replies:
     else:
         replies["quick_replies"] = [f"What kind of restaurant should I open{where}?"]
     places = _with_restaurant_details(places, deadline) or places if places else []
-    # Compared areas take their rank colours; an analysed area its own.
-    outline = [{"area_name": name, "rank": rank} if analysis == "compare_areas" else
-               {"area_name": name, "role": "Analysed area"} for rank, name in enumerate(rows[0]["area_names"], 1)]
+    # Compared areas take their rank colours and figures; an analysed area its own colour.
+    compared = analysis == "compare_areas"
+    outline = [{"area_name": row["group"], **{key: row[key] for key in COMPARED_FIGURES if row.get(key) is not None}}
+               for row in rows if row in rows[:3] or row.get("named")] if compared else \
+        [{"area_name": name, "role": "Analysed area"} for name in rows[0]["area_names"]]
     left_out = rows[0]["areas_left_out"]
     note = (f"I looked at {area_label(area)} here. Ask about {' and '.join(left_out)} on its own to see it too."
             if left_out else None)
-    # Density is about the hotspots themselves, so the map shows them as the heatmap.
+    # Density is about the hotspots themselves, so the map shows them as the heatmap. Only a ranking of areas
+    # makes a map tour; the other analyses are read from their tables.
     return RetrievalResult(status="success", query_plan=plan, records=rows, message=note,
                            map_result=study_map(outline, [], places, timeout_seconds=_query_time(deadline),
-                                                clusters=analysis == "density"))
+                                                clusters=analysis == "density", tour="market" if compared else None))
 
 
 # One named area answers "is it good for X" and "what kind of X would do well": its assessment also lists the
@@ -585,6 +589,7 @@ def _with_concept_gaps(area: dict[str, Any], category: str | None, deadline: flo
     return {**area, "concept_gaps": gaps, "concept_kind": terms[1] if len(terms) > 1 else None}
 
 
+COMPARED_FIGURES = ("rank", "restaurants", "places", "share_pct")
 NO_COMPARE_GROUP = ("I couldn't tell what to compare the areas on. Try, for example, \"Which areas have the most "
                     "places for students?\" or \"Which areas have the most offices nearby?\"")
 NO_PRICING_CONCEPT = ("I couldn't tell which kind of place to price. Tell me the concept, for example \"How should I "

@@ -29,7 +29,8 @@ Return JSON: {"steps": {"<step id>": {"title": "...", "caption": "...", "narrati
 Rules:
 - Tie every step to what the user asked. For each place, explain why it fits their request (for example quiet for studying, open late, halal, cheap, close by), using only that step's facts and the answer text.
 - Use only the facts given, with figures exactly as written (times may be said in 12-hour form). Never invent ratings, prices, distances, hours, features or names. If a fact is not given, leave it out.
-- Places are shown from the lowest rank up to number 1. Say that number 1 is the top pick.
+- Places are shown from the lowest rank up to number 1. In a picks tour, say that number 1 is the top pick.
+- A market tour is for someone planning a food business: the places are the market they would enter. Say what each shows about that market (its pull in reviews, its rating, price or distance) and never call one a pick or suggest a visit. Its closing says what the map means for their plan.
 - Each step has its own job. Never repeat a point an earlier step already made.
   - search circle: where the search was centred and how far it reached.
   - areas compared: which areas were compared and what they were compared on.
@@ -70,8 +71,13 @@ def _drawable(feature: Any) -> bool:
             and abs(coordinates[0]) <= 180 and abs(coordinates[1]) <= 90)
 
 
+def tour_kind(map_data: dict | None) -> str | None:
+    # Maps saved before tours had a kind were all treated as picks.
+    return map_data.get("tour", "picks") if isinstance(map_data, dict) else None
+
+
 def tour_steps(map_data: dict | None, step_ids: list[str]) -> list[dict]:
-    if not isinstance(map_data, dict):
+    if not tour_kind(map_data):
         return []
     places = _feature_steps(map_data)
     overlays = {overlay.get("id"): overlay for overlay in map_data.get("overlays") or [] if isinstance(overlay, dict)}
@@ -209,11 +215,13 @@ def _overlap(first: set[str], second: set[str]) -> float:
     return len(first & second) / min(len(first), len(second)) if first and second else 0.0
 
 
-def write_tour_script(questions: list[str], answer: str, steps: list[dict], timeout_seconds: float = 25.0) -> dict[str, dict]:
+def write_tour_script(questions: list[str], answer: str, steps: list[dict], timeout_seconds: float = 25.0,
+                      tour: str = "picks") -> dict[str, dict]:
     if not steps:
         return {}
     question = questions[-1] if questions else ""
     payload = {
+        "tour": tour,
         "question": question,
         "earlier_questions": questions[:-1],
         "answer_shown_to_the_user": answer[:MAX_ANSWER_CHARACTERS],

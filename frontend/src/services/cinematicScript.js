@@ -31,12 +31,13 @@ function placeCaption(place) {
 }
 
 function areaCaption(area) {
-  const { role, score, restaurants, competitors } = area.properties ?? {};
+  const { role, score, restaurants, competitors, places, share_pct: share } = area.properties ?? {};
   const parts = [];
   if (role) parts.push(role);
   if (typeof score === "number") parts.push(`opportunity score ${score}/100`);
   if (typeof restaurants === "number") parts.push(count(restaurants, "restaurant"));
   if (typeof competitors === "number") parts.push(count(competitors, "direct competitor"));
+  if (typeof places === "number") parts.push(`${places} matching${typeof share === "number" ? ` (${share}%)` : ""}`);
   const text = parts.join(", ");
   return text ? `${text.charAt(0).toUpperCase()}${text.slice(1)}.` : `I looked at places in ${area.label}.`;
 }
@@ -85,20 +86,30 @@ function placeNarration(place, kind, top) {
 }
 
 function areaNarration(area, ranked) {
-  const { role, score, restaurants, competitors } = area.properties ?? {};
-  const opening = ranked ? (area.properties.rank === 1 ? `The best choice is ${area.label}.` : `Number ${area.properties.rank}, ${area.label}.`)
+  const { role, score, restaurants, competitors, places } = area.properties ?? {};
+  const best = ranked && area.properties.rank === 1 && /^Best/.test(role ?? "");
+  const opening = best ? `The best choice is ${area.label}.` : ranked ? `Number ${area.properties.rank}, ${area.label}.`
     : `I searched only inside ${area.label}, outlined on the map.`;
   const facts = [];
-  if (role && !(ranked && area.properties.rank === 1 && /^Best/.test(role))) facts.push(`It is the ${role.toLowerCase()}.`);
+  if (role && !best) facts.push(`It is the ${role.toLowerCase()}.`);
   const figures = [];
   if (typeof score === "number") figures.push(`an opportunity score of ${score} out of 100`);
   if (typeof restaurants === "number") figures.push(count(restaurants, "restaurant"));
   if (typeof competitors === "number") figures.push(count(competitors, "direct competitor"));
+  if (typeof places === "number") figures.push(`${places} that match`);
   if (figures.length) facts.push(`It has ${spokenList(figures)}.`);
   return [opening, ...facts].join(" ");
 }
 
+// A map's tour: "picks" for a diner, "market" for a business owner, null for none. Older saved maps had picks only.
+export function tourKind(mapData) {
+  return mapData?.tour === undefined ? "picks" : mapData.tour;
+}
+
 export function cinematicScenes(mapData) {
+  const tour = tourKind(mapData);
+  if (!tour) return [];
+  const market = tour === "market";
   const overlays = mapOverlays(mapData);
   const places = mapPlaces(mapData).filter((place) => Number.isFinite(place.latitude) && Number.isFinite(place.longitude));
   const areas = overlays.filter((overlay) => overlay.kind === "area");
@@ -113,7 +124,7 @@ export function cinematicScenes(mapData) {
   if (ranked.length > 1) {
     scenes.push({ id: "areas", focus: { type: "areas" }, title: `I compared ${count(ranked.length, "area")}`,
       caption: ranked.map((area) => area.label).join(", ") + ".",
-      narration: `I compared ${count(ranked.length, "area")}: ${spokenList(ranked.map((area) => area.label))}. I'll go from the last one up to the best.`,
+      narration: `I compared ${count(ranked.length, "area")}: ${spokenList(ranked.map((area) => area.label))}. I'll go from the last one up to ${ranked.some((area) => area.properties.rank === 1 && /^Best/.test(area.properties.role ?? "")) ? "the best" : "number 1"}.`,
       places: false });
     for (const area of [...ranked].sort((a, b) => b.properties.rank - a.properties.rank)) {
       scenes.push({ id: `area:${area.id}`, focus: { type: "area", id: area.id }, title: `#${area.properties.rank} ${area.label}`,
@@ -140,24 +151,26 @@ export function cinematicScenes(mapData) {
 
   if (places.length) {
     const shown = places.slice(0, MAX_TOUR_PLACES);
-    scenes.push({ id: "places", focus: { type: "all" }, title: places.length === 1 ? "I found 1 place" : `I picked ${places.length} places`,
+    const last = market ? "number 1" : "my top pick";
+    scenes.push({ id: "places", focus: { type: "all" },
+      title: places.length === 1 ? "I found 1 place" : market ? `${places.length} places on the map` : `I picked ${places.length} places`,
       caption: places.length > shown.length ? `Here are the top ${shown.length}, from #${shown.length} up to #1.`
         : shown.length > 1 ? `Here they are, from #${shown.length} up to #1.` : "Here it is.",
-      narration: places.length === 1 ? "One place matched what you asked for."
-        : places.length > shown.length ? `${places.length} places matched. I'll show you the top ${shown.length}, from number ${shown.length} up to my top pick.`
-          : `${places.length} places matched what you asked for. I'll go from number ${shown.length} up to my top pick.`,
+      narration: places.length === 1 ? (market ? "One place is on the map." : "One place matched what you asked for.")
+        : places.length > shown.length ? `${places.length} places matched. I'll show you the top ${shown.length}, from number ${shown.length} up to ${last}.`
+          : `${places.length} places ${market ? "are on the map" : "matched what you asked for"}. I'll go from number ${shown.length} up to ${last}.`,
       places: true });
     for (const place of [...shown].reverse()) {
       const kind = placeKind(place);
       scenes.push({ id: `place:${place.id}`, focus: { type: "place", id: place.id },
         title: `#${place.rank} ${place.label || "Unnamed place"}${kind ? ` · ${kind}` : ""}`, caption: placeCaption(place),
-        narration: placeNarration(place, kind, place.rank === 1 && shown.length > 1), places: true });
+        narration: placeNarration(place, kind, !market && place.rank === 1 && shown.length > 1), places: true });
     }
   }
 
   scenes.push({ id: "finish", focus: { type: "all" }, title: "That's the full picture",
     caption: places.length ? "Drag the map or open any place for its details." : "Click any area for its figures.",
-    narration: places.length ? "That's the full picture. Open any place on the map to see its hours, address and directions."
+    narration: places.length ? `That's the full picture. Open any place on the map to see its ${market ? "rating, prices and reviews" : "hours, address and directions"}.`
       : "That's the full comparison. Click any area on the map to see its figures.", places: true });
   return scenes;
 }

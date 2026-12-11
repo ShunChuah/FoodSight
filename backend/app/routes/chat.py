@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, selectinload
 from ..auth.backend import current_user
 from ..auth.models import User
 from ..rate_limit import chat_limiter, limit_chat
-from ..services.insight_generation.tour_script import tour_steps, write_tour_script
+from ..services.insight_generation.tour_script import tour_kind, tour_steps, write_tour_script
 from ..database import get_db
 from ..model import (
     ChatHistory,
@@ -612,14 +612,15 @@ def get_tour_script(
     if chat_limiter.hit(f"user:{user.id}"):
         return TourScriptRead(source="limited")
 
-    steps = tour_steps(message.map_snapshot.data if message.map_snapshot else None, payload.steps)
+    map_data = message.map_snapshot.data if message.map_snapshot else None
+    steps = tour_steps(map_data, payload.steps)
     questions = db.scalars(
         select(ChatMessage.content)
         .where(ChatMessage.chat_id == chat_id, ChatMessage.role == "user", ChatMessage.id < message_id)
         .order_by(ChatMessage.id.desc())
         .limit(3)
     ).all()[::-1]
-    script = write_tour_script(list(questions), message.content, steps)
+    script = write_tour_script(list(questions), message.content, steps, tour=tour_kind(map_data) or "picks")
     if not script:
         return TourScriptRead(source="none")
     data = {"requested": list(dict.fromkeys(payload.steps)), "steps": script}

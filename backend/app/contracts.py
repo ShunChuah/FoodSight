@@ -85,6 +85,8 @@ class MapFeature:
 
 
 MapOverlayKind = Literal["area", "radius", "density", "clusters"]
+# What the map tour tells: picks for a diner, the market for a business owner, or no tour at all.
+MapTour = Literal["picks", "market"] | None
 
 
 # A spatial overlay drawn under the markers. area: a Polygon outline; radius: the search centre as a Point, with
@@ -110,12 +112,14 @@ class MapResult:
     bounds: MapBounds | None = None
     message: str | None = None
     overlays: tuple[MapOverlay, ...] = ()
+    tour: MapTour = "picks"
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "status": self.status,
             "version": 3,
             "map_mode": "restaurant_markers",
+            "tour": self.tour,
             "feature_collection": {
                 "type": "FeatureCollection",
                 "features": [feature.to_geojson() for feature in self.features],
