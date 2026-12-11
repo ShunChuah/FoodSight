@@ -9,8 +9,9 @@ from .restaurant_card import FACILITY_WORDS, SERVICE_WORDS, _profile_card, _serv
 
 
 def _render_model_answer(payload: dict | None, rows: list[dict[str, Any]], card: bool = False,
-                         question: str = "", compare: bool = False) -> str:
-    if not payload or not isinstance(payload.get("introduction"), str) or not payload["introduction"].strip():
+                         question: str = "", compare: bool = False, noted: bool = False) -> str:
+    # An opening removed by the checks gets a default, unless the app's note is shown.
+    if not payload or not isinstance(payload.get("introduction"), str):
         raise ValueError("invalid_response_json")
     descriptions = {}
     for item in payload.get("restaurants") or []:
@@ -33,8 +34,8 @@ def _render_model_answer(payload: dict | None, rows: list[dict[str, Any]], card:
         introduction = clean_opening(_without_sources(payload["introduction"].strip()))
         introduction = _without_technical(introduction, "Here's how they compare.")
         return render_restaurants(rows, introduction, descriptions, conclusion, compare=True)
-    introduction = clean_opening(_without_sources(payload["introduction"].strip()),
-                                 "Here are a few places you might like.")
+    default = "Here are a few places you might like."
+    introduction = clean_opening(_without_sources(payload["introduction"].strip()), default) or ("" if noted else default)
     return render_restaurants(rows, introduction, descriptions, conclusion)
 
 

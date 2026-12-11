@@ -122,7 +122,8 @@ def supported_claims(payload: Any, rows: list[dict[str, Any]], dish: str | None 
         if key == "restaurants" and isinstance(value, list):
             checked[key] = [_checked_place(item, rows, dish, unsupported, names) for item in value]
         elif isinstance(value, str):
-            checked[key] = _claims(value, dish if nobody else None, unsupported, names)
+            checked[key] = _claims(value, dish if nobody else None, unsupported, names, whole_sentences=True,
+                                   required=key == "introduction")
         else:
             checked[key] = value
     return checked
@@ -139,7 +140,16 @@ def _checked_place(item: Any, rows: list[dict[str, Any]], dish: str | None, unsu
             else value for key, value in item.items()}
 
 
-def _claims(text: str, dish: str | None, unsupported: list[str], names: list[str]) -> str:
+def _claims(text: str, dish: str | None, unsupported: list[str], names: list[str],
+            whole_sentences: bool = False, required: bool = False) -> str:
+    if dish and whole_sentences:
+        # The app's note already says the dish is unconfirmed, so drop sentences about it.
+        # The opening is kept (with the dish cut) if nothing else is left.
+        sentences = re.split(r"(?<=[.!?])\s+", text)
+        mentions = re.compile(rf"\b{re.escape(dish)}\b", re.IGNORECASE)
+        kept = [sentence for sentence in sentences if not mentions.search(sentence)]
+        if any(sentence.strip() for sentence in kept) or not required:
+            text = " ".join(kept)
     if unsupported:
         sentences = re.split(r"(?<=[.!?])\s+", text)
         pattern = re.compile(rf"\b(?:{'|'.join(unsupported)})\b", re.IGNORECASE)

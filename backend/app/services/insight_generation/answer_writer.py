@@ -12,7 +12,7 @@ from .analysis_answer import _analysis
 from .answer_checks import _checked_payload, _numbers, asked_dish, dish_note, supported_claims
 from .answer_evidence import _restaurant_evidence, about_time, asked_day
 from .answer_model import _model_answer
-from .answer_prompts import ANSWER_INSTRUCTIONS, CARD_FORMAT, COMPARE_FORMAT, LIST_FORMAT
+from .answer_prompts import ANSWER_INSTRUCTIONS, CARD_FORMAT, COMPARE_FORMAT, LIST_FORMAT, NOTE_SHOWN
 from .answer_text import _earlier_chat, _without_markers
 from .graph_query import few_area_matches, is_the_named_place, named_places
 from .mix_answer import mix_answer
@@ -62,6 +62,14 @@ def answer_layout(retrieval: RetrievalResult) -> str:
 
 
 # Only the places the model has started describing.
+# Show nothing until the model has written an opening.
+def _with_opening(payload: Any) -> Any:
+    if not isinstance(payload, dict) or not isinstance(payload.get("introduction"), str) \
+            or not payload["introduction"].strip():
+        raise ValueError("invalid_response_json")
+    return payload
+
+
 def _described_rows(payload: dict | None, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     numbers = [int(match.group(1)) for item in (payload or {}).get("restaurants") or []
                if isinstance(item, dict) and ("description" in item or "best_for" in item)
@@ -112,6 +120,8 @@ def _answer(user_query: str, retrieval: RetrievalResult, conversation_context: s
     if few_area_matches(retrieval.query_plan, rows):
         context += (f"Only {len(rows)} place{'s' if len(rows) > 1 else ''} in the area the user asked about "
                     "match. In the conclusion, say so in a few words and offer to look across Petaling Jaya.\n\n")
+    if note:
+        context += NOTE_SHOWN.format(note=note) + "\n\n"
     prompt = context + f"Latest question: {user_query}\n\nEvidence:\n" + "\n".join(
         f"[R{index}] {json.dumps(item, ensure_ascii=False, default=str)}" for index, item in enumerate(evidence, 1))
     output_format = CARD_FORMAT if card else COMPARE_FORMAT if compare else LIST_FORMAT
@@ -120,10 +130,11 @@ def _answer(user_query: str, retrieval: RetrievalResult, conversation_context: s
         answer = _model_answer(
             prompt, ANSWER_INSTRUCTIONS + "\n\n" + output_format, deadline,
             lambda payload: _render_model_answer(
-                supported_claims(_checked_payload(payload, known), rows, dish), rows, card, user_query, compare),
+                supported_claims(_with_opening(_checked_payload(payload, known)), rows, dish),
+                rows, card, user_query, compare, noted=bool(note)),
             lambda payload: _render_model_answer(
-                supported_claims(_checked_payload(payload, known, streaming=True), rows, dish),
-                rows if card else _described_rows(payload, rows), card, user_query, compare),
+                supported_claims(_with_opening(_checked_payload(payload, known, streaming=True)), rows, dish),
+                rows if card else _described_rows(payload, rows), card, user_query, compare, noted=bool(note)),
             note, on_answer)
         if answer is None:
             return AnswerResult(status="fallback", text=fallback)

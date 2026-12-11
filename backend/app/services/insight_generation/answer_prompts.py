@@ -71,6 +71,9 @@ Return JSON only with exactly this shape:
   the places cannot be told apart.
 """.strip()
 
+# Stops the model repeating the app's note.
+NOTE_SHOWN = "The app already shows this note above your answer; never repeat or rephrase it: {note}"
+
 COMPARE_FORMAT = """
 Return JSON only with exactly this shape:
 {"introduction":"...","restaurants":[{"record_id":"R1","best_for":"..."}],"conclusion":"..."}
