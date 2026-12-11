@@ -3,6 +3,7 @@ from collections import Counter
 from typing import Any, Callable
 
 from .answer_text import TIER_WORDS, _and, _sentence, _text_of, area_label, clean_opening
+from ..shared.messages import response
 from .market_study import settings as market_settings
 from .presentation import money_label
 
@@ -95,6 +96,8 @@ def _study_evidence(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             if row.get("clusters") else "none recorded",
             "direct competitors": row["competitors"], "competitor share %": row["competitor_share"],
             "PJ competitor share %": pj["competitor_share"],
+            "areas with the most direct competitors across PJ": _and([f"{count} in {area_label(area)}"
+                                                                     for area, count in pj.get("competitors_most_in") or []]) or None,
             "competition compared with PJ": _against_pj(row["competitor_share"], pj["competitor_share"]),
             "average competitor rating": row["competitor_rating"],
             "competitor reviews in total": row["competitor_reviews"],
@@ -135,11 +138,13 @@ def render_area_analysis(rows: list[dict[str, Any]], payload: dict | None = None
     lines = []
     lines.append(_bold_area(_sentence(answer), rows[0]) if answer else _study_summary(rows))
     shown = rows[:max(notes, default=0)] if partial else rows
-    if shown:
+    # One named area is an assessment of it, not a list of recommended locations.
+    single = len(rows) == 1
+    if shown and not single:
         lines += ["", "**Recommended locations**"]
     for index, row in enumerate(shown, 1):
         note = notes.get(index, {})
-        lines += ["", f"**{index}. {area_label(row['area_name'])} — {row['role']}**"]
+        lines += ["", f"**{'' if single else f'{index}. '}{area_label(row['area_name'])} — {row['role']}**"]
         if _text_of(note.get("summary")):
             lines.append(_sentence(_text_of(note["summary"])))
         lines += [f"- **{name}:** {value}." for name, value in _study_bullets(row, in_table=len(rows) > 1)]
@@ -152,6 +157,10 @@ def render_area_analysis(rows: list[dict[str, Any]], payload: dict | None = None
     # One area's figures are already in its bullets; a table only adds a comparison.
     if done and len(rows) > 1:
         lines += ["", "**Overall comparison**", "", *_study_table(rows)]
+    most_in = rows[0]["pj"].get("competitors_most_in") if done and rows else None
+    if most_in:
+        lines += ["", response("analyst.competitors_across_pj", count=f"{rows[0]['pj']['competitors']:,}",
+                               names=_and([f"{count} in {area_label(area)}" for area, count in most_in]))]
     if done and _text_of(payload.get("recommendation")):
         lines += ["", "**My recommendation**", _sentence(_text_of(payload["recommendation"]))]
     elif done and not payload:
@@ -271,8 +280,9 @@ def _study_bullets(row: dict[str, Any], in_table: bool = False) -> list[tuple[st
             f"{_money(row['competitor_price'])} on average (estimated)"
             if row["competitor_price_low"] != row["competitor_price_high"]
             else f"around {_money(row['competitor_price'])} (estimated)")) if row["competitor_price"] is not None else None,
-        "rating": ("Average rating", f"{row['competitor_rating']:.1f} among {row['rated_competitors']} competitor"
-                   f"{'s' if row['rated_competitors'] != 1 else ''} with rating data")
+        "rating": (("Average rating", f"{row['competitor_rating']:.1f} among {row['rated_competitors']} competitors "
+                                      "with rating data") if row["rated_competitors"] != 1
+                   else ("Competitor rating", f"{row['competitor_rating']:.1f}"))
         if row["competitor_rating"] is not None else None,
         "competitor_reviews": ("Competitor reviews", f"{row['competitor_reviews']:,} in total")
         if row["competitor_reviews"] is not None else None,
@@ -306,7 +316,8 @@ def _study_table(rows: list[dict[str, Any]]) -> list[str]:
         ("Average area price", lambda row: cell(row.get("area_price"), _money)),
         ("Hotspot density (per km²)", lambda row: cell(row.get("hotspot_density"), lambda value: f"{value:,.0f}")),
     ]
-    names = [_area_place(row["area_name"]) or row["area_name"] for row in rows]
+    # The same name as each area's card above, so the reader can match them.
+    names = [area_label(row["area_name"]) for row in rows]
     table = ["| Criteria | " + " | ".join(names) + " |", "|---|" + "---:|" * len(rows)]
     return table + ["| " + name + " | " + " | ".join(value(row) for row in rows) + " |" for name, value in measures
                     if any(value(row) != "N/A" for row in rows)]

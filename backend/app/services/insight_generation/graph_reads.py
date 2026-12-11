@@ -53,7 +53,8 @@ DETAIL_COLUMNS = {
 }
 
 
-def _relax(plan: QueryPlan, deadline: float | None) -> tuple[QueryPlan, CypherExecutionResult, int | None] | None:
+def _relax(plan: QueryPlan, deadline: float | None,
+           found: int = 0) -> tuple[QueryPlan, CypherExecutionResult, int | None] | None:
     settings = policy("alternatives")
     stop = perf_counter() + settings["time_budget_seconds"]
     if deadline is not None:
@@ -65,7 +66,7 @@ def _relax(plan: QueryPlan, deadline: float | None) -> tuple[QueryPlan, CypherEx
         execution = execute_cypher(*translate_cuisines(looser.cypher, parameters),
                                    timeout_seconds=max(0.5, stop - perf_counter()))
         kg_debug("Cypher relaxed", {"parameters": parameters, "rows": len(execution.records)})
-        if execution.status == "success" and execution.records:
+        if execution.status == "success" and len(execution.records) > found:
             return looser, execution, radius
     return None
 
@@ -199,6 +200,52 @@ def _matches_anywhere(plan: QueryPlan, deadline: float | None) -> bool | None:
     return bool(execution.records) if execution.status == "success" else None
 
 
+NAMED_AREAS = """
+MATCH (r:Restaurant)-[:LOCATED_IN]->(l:Location)-[:IN_AREA]->(a:Area)
+WHERE CASE WHEN $pattern THEN a.name =~ $value ELSE toLower(a.name) CONTAINS toLower($value) END
+RETURN collect(DISTINCT a.name) AS areas, avg(l.latitude) AS latitude, avg(l.longitude) AS longitude
+""".strip()
+NEAREST_OUTSIDE = """
+MATCH (r:Restaurant)-[:LOCATED_IN]->(l:Location)-[:IN_AREA]->(a:Area)
+WHERE r.restaurant_id IN $ids AND NOT a.name IN $areas
+RETURN DISTINCT r.restaurant_id AS restaurant_id,
+       point.distance(point({latitude: l.latitude, longitude: l.longitude}),
+                      point({latitude: $latitude, longitude: $longitude})) AS distance_m
+ORDER BY distance_m
+LIMIT $limit
+""".strip()
+
+
+# No match in the named area: the nearest matches outside it, measured from its centre.
+def nearest_outside(plan: QueryPlan, deadline: float | None) -> tuple[list[dict[str, Any]], list[str]]:
+    areas = _area_parameters(plan)
+    if len(areas) != 1 or areas[0][2] == "equals":
+        return [], []
+    name, value, how = areas[0]
+    named = execute_cypher(NAMED_AREAS, {"value": value, "pattern": how == "pattern"},
+                           timeout_seconds=_query_time(deadline), purpose="named area")
+    if named.status != "success" or not named.records or named.records[0].get("latitude") is None:
+        return [], []
+    centre = named.records[0]
+    cypher = re.sub(r"\bLIMIT\s+\d+\b", f"LIMIT {policy('market_study')['max_competitors']}", plan.cypher,
+                    flags=re.IGNORECASE)
+    anywhere = execute_cypher(*translate_cuisines(cypher, {**plan.parameters, name: "(?i).*" if how == "pattern" else ""}),
+                              timeout_seconds=_query_time(deadline), purpose="search anywhere")
+    ids = [row["restaurant_id"] for row in anywhere.records if row.get("restaurant_id") is not None] \
+        if anywhere.status == "success" else []
+    if not ids:
+        return [], centre["areas"]
+    nearest = execute_cypher(NEAREST_OUTSIDE, {"ids": ids, "areas": centre["areas"], "latitude": centre["latitude"],
+                                               "longitude": centre["longitude"],
+                                               "limit": policy("market_mix")["table_rows"]},
+                             timeout_seconds=_query_time(deadline), purpose="nearest outside")
+    if nearest.status != "success" or not nearest.records:
+        return [], centre["areas"]
+    distance = {row["restaurant_id"]: row["distance_m"] for row in nearest.records}
+    places = _with_restaurant_details([dict(row) for row in nearest.records], deadline)
+    return [{**place, "distance_m": distance.get(place.get("restaurant_id"))} for place in places], centre["areas"]
+
+
 def _run(plan: QueryPlan, deadline: float | None, more_candidates: bool = False,
          pool: int | None = None) -> CypherExecutionResult:
     # Re-checked so a retried query never runs unchecked.
@@ -217,6 +264,49 @@ ANSWER_SECONDS = 3.0
 
 def _query_time(deadline: float | None) -> float | None:
     return max(0.5, deadline - perf_counter() - ANSWER_SECONDS) if deadline is not None else None
+
+
+REVIEWED_PLACE = """
+MATCH (r:Restaurant {counted_as_open: true}) WHERE r.name = $name
+OPTIONAL MATCH (r)-[:LOCATED_IN]->(:Location)-[:IN_AREA]->(a:Area)
+OPTIONAL MATCH (r)-[:HAS_RATING]->(rt:Rating)
+OPTIONAL MATCH (r)-[:PRICED_AT]->(p:PriceRange)
+RETURN r.name AS restaurant_name, a.name AS area, rt.rating_score AS average_rating, rt.total_reviews AS review_count,
+       p.avg_meal_price AS average_price
+LIMIT 2
+""".strip()
+
+
+# The one place whose reviews these are, for the answer's header; None for several places or a chain's branches.
+def reviewed_place(rows: list[dict[str, Any]], deadline: float | None) -> dict[str, Any] | None:
+    names = {str(row.get("restaurant") or row.get("restaurant_name") or "") for row in rows} - {""}
+    if len(names) != 1:
+        return None
+    found = execute_cypher(REVIEWED_PLACE, {"name": next(iter(names))}, timeout_seconds=_query_time(deadline),
+                           purpose="reviewed place")
+    return dict(found.records[0]) if found.status == "success" and len(found.records) == 1 else None
+
+
+COUNT_RETURN = re.compile(r"\bRETURN\s+count\s*\(\s*(?:DISTINCT\s+)?(\w+)\s*\)\s+AS\s+\w+\s*(?:LIMIT\s+\d+\s*)?;?\s*$",
+                          re.IGNORECASE)
+
+
+# A count of places ("42 mamaks open 24 hours") also names the most reviewed of them.
+def with_counted_places(rows: list[dict[str, Any]], plan: QueryPlan, deadline: float | None) -> list[dict[str, Any]]:
+    match = COUNT_RETURN.search(plan.cypher)
+    if len(rows) != 1 or not match or not re.search(rf"\(\s*{match[1]}\s*:Restaurant\b", plan.cypher):
+        return rows
+    name = match[1]
+    cypher = (plan.cypher[:match.start()] + f"WITH DISTINCT {name}\n"
+              f"OPTIONAL MATCH ({name})-[:HAS_RATING]->(counted_rating:Rating)\n"
+              f"RETURN {name}.restaurant_id AS restaurant_id\n"
+              "ORDER BY coalesce(counted_rating.total_reviews, 0) DESC\nLIMIT $counted_places")
+    found = execute_cypher(cypher, {**plan.parameters, "counted_places": policy("market_mix")["table_rows"]},
+                           timeout_seconds=_query_time(deadline), purpose="counted places")
+    if found.status != "success" or not found.records:
+        return rows
+    places = _with_restaurant_details([dict(row) for row in found.records], deadline)
+    return [{**rows[0], "counted_places": places}] if places and places[0].get("restaurant_name") else rows
 
 
 def _with_restaurant_details(rows: list[dict[str, Any]], deadline: float | None) -> list[dict[str, Any]]:

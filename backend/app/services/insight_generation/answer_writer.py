@@ -4,7 +4,7 @@ from time import perf_counter
 from typing import Any, Callable
 
 from ...contracts import AnswerResult, RetrievalResult
-from ..query_generation.cypher_generation import RESTAURANT_DETAILS_FIELD
+from ..query_generation.cypher_generation import MARKET_ANALYSES, RESTAURANT_DETAILS_FIELD
 from ..shared.diagnostics import kg_debug, log_timing, note_turn
 from ..shared.progress import TurnCancelled
 from ..shared.messages import response
@@ -40,7 +40,7 @@ ANALYSIS_LAYOUTS = ("areas", "reviews", "restaurants", "groups")
 
 def answer_layout(retrieval: RetrievalResult) -> str:
     rows, plan = retrieval.records, retrieval.query_plan
-    if rows and rows[0].get("analysis") in ("mix", "what_to_open", "pricing", "compare_areas"):
+    if rows and rows[0].get("analysis") in MARKET_ANALYSES:
         return "mix"
     restaurants = bool(rows) and all(row.get("restaurant_name") for row in rows)
     # A card is the named place itself: asked about in detail, or the one place the question names ("where is
@@ -50,8 +50,10 @@ def answer_layout(retrieval: RetrievalResult) -> str:
             and rows[0].get("anchor_id") is None and not rows[0].get("competitor_of"))
     shortlist = bool(rows) and not restaurants and all("main_competitors" in row for row in rows)
     reviews = any("review" in row for row in rows)
+    # A place's competitors (competitor_of) are a business question whoever asks.
+    competing = restaurants and any(row.get("competitor_of") for row in rows)
     # Market figures and reviews across places always get an analysis; places only when a business asked.
-    if (plan.business or shortlist or not restaurants or (reviews and not card)) and (not card or reviews):
+    if (plan.business or competing or shortlist or not restaurants or (reviews and not card)) and (not card or reviews):
         return "areas" if shortlist else "reviews" if reviews else "restaurants" if restaurants else "groups"
     if card:
         return "card"
@@ -88,7 +90,8 @@ def _answer(user_query: str, retrieval: RetrievalResult, conversation_context: s
                           business=retrieval.query_plan.business)
     if layout in ANALYSIS_LAYOUTS:
         return _analysis(user_query, rows, note, conversation_context, deadline, layout, on_answer,
-                         business=retrieval.query_plan.business)
+                         business=retrieval.query_plan.business,
+                         counted=retrieval.query_plan.cypher if layout in ("groups", "reviews") else "")
     card = layout == "card"
     if layout == "compare":
         rows = _brand_branches(rows, named_places(retrieval.query_plan))

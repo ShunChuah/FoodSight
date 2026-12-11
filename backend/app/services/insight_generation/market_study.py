@@ -103,7 +103,7 @@ def _rival(place: dict[str, Any]) -> dict[str, Any]:
 
 # One area's figures, each from the population it describes: area-wide figures from all its restaurants,
 # competitor figures only from its direct competitors.
-def _area(row: dict[str, Any], nearby: dict[str, int] | None) -> dict[str, Any]:
+def _area(row: dict[str, Any], nearby: dict[str, int] | None, tiers: tuple[str, ...] = ()) -> dict[str, Any]:
     rivals = [place for place in row.get("rivals") or [] if place]
     restaurants = row.get("restaurants") or 0
     rated = [place for place in rivals if _number(place.get("average_rating")) is not None]
@@ -141,7 +141,8 @@ def _area(row: dict[str, Any], nearby: dict[str, int] | None) -> dict[str, Any]:
         "premium_competitor_price": _tier_price(rivals, ("upscale", "luxury")),
         "budget_competitor_price": _tier_price(rivals, ("budget",)),
         "main_competitors": [_rival(place) for place in
-                             sorted(rivals, key=lambda place: -(place.get("review_count") or 0))[:3]],
+                             sorted(rivals, key=lambda place: (bool(tiers) and place.get("price_tier") not in tiers,
+                                                               -(place.get("review_count") or 0)))[:3]],
         "top_rated": _rival(max(established, key=lambda place: (place["average_rating"], place["review_count"])))
         if established else None,
         "lowest_rated": _rival(min(established, key=lambda place: (place["average_rating"], -place["review_count"])))
@@ -164,9 +165,12 @@ def _benchmark(rows: list[dict[str, Any]]) -> dict[str, Any]:
                   if priced else None)
     reviewed = [place["review_count"] for place in rivals if isinstance(place.get("review_count"), int)]
     competitor_reviews = sum(reviewed)
+    most = sorted(((row["area_name"], len([place for place in row.get("rivals") or [] if place])) for row in rows),
+                  key=lambda item: -item[1])
     return {
         "restaurants": restaurants,
         "competitors": len(rivals),
+        "competitors_most_in": [(area, count) for area, count in most[:3] if count],
         "competitor_share": round(100 * len(rivals) / restaurants, 1) if restaurants else None,
         "competitor_rating": round(_mean(rated), 1) if rated else None,
         "competitor_reviews": competitor_reviews if reviewed else None,
@@ -268,12 +272,23 @@ def named_areas(names: list[str], area_names: list[str]) -> list[str]:
     found = []
     for name in names or []:
         wanted = _compact(str(name))
-        for area in area_names:
-            code, _, places = area.partition(" (")
-            if wanted and (wanted == _compact(code) or wanted == _compact(area)
-                           or any(wanted == _compact(place) for place in places.rstrip(")").split(","))):
-                found.append(area)
+        matched = [area for area in area_names if wanted and (
+            wanted in (_compact(area.partition(" (")[0]), _compact(area))
+            or any(wanted == _compact(place) for place in area.partition(" (")[2].rstrip(")").split(",")))]
+        found += matched or _by_words(str(name), area_names)
     return list(dict.fromkeys(found))
+
+
+# A short name people use ("Uptown" for Damansara Uptown): its words inside exactly one area's place names. A name
+# several areas share ("Damansara") matches none here; the clarification step asks which one is meant.
+def _by_words(name: str, area_names: list[str]) -> list[str]:
+    words = set(re.findall(r"[a-z0-9]+", name.lower()))
+    if not words:
+        return []
+    matches = [area for area in area_names
+               if any(words <= set(re.findall(r"[a-z0-9]+", place.lower()))
+                      for place in area.partition(" (")[2].rstrip(")").split(","))]
+    return matches if len(matches) == 1 else []
 
 
 def _roles(order: list[dict[str, Any]], objective: str, named: bool,
@@ -288,8 +303,10 @@ def _roles(order: list[dict[str, Any]], objective: str, named: bool,
         return list(zip(order[:limit], labels))
     first, rest = order[0], list(order[1:])
     picks = [(first, "Best Overall Opportunity")]
+    # "Lower competition" needs a real gap, not a point or two of share.
+    gap = settings()["lower_competition_min_points"]
     lower = next((area for area in rest if area["competitor_share"] is not None and first["competitor_share"] is not None
-                  and area["competitor_share"] < first["competitor_share"]), None)
+                  and area["competitor_share"] <= first["competitor_share"] - gap), None)
     # When the first already has the least competition, the trade-off is a bigger market with more rivals.
     bigger = None if lower else next((area for area in rest if area["dimensions"].get("market", 0)
                                       > first["dimensions"].get("market", 0)), None)
@@ -321,11 +338,14 @@ def study(competitor_ids: list[Any], intent: dict[str, Any], question: str,
     if market.status != "success":
         return None
     rows = market.records
-    # A Korean restaurant does not compete with a drinks shop that sells Korean drinks.
+    # Drinks shops and cafes are not a restaurant's rivals, unless they are most of what serves it (a salad bar).
     if intent.get("meal") is True and intent.get("category") in (None, "none"):
         excluded = set(values["not_restaurant_competitors"])
-        rows = [{**row, "rivals": [place for place in row.get("rivals") or []
-                                   if place and place.get("kind") not in excluded]} for row in rows]
+        rivals = [place for row in rows for place in row.get("rivals") or [] if place]
+        if rivals and 100 * sum(place.get("kind") in excluded for place in rivals) / len(rivals) \
+                <= values["not_restaurant_competitors_max_share"]:
+            rows = [{**row, "rivals": [place for place in row.get("rivals") or []
+                                       if place and place.get("kind") not in excluded]} for row in rows]
     named = named_areas(intent.get("areas") or [], [row["area_name"] for row in rows])
     eligible = [row for row in rows if row["area_name"] in named] if named else \
         [row for row in rows if (row.get("restaurants") or 0) >= values["min_restaurants"]]
@@ -335,7 +355,9 @@ def study(competitor_ids: list[Any], intent: dict[str, Any], question: str,
                             purpose="nearby places")
     around = ({row["area_name"]: dict(row.get("nearby") or []) for row in nearby.records}
               if nearby.status == "success" else {})
-    areas = [_area(row, around.get(row["area_name"])) for row in eligible]
+    price_position = intent.get("price_position") if intent.get("price_position") in PRICE_POSITIONS else "none"
+    tiers = tuple(policy("recommendation")["price_positions"].get(price_position, []))
+    areas = [_area(row, around.get(row["area_name"]), tiers) for row in eligible]
     density = area_density(timeout_seconds=timeout_seconds)
     for area in areas:
         area["clusters"] = (density or {}).get(area["area_name"])
@@ -343,7 +365,6 @@ def study(competitor_ids: list[Any], intent: dict[str, Any], question: str,
         area["hotspot_density"] = area["clusters"]["density"] if area["clusters"] else None
 
     objective = intent.get("objective") if intent.get("objective") in OBJECTIVES else "balanced"
-    price_position = intent.get("price_position") if intent.get("price_position") in PRICE_POSITIONS else "none"
     target_price = float(intent["target_price"]) if isinstance(intent.get("target_price"), (int, float))         and intent["target_price"] > 0 else None
     boosted = {kind for name in intent.get("preferences") or [] for kind in values["preference_nearby"].get(name, [])}
     weights = _weights(objective, price_position, target_price)

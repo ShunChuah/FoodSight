@@ -10,7 +10,9 @@ from ..query_generation.coverage import outside_coverage
 from ..query_generation.proximity import coordinates_from_context, default_radius
 from ..query_generation.cypher_generation import (
     CUISINE_NAMES,
+    DEFAULT_MIN_REVIEWS,
     INTENT_DEFAULTS,
+    MARKET_ANALYSES,
     CypherResult,
     RECOMMENDATION,
     RESTAURANT_DETAILS_FIELD,
@@ -42,6 +44,8 @@ from .graph_reads import (
     _relax,
     _run,
     _with_restaurant_details,
+    nearest_outside,
+    with_counted_places,
 )
 from .market_mix import analyse
 from .market_study import settings as market_settings, study
@@ -122,12 +126,22 @@ def query_graph(
     analysis = plan.intent.get("analysis", "none")
     progress.report_stage(progress.COMPARING if plan.intent.get("location_study") is True or analysis != "none"
                           else progress.SEARCHING)
-    if analysis in ("mix", "what_to_open", "pricing", "compare_areas"):
+    if analysis in MARKET_ANALYSES and analysis != "pricing" and plan.intent["near"]["which"] != "none":
+        retry = generate(previous=(plan.cypher, LANDMARK_NOT_AREA))
+        if retry.status == "success" and retry.plan and retry.plan.intent.get("analysis") not in MARKET_ANALYSES:
+            plan, analysis = retry.plan, retry.plan.intent.get("analysis", "none")
+            note_turn(landmark_requery=True, intent=plan.intent)
+    if analysis in MARKET_ANALYSES:
         return _market_mix(plan, analysis, deadline, replies, generate)
     if plan.intent.get("location_study") is True:
         studied = _market_study(plan, generate, user_query, deadline)
         if studied is not None:
             return studied
+    if _area_left_out(plan):
+        retry = generate(previous=(plan.cypher, AREA_LEFT_OUT.format(areas=", ".join(plan.intent["areas"]))))
+        if retry.status == "success" and retry.plan and filters_on_area(retry.plan.cypher):
+            plan = replace(retry.plan, intent=plan.intent, business=plan.business or retry.plan.business)
+            note_turn(area_requery=True)
     # FR-50 checks that need no search: a named place not in the graph, a landmark meant but not named,
     # an area name wider than one neighbourhood.
     if may_clarify and loosened_plan is None:
@@ -164,13 +178,15 @@ def query_graph(
     if execution.status != "success":
         return RetrievalResult(status="execution_error", query_plan=plan, message=execution.message,
                                failure=_search_failure(execution.status))
-    widened = None
-    if not execution.records:
-        # Nothing found: loosen only the app's own defaults, never the user's values.
-        relaxed = _relax(plan, deadline)
+    widened, fewer_reviews = None, 0
+    # Too little found: loosen only the app's own defaults, never the user's values, and say so.
+    enough = min(policy("alternatives")["min_results"], plan.result_limit)
+    if not execution.records or (returns_restaurants(plan.cypher) and len(execution.records) < enough):
+        relaxed = _relax(plan, deadline, found=len(execution.records))
         if relaxed:
+            if not relaxed[0].parameters.get(DEFAULT_MIN_REVIEWS):
+                fewer_reviews = plan.parameters.get(DEFAULT_MIN_REVIEWS) or 0
             plan, execution, widened = relaxed
-    # Each rerun says why it was loosened; only the budget rerun owes the user a note.
     budget_note = loosened_note
 
     rows = [{key: _plain(value) for key, value in row.items()} for row in execution.records]
@@ -190,8 +206,12 @@ def query_graph(
         # A restaurant concept (intent meal) does not compete with drinks or dessert shops.
         if plan.business and plan.intent.get("meal") is True:
             rows = _meal_competitors(rows)
-        if best:
-            rows = _well_reviewed(rows)
+        if best and not fewer_reviews:
+            kept = _well_reviewed(rows)
+            if len(kept) < min(enough, len(rows)):
+                fewer_reviews = policy("ranking").get("rated_minimum_reviews", 0)
+            else:
+                rows = kept
         if rank:
             rows = rank_for_intent(rows, intent)
         if meal:
@@ -204,6 +224,8 @@ def query_graph(
         elif prefer_open:
             rows = sorted(rows[:pool], key=_open_first_ranked if rank else _open_first)
         rows = rows[:plan.result_limit]
+    elif rows:
+        rows = with_counted_places(rows, plan, deadline)
     dish_message = None
     if returns_restaurants(plan.cypher) and not plan.business and RESTAURANT_DETAILS_FIELD not in plan.requested_fields:
         rows, dish_message = _dish_matches(rows, plan, user_query, deadline, wanted)
@@ -240,6 +262,13 @@ def query_graph(
         if re.search(r"COMPETES_WITH", plan.cypher):
             return _nearby_rivals(plan, deadline) or RetrievalResult(status="no_results", query_plan=plan,
                                                                       message=NO_COMPETITORS)
+        if filters_on_area(plan.cypher) and plan.business and returns_restaurants(plan.cypher):
+            nearest, areas = nearest_outside(plan, deadline)
+            if nearest:
+                return RetrievalResult(
+                    status="success", query_plan=plan, records=nearest,
+                    map_result=answer_map(plan, nearest, area_filter=True, timeout_seconds=_query_time(deadline)),
+                    message=response("analyst.nearest_outside", where=_join([area_label(area) for area in areas])))
         if filters_on_area(plan.cypher):
             # Offer all of PJ only when PJ has a match; otherwise the wishes themselves clash.
             if _matches_anywhere(plan, deadline) is False:
@@ -254,6 +283,8 @@ def query_graph(
             return RetrievalResult(status="no_results", query_plan=plan, message=response("follow_up.none_of_shown"))
         return RetrievalResult(status="no_results", query_plan=plan, message=NO_RESULTS)
     notes = [_widened_note(widened)] if widened else []
+    if fewer_reviews and rows:
+        notes.append(response("loosened.reviews", count=fewer_reviews))
     if not budget_note and rows and _discovery(plan) and plan.intent.get("budget") is True             and all(price_band(row) > 0 for row in rows):
         budget_note = NO_BUDGET_PLACES
     if budget_note:
@@ -417,6 +448,9 @@ NO_STUDY_AREAS = ("I couldn't find enough restaurants in those areas to compare.
                   "of Petaling Jaya.")
 
 
+AREA_LEFT_OUT = "The user means {areas}, but the query has no area filter. Keep it to that area."
+LANDMARK_NOT_AREA = ("The user asked about places near a landmark, but that analysis compares areas. Set analysis "
+                     "none and write the query for the places near the landmark.")
 STUDY_QUERY = ("This is a location study: return only the concept's direct competitors across all of Petaling Jaya, "
                "as RETURN DISTINCT r.restaurant_id AS restaurant_id, filtered on the concept's cuisine or kind (and "
                "halal only if the user asked), with no Area, IN_AREA, price, customer or atmosphere filter, counts, "
@@ -533,8 +567,10 @@ def _market_mix(plan: QueryPlan, analysis: str, deadline: float | None, replies:
     left_out = rows[0]["areas_left_out"]
     note = (f"I looked at {area_label(area)} here. Ask about {' and '.join(left_out)} on its own to see it too."
             if left_out else None)
+    # Density is about the hotspots themselves, so the map shows them as the heatmap.
     return RetrievalResult(status="success", query_plan=plan, records=rows, message=note,
-                           map_result=study_map(outline, [], places, timeout_seconds=_query_time(deadline)))
+                           map_result=study_map(outline, [], places, timeout_seconds=_query_time(deadline),
+                                                clusters=analysis == "density"))
 
 
 # One named area answers "is it good for X" and "what kind of X would do well": its assessment also lists the
@@ -542,7 +578,7 @@ def _market_mix(plan: QueryPlan, analysis: str, deadline: float | None, replies:
 def _with_concept_gaps(area: dict[str, Any], category: str | None, deadline: float | None) -> dict[str, Any]:
     found = analyse("what_to_open", [area["area_name"]], timeout_seconds=_query_time(deadline), category=category)
     gaps = [row for row in (found[0] if found else [])
-            if row.get("role") == "Top opportunity" and row.get("signal") != "In line with PJ"]
+            if row.get("role") == "Top opportunity" and row.get("signal") != response("analyst.signal_in_line")]
     if not gaps:
         return area
     terms = (RECOMMENDATION["categories"].get(category) or {}).get("terms") or []
@@ -794,7 +830,7 @@ def few_area_matches(plan: QueryPlan, rows: list[dict[str, Any]]) -> bool:
 
 def _widened_note(radius: int) -> str:
     distance = f"{radius / 1000:g} km" if radius >= 1000 else f"{radius} m"
-    return f"There wasn't anything close by, so I looked a little further out, up to {distance}."
+    return response("loosened.radius", distance=distance)
 
 
 SEARCH_ALL_PJ = "Search all of Petaling Jaya"
@@ -806,6 +842,13 @@ NO_COMPETITORS = ("I couldn't find any direct competitors recorded for that plac
                   "same cuisine or price in its area instead.")
 NO_RESULTS = ("Sorry, I couldn't find anything that matches. You could try a different cuisine, a wider budget "
               "or another area.")
+
+
+# An area the user means ("there" after a study of PJU 5) that the query left out.
+def _area_left_out(plan: QueryPlan) -> bool:
+    intent = plan.intent
+    return (bool(intent.get("areas")) and returns_restaurants(plan.cypher) and not filters_on_area(plan.cypher)
+            and not intent.get("places") and intent["near"]["which"] == "none" and not SHOWN_IDS.search(plan.cypher))
 
 
 def filters_on_area(cypher: str) -> bool:

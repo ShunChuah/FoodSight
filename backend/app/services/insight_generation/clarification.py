@@ -19,10 +19,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from ...contracts import QueryPlan
-from ..shared.config import policy
 from ..shared.messages import response
 from ..shared.neo4j import execute_cypher
 from ..query_generation.coverage import short_area
+from ..query_generation.cypher_generation import whole_city
 from .graph_reads import _anchor_question, _query_time, _unknown_area_question
 
 MISSING, AMBIGUOUS, UNCLEAR = "missing", "ambiguous", "unclear"
@@ -166,18 +166,12 @@ RETURN a.name AS area, count(r) AS restaurants
 """.strip()
 
 
-# The covered city itself ("Petaling Jaya", "PJ") is the whole coverage, not an area to narrow down.
-def _whole_city(value: str) -> bool:
-    city = policy("coverage")["city"].lower()
-    return value in (city, "".join(word[0] for word in city.split()))
-
-
 # ambiguous: an area name that covers several neighbourhoods ("Damansara": Damansara Utama, Kota Damansara...).
 # The neighbourhoods are the names in brackets of each graph Area; a section code ("SS 2") is always one area.
 def broad_area(plan: QueryPlan, has_position: bool, deadline: float | None) -> Clarification | None:
     for value in (plan.intent or {}).get("areas") or []:
         wanted = str(value).strip().lower()
-        if not wanted or _whole_city(wanted):
+        if not wanted or whole_city(wanted):
             continue
         rows = execute_cypher(AREA_RESTAURANTS, {"value": wanted}, timeout_seconds=_query_time(deadline),
                               purpose="area check").records

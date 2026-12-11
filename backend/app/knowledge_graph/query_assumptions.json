@@ -65,8 +65,9 @@
       "suggestions": ["Nice cafes to chill in PJ", "Late-night supper spots in PJ", "Dessert places in PJ"]
     },
     "alternatives": {
-      "description": "After an empty discovery search, expand only a system-default nearby radius. Explicit food, price, numeric distance, amenities and other requirements remain fixed until the user changes them. Explain every expansion.",
+      "description": "When a place search finds fewer than min_results places (or fewer than the user asked for), loosen only the app's own defaults: first the review minimum, then the nearby radius. Explicit food, price, numeric distance, amenities and other requirements remain fixed until the user changes them. A loosened search is kept only when it finds more places, and every loosening is explained.",
       "enabled": true,
+      "min_results": 3,
       "automatic_radius_steps_meters": [5000, 8000],
       "maximum_attempts": 3,
       "time_budget_seconds": 4,
@@ -189,7 +190,7 @@
       "unless_category": ["dessert", "bakery"]
     },
     "market_study": {
-      "description": "Where to open an F&B outlet. The query model names the concept (its direct competitors) and the user's objective; the app computes every figure per area and ranks areas on its dimensions, each normalised across the eligible areas. density (FR-35) is the restaurant density of the area's food clusters (Cluster.density_score, restaurants per km2, weighted by how many of the area's places each cluster holds) times the share of its places in clusters: packed food streets draw passing trade; an area with no cluster scores 0. weights are percentages; objectives replace some of them; a dimension with no data for an area is left out of that area's score, never counted as zero. Areas need min_restaurants unless the user names them. An area with no competitors gets at most no_competitor_cap for competition, because demand there is unverified; when the user asks for low competition, competition is judged on share alone and the cap is no_competitor_cap_low_competition. The score is shown only when every compared area has at least show_score_min_confidence of its data. A positioning alternative must score at least alternative_min_score_share of the first choice. A restaurant in no food cluster has no recorded COMPETES_WITH links: its competitors are then the places within fallback_competitor_radius_m that share a cuisine with it (the tier is left out, since few places pass both). For a restaurant concept, places of the not_restaurant_competitors kinds are not direct competitors, even when they carry the cuisine. Nearby kinds come from categories.json nearby_place.kind; customers says who each kind could bring.",
+      "description": "Where to open an F&B outlet. The query model names the concept (its direct competitors) and the user's objective; the app computes every figure per area and ranks areas on its dimensions, each normalised across the eligible areas. density (FR-35) is the restaurant density of the area's food clusters (Cluster.density_score, restaurants per km2, weighted by how many of the area's places each cluster holds) times the share of its places in clusters: packed food streets draw passing trade; an area with no cluster scores 0. weights are percentages; objectives replace some of them; a dimension with no data for an area is left out of that area's score, never counted as zero. Areas need min_restaurants unless the user names them. An area with no competitors gets at most no_competitor_cap for competition, because demand there is unverified; when the user asks for low competition, competition is judged on share alone and the cap is no_competitor_cap_low_competition. The score is shown only when every compared area has at least show_score_min_confidence of its data. A positioning alternative must score at least alternative_min_score_share of the first choice. An area is called the lower-competition alternative only when its competitor share is at least lower_competition_min_points percentage points below the first choice's. A restaurant in no food cluster has no recorded COMPETES_WITH links: its competitors are then the places within fallback_competitor_radius_m that share a cuisine with it (the tier is left out, since few places pass both). For a restaurant concept, places of the not_restaurant_competitors kinds are not direct competitors, even when they carry the cuisine, unless they are more than not_restaurant_competitors_max_share percent of the concept's places across PJ (a salad bar's rivals are mostly healthy cafes). Nearby kinds come from categories.json nearby_place.kind; customers says who each kind could bring.",
       "weights": {"market": 20, "competition": 25, "generators": 15, "price": 15, "differentiation": 10, "confidence": 5,
                   "density": 10},
       "objectives": {
@@ -205,9 +206,11 @@
       "show_score_min_confidence": 0.6,
       "max_areas": 3,
       "alternative_min_score_share": 0.6,
+      "lower_competition_min_points": 3,
       "max_competitors": 2000,
       "fallback_competitor_radius_m": 2000,
       "not_restaurant_competitors": ["drinks_shop", "dessert_shop", "bakery", "cafe"],
+      "not_restaurant_competitors_max_share": 50,
       "nearby": {
         "school": {"weight": 1, "customers": "parents and students"},
         "university": {"weight": 1, "customers": "students and young adults"},
@@ -220,7 +223,7 @@
       "preference_nearby": {"family": ["mall", "school"], "study": ["university", "school"], "groups": ["office", "mall"]}
     },
     "market_mix": {
-      "description": "What kinds of places an area has (type_mix, cuisine_mix) and which concepts it lacks (what_to_open). The app reads every open restaurant once and computes each share against PJ's. A group is more common at more_ratio of PJ's share, much more common at crowded_ratio; a concept is crowded at crowded_ratio with at least 3 places, or above more_ratio and at least crowded_points percentage points over PJ; much less common or under-supplied at under_ratio. Concepts are cuisines with at least min_pj_places across PJ, minus not_concepts, scored from weights: gap (fewer here than across PJ), demand (median reviews per place across PJ against all places) and room (local rating among places with rated_minimum_reviews). A top opportunity is not crowded and its typical reviews are at least min_interest_ratio of all places'. A concept with no place in the area has its gap capped at no_place_cap, since demand there is unverified. compare_areas ranks up to areas_compared areas (each with market_study.min_restaurants) by the share of their places in the group asked, or by distinct nearby places for nearby. A mix also lists groups missing from the area that are at least missing_min_pj_share percent of PJ.",
+      "description": "What kinds of places an area has (type_mix, cuisine_mix) and which concepts it lacks (what_to_open). The app reads every open restaurant once and computes each share against PJ's. A group is more common at more_ratio of PJ's share, much more common at crowded_ratio; a concept is crowded at crowded_ratio with at least 3 places, or above more_ratio and at least crowded_points percentage points over PJ; much less common or under-supplied at under_ratio. Concepts are cuisines with at least min_pj_places across PJ, minus not_concepts, scored from weights: gap (fewer here than across PJ), demand (median reviews per place across PJ against all places) and room (local rating among places with rated_minimum_reviews). A top opportunity is not crowded and its typical reviews are at least min_interest_ratio of all places'. A concept with no place in the area has its gap capped at no_place_cap, since demand there is unverified. compare_areas ranks up to areas_compared areas (each with market_study.min_restaurants) by the share of their places in the group asked, or by distinct nearby places for nearby. A mix also lists groups missing from the area that are at least missing_min_pj_share percent of PJ. A concept is fewer than PJ below 1/more_ratio of PJ's share. A briefing table shows at most table_rows rows. An area is compared with PJ on a column only when at least min_known_places of its places have that column recorded. A group within min_place_gap places of what PJ's share would give the area is about the same as PJ, however far apart the shares look (2 places where 1.5 are expected). density ranks areas (each with market_study.min_restaurants) by their food hotspots' restaurants per km2, among areas with at least density_min_hotspot_share percent of their places in hotspots, so one hotspot touching a mostly quiet area does not make it dense; a named area is always shown.",
       "weights": {"gap": 45, "demand": 35, "room": 20},
       "min_pj_places": 10,
       "not_concepts": ["Other"],
@@ -235,7 +238,12 @@
       "min_interest_ratio": 0.9,
       "crowded_shown": 2,
       "max_rows": 10,
-      "areas_compared": 8
+      "areas_compared": 8,
+      "table_rows": 6,
+      "min_known_places": 5,
+      "min_place_gap": 1,
+      "density_min_hotspot_share": 50,
+      "density_rows": 5
     },
     "price_matching": {
       "default_currency": "MYR",

@@ -138,20 +138,27 @@ Rules:
 """.strip()
 
 ANALYSIS_FORMAT = """
-The app lists every row's figures under your answer. Keep the whole reply under 130 words.
+The app shows every row's figures under your answer, with what stands out. Keep the whole reply under 90 words.
 Return JSON only with exactly this shape:
-{"answer":"...","findings":["..."],"implication":"...","recommendation":"..."}
-- answer: one or two sentences that answer the question directly, with the key figure.
-- findings: up to 2 short insights that compare rows or say what stands out, never restating a row's figures (the
-  app already lists them). You may start with the name it is about and a colon ("SS 2: ..."). [] for a single number
-  and for counts, shares or averages of areas or groups, where implication and recommendation say what matters.
-- implication: one sentence on what this means for the user's business decision, or "".
-- recommendation: one or two sentences with a practical next step when the evidence supports one; otherwise "".
-- When the rows are reviews, findings are recurring themes that the review text actually supports (never invent a
-  theme), each with how many of the reviews mention it; a theme is recurring only when at least 2 reviews mention it.
-  Open the answer with the sample ("In the 10 available negative reviews, recurring complaints relate to ...") and
-  never speak for all customers ("customers most often ...", "most people ...").
+{"answer":"...","recommendation":"..."}
+- answer: one or two sentences that answer the question directly, with the key figure; never restate the rest of
+  the rows.
+- recommendation: one or two sentences: a practical next step and what to check, when the evidence supports one;
+  otherwise "".
 """.strip() + "\n\n" + BUSINESS_SIGNALS
+
+REVIEWS_FORMAT = """
+The app shows the place's rating and your themes as a table. Keep the whole reply under 110 words.
+Return JSON only with exactly this shape:
+{"answer":"...","themes":[{"theme":"...","reviews":2,"tone":"praise"}],"recommendation":"..."}
+- answer: one or two sentences opening with the sample ("In the 10 available negative reviews, ...") that name what
+  reviewers most often praise or complain about, and say so when no complaint recurs. Never speak for all customers
+  ("customers most often ...", "most people ...").
+- themes: up to 5 themes the review text actually supports (never invent one), most mentioned first. theme is 1 to 5
+  plain words ("Fragrant rice", "Slow service"); reviews is how many of the given reviews mention it; tone is praise,
+  complaint or mixed. Include a theme mentioned once only when it is the only complaint.
+- recommendation: one or two sentences: what this means for a business and what to check; "" when nothing follows.
+""".strip()
 
 AREAS_FORMAT = """
 Each area comes with its role, which the app chose from the figures. The app writes every figure: 4 or 5 facts under
@@ -179,21 +186,24 @@ Return JSON only with exactly this shape:
 """.strip()
 
 MIX_FORMAT = """
-The app shows every figure: the table, what stands out, the price points and, for concepts, each one's supply,
-interest and existing competitors. Your text sits around them, so never list figures row by row. Keep the whole reply under 150 words.
+The app shows every figure under your answer: the facts at a glance, the table, the price points and the top pick.
+Your text sits around them, so never list figures row by row and never repeat a fact the summary's at_a_glance or
+price_points already state. Keep the whole reply under 110 words.
 Return JSON only with exactly this shape:
 {"answer":"...","recommendation":"..."}
-- answer: two sentences at most that answer the question directly. For a mix, answer what was asked (for example
-  the share of chains), then the clearest difference from PJ. For what to open, start "Based on the available market
-  data, ..." once, name the first of top_opportunities_in_order (the order the app shows) and its main reason in plain
-  words, and if the question asks what is missing, add the concept that has no place here. For pricing, suggest a price
-  position from the price points and tiers (where most competitors sit, and whether higher tiers rate better). For
-  compare_areas, name the top area and what sets it apart.
-- recommendation: two sentences at most: which concept or gap to prioritise and what to check before deciding (rent,
-  foot traffic, the existing competitors' menus and prices). "" when nothing stands out.
-- Signals: Under-supplied means fewer here than across PJ; "Not in <area> yet" is a possible gap, never proven demand;
-  Crowded means more here than across PJ. Typical reviews show online interest, not sales.
-- Plain words only: never write a role or signal as a label ("the Top opportunity", "Under-supplied"), a field
-  name, "median" or a bare number in brackets. Say "fewer places here than across PJ", "people review these places a
-  lot".
+- answer: two sentences at most, starting "Based on the available market data, ..." once, that answer the question
+  with its key figure. For a mix, what was asked, then the clearest difference from PJ; for groups_asked_about (is it
+  saturated, how many do delivery), whether that group is more or less common here than across PJ, exactly as its
+  compared_with_pj says (about the same means no real difference); across all of PJ,
+  whether a typical one draws more or fewer reviews than places overall. For what to open,
+  name the first of top_opportunities_in_order and its main reason, and if the question asks what is missing, the
+  concept with no place here. For pricing, the price position where most competitors sit. For compare_areas, the top
+  area and what sets it apart, and where a named area ranks. For density, how the area asked about ranks (or the
+  densest areas when none is named).
+- recommendation: two sentences at most: what to prioritise and what to check before deciding (rent, foot traffic,
+  the existing competitors' menus and prices). "" when nothing stands out.
+- No place here yet is a possible gap, never proven demand; more places here than across PJ means more direct
+  competition. Typical reviews show online interest, not sales. A place without a listed facility may still offer it.
+- Plain words only: never write a signal or role as a label ("Crowded", "the Top opportunity"), a field name,
+  "median" or a bare number in brackets. Say "fewer places here than across PJ", "people review these places a lot".
 """.strip()

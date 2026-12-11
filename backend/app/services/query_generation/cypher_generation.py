@@ -42,10 +42,12 @@ PRICE_POSITIONS = ["none", "budget", "mid", "premium"]
 ANSWER_SHAPES = ("list", "pick_one")
 WEEKDAY_NAMES = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 RANKING_CHOICES = ("relevance", "rating", "popularity", "price", "distance")
-ANALYSES = ("none", "where_to_open", "mix", "what_to_open", "pricing", "compare_areas")
+ANALYSES = ("none", "where_to_open", "mix", "what_to_open", "pricing", "compare_areas", "density")
+# Analyses the app computes itself from every open place; the model's query only names competitors (pricing).
+MARKET_ANALYSES = ("mix", "what_to_open", "pricing", "compare_areas", "density")
 # What a mix splits places by: a categories.json column each.
 MIX_BY = ("type", "cuisine", "business_style", "price_tier", "halal", "target_segment", "service_style", "ambiance",
-          "nearby")
+          "facility", "nearby")
 # The intent used when a reply has none.
 INTENT_DEFAULTS = {"category": "none", "preferences": [], "budget": False, "location_study": False, "areas": [],
                    "objective": "balanced", "price_position": "none", "meal": False, "answer": "list",
@@ -68,7 +70,11 @@ INTENT_SCHEMA = {
                         "description": "Only the moods and occasions the user names. Something not in the list "
                                        "(dinner, lunch) is never mapped to the nearest one."},
         "budget": {"type": "boolean"},
-        "areas": {"type": "array", "items": {"type": "string"}},
+        "areas": {"type": "array", "items": {"type": "string"},
+                  "description": "Every area, section or neighbourhood the user names, as written (\"SS2\", "
+                                 "\"Damansara\", \"Uptown\") but with Section as Seksyen (\"Seksyen 17\"), for "
+                                 "any question; [] when they name none or mean all of "
+                                 "PJ. A mall or other landmark goes in near, a restaurant in places."},
         "objective": {"type": "string", "enum": STUDY_OBJECTIVES},
         "price_position": {"type": "string", "enum": PRICE_POSITIONS,
                            "description": "The price level asked for without a number, for diners and businesses alike: "
@@ -83,9 +89,27 @@ INTENT_SCHEMA = {
         "best": {"type": "boolean"},
         "target_price": {"type": "number"},
         "customer_focus": {"type": "boolean"},
-        "analysis": {"type": "string", "enum": list(ANALYSES)},
-        "mix_by": {"type": "string", "enum": list(MIX_BY)},
-        "focus": {"type": "array", "items": {"type": "string"}},
+        "analysis": {"type": "string", "enum": list(ANALYSES), "description": (
+            "One choice by what the answer is. where_to_open: an area (where to open, which area suits a concept or has "
+            "the least competition or strongest market for it, whether named areas suit it); none when they ask who "
+            "their competitors would be (\"who would I compete with if I open X in SS2\"), since the answer is those "
+            "places. mix: how the places of an "
+            "area or PJ split into groups by mix_by (cuisine mix, saturated, what share, how many do delivery). "
+            "what_to_open: a concept, cuisine or kind of place to open in an area (what kind of cafe would do well, "
+            "what is missing), or the one with the least competition. pricing: the prices of a concept, cuisine or "
+            "kind of place, planned or existing, from anyone (what to charge, what people spend, \"price range of mamak in PJ\", "
+            "average meal price); the cypher returns its direct competitors. compare_areas: areas ranked by one group, with mix_by its column and "
+            "focus the values asked. density: how packed with food places an area or PJ is (dense, food hubs, "
+            "hotspots). These work on areas: the places near a landmark (a mall, a station) are none. none "
+            "otherwise. category narrows them (cafes).")},
+        "mix_by": {"type": "string", "enum": list(MIX_BY), "description": (
+            "The column a mix or compare_areas splits places by: type, cuisine, business_style (chains), price_tier "
+            "(how all places split across price levels), halal, target_segment, service_style, ambiance, facility "
+            "(delivery, takeout, parking, kids menu and other facility.name values) or nearby (offices, universities "
+            "and other nearby kinds).")},
+        "focus": {"type": "array", "items": {"type": "string"}, "description": (
+            "For mix and compare_areas, the mix_by values the user asks about, lowercase (students; office, "
+            "university; delivery; cafe); [] when they ask for the whole split.")},
         "places": {"type": "array", "items": {"type": "array", "items": {"type": "string"}},
                    "description": "Each restaurant or brand the user names, as lowercase words without apostrophes "
                                   "or area (\"ZUS Coffee or Calibrate\" = [[\"zus\", \"coffee\"], [\"calibrate\"]]); "
@@ -109,7 +133,9 @@ INTENT_SCHEMA = {
 RESPONSE_SCHEMA = {
     "type": "object",
     "properties": {
-        "action": {"type": "string", "enum": list(ACTIONS)},
+        "action": {"type": "string", "enum": list(ACTIONS), "description": (
+            "decline only when nothing recorded bears on the question. Demand, interest or a place's weaknesses are "
+            "answered from what is recorded: how many places, their review counts and what their reviews say.")},
         "ambiguity": {"type": "string", "enum": list(AMBIGUITY)},
         "food_or_drink": {"type": "boolean"},
         "details": {"type": "boolean"},
@@ -170,7 +196,8 @@ OUTPUT_RULES = """# Writing the Cypher
   the only words). For several named places use $places, a list of word lists, with any(words IN $places ...).
 - A dish (roti canai, char kuey teow): menus are not recorded. Match the cuisine whose Covers list names it or the
   restaurant name: WHERE EXISTS {{ MATCH (r)-[:SERVES]->(:Cuisine {{name: 'Indian Muslim'}}) }} OR
-  toLower(r.name) CONTAINS $dish.
+  toLower(r.name) CONTAINS $dish. A concept that is two cuisines (Korean BBQ = Korean and Hot Pot & BBQ) needs one
+  EXISTS per cuisine; IN [...] means any one of them.
 - Meanings: popular or famous = most reviews. Hidden gems = rating_score of at least 4.5 with 20 to 300 reviews.
   Competition in an area or cuisine = places of the same kind there; COMPETES_WITH only when the user names one
   restaurant.
@@ -491,16 +518,9 @@ def defaults_prompt() -> str:
         f"- answer: pick_one when they want one place chosen from places already shown (which is cheapest, which one "
         f"is closest); otherwise list. For pick_one, return all those places by the restaurant_id values in the "
         f"conversation (never ids from the examples), in the order asked, LIMIT {RESTAURANT_LIMIT}.",
-        "- analysis, one choice by what the answer is: where_to_open when it is an area (where to open, which area suits "
-        "a concept or has the least competition or strongest market for it, whether named areas suit it). mix when it "
-        "is the share of each kind of place in an area or PJ (saturated, what share, price range = price_tier), split by mix_by: "
-        "type, cuisine, business_style (chains), price_tier, halal, target_segment, service_style or ambiance. "
-        "what_to_open when it is a concept, cuisine or kind of place to open in an area (what kind of cafe would do well), or the one with the least competition. "
-        "pricing when it is a price for a concept they plan. compare_areas when it is areas ranked by one group, with "
-        "mix_by its column (nearby for offices, universities and so on) and focus the values asked (students; office, "
-        "university). Else none. category narrows them (cafes). For mix, what_to_open and compare_areas the cypher is "
-        "MATCH (a:Area) RETURN count(a) AS areas.",
-        "- For where_to_open, areas are the areas named as written ([] for all of PJ); objective is exposure "
+        "- analysis, mix_by and focus: as their descriptions say. For mix, what_to_open, compare_areas and density the "
+        "cypher is MATCH (a:Area) RETURN count(a) AS areas.",
+        "- For where_to_open, objective is exposure "
         "(more customers, visibility), low_competition or strongest_market, otherwise balanced; "
         "target_price is the price per person they name (RM15 = 15); "
         "customer_focus is true when they name who the outlet is for.",
@@ -573,26 +593,6 @@ def _property_line(prop: str, spec: dict, columns: dict, node: dict) -> str:
     return line
 
 
-# Questions that read like "where should I open ..." get a reminder of the short competitor query, so the first
-# attempt is right; long business briefs otherwise tend to come back as one large aggregate query.
-LOCATION_STUDY = re.compile(
-    r"\b(?:where (?:should|can|could|do|would) (?:i|we) (?:open|start|set up|put)"
-    r"|which (?:area|location|part of pj)s? (?:is|would|should|offers?|suits?|has the (?:least|fewest|lowest) compet)"
-    r"|(?:best|good|right) (?:area|location|spot) (?:to|for)"
-    r"|strongest .{0,30}market|suitable for (?:a|an|my|our)\b|open(?:ing)? (?:a|an|my|our|first|new)\b"
-    r".{0,80}\b(?:cafe|café|restaurant|shop|stall|outlet|kiosk|bakery|eatery))",
-    re.IGNORECASE)
-# "Who would I compete with if I open ..." asks for the competitors themselves, not an area comparison.
-COMPETITOR_LIST = re.compile(r"\bwho (?:would|will|do|does|should) (?:i|we) compete\b|\bcompete with\b", re.IGNORECASE)
-NOT_LOCATION_STUDY_HINT = (
-    "This is not a location study: set intent analysis to anything but where_to_open and return the competitors as a "
-    "list of places.")
-LOCATION_STUDY_HINT = (
-    "This reads like a location study: set intent analysis where_to_open and return only the concept's direct "
-    "competitors, filtered on hard requirements (cuisine, kind of place, halal), never on customers, price, "
-    "atmosphere or area. Everything else in the message goes in intent.")
-
-
 def question_prompt(
     question: str,
     conversation_context: str,
@@ -619,10 +619,6 @@ def question_prompt(
     # The day only, so a cached reply lasts the whole day.
     parts.append(f"Today is {WEEKDAY_NAMES[datetime.now(app_timezone()).weekday()].capitalize()}.")
     parts.append(f"Latest question (answer this one; whatever it says replaces anything earlier): {question}")
-    if COMPETITOR_LIST.search(question):
-        parts.append(NOT_LOCATION_STUDY_HINT)
-    elif LOCATION_STUDY.search(question):
-        parts.append(LOCATION_STUDY_HINT)
     if not may_clarify:
         parts.append(NO_SECOND_QUESTION)
     parts.append(TITLE_RULE if want_title else NO_TITLE_RULE)
@@ -904,25 +900,28 @@ MIX_COLUMNS = {"type": "business_profile.restaurant_type", "cuisine": "cuisine.n
                "business_style": "business_profile.business_style", "price_tier": "price_range.tier",
                "halal": "business_profile.halal_status", "target_segment": "business_profile.target_segment",
                "service_style": "business_profile.service_style", "ambiance": "business_profile.ambiance",
-               "nearby": "nearby_place.kind"}
+               "facility": "facility.name", "nearby": "nearby_place.kind"}
 
 
 def _vocabulary_word(value: str) -> str:
     return value.strip().lower().replace("_", " ").replace("-", " ")
 
 
-# The mix_by column whose vocabulary holds the value ("students" is a target_segment, "offices" a nearby kind);
-# the given column when it already holds it, None when no column does.
-def mix_column(value: str, given: str | None = None) -> str | None:
+# The column whose values hold it ("desserts" is a cuisine); MIX_COLUMNS runs from most to least recorded.
+def mix_column(value: str) -> str | None:
     columns = load_vocabulary()["columns"]
-    wanted = {_vocabulary_word(value), _vocabulary_word(value).removesuffix("s")}
 
-    def holds(mix_by: str) -> bool:
-        return bool(wanted & {_vocabulary_word(name) for name in columns[MIX_COLUMNS[mix_by]]["values"]})
+    def singular(name: str) -> str:
+        return _vocabulary_word(name).removesuffix("s")
 
-    if given in MIX_COLUMNS and holds(given):
-        return given
-    return next((mix_by for mix_by in MIX_COLUMNS if holds(mix_by)), None)
+    return next((mix_by for mix_by in MIX_COLUMNS
+                 if singular(value) in {singular(name) for name in columns[MIX_COLUMNS[mix_by]]["values"]}), None)
+
+
+# The covered city itself ("Petaling Jaya", "PJ") is the whole coverage, not an area to narrow down.
+def whole_city(value: str) -> bool:
+    city = policy("coverage")["city"].lower()
+    return re.sub(r"\s+", " ", str(value).strip().lower()) in (city, "".join(word[0] for word in city.split()))
 
 
 # Every intent field present and valid.
@@ -935,8 +934,8 @@ def normalised_intent(intent: dict[str, Any] | None, business: bool = True) -> d
     # For a business, a group to rank areas by means compare_areas; a diner's "for my kids" is only a wish.
     if intent["focus"] and intent.get("analysis") == "none" and business:
         intent["analysis"] = "compare_areas"
-    if intent.get("analysis") == "compare_areas" and intent["focus"]:
-        column = mix_column(intent["focus"][0], intent.get("mix_by"))
+    if intent.get("analysis") in ("compare_areas", "mix") and intent["focus"]:
+        column = mix_column(intent["focus"][0])
         if column:
             intent["mix_by"] = column
     for name, allowed in choices.items():
@@ -951,6 +950,8 @@ def normalised_intent(intent: dict[str, Any] | None, business: bool = True) -> d
     for name in ("meal", "budget", "customer_focus", "best"):
         intent[name] = intent.get(name) is True
     intent["places"] = _named(intent.get("places"))
+    areas = intent.get("areas") if isinstance(intent.get("areas"), list) else []
+    intent["areas"] = [area for area in areas if str(area).strip() and not whole_city(area)]
     intent["near"] = _landmark(intent.get("near"))
     # One analysis per question; location_study is the code's name for where_to_open (and the older flag's).
     if intent.get("location_study") is True and intent["analysis"] == "none":

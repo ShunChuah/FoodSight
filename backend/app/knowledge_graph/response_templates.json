@@ -49,7 +49,49 @@
   "follow_up": {
     "none_of_shown": "None of the places I just showed match that. Ask me to search the whole area for it instead."
   },
+  "loosened": {
+    "radius": "Little matched close by, so I also looked further out, up to {distance}.",
+    "reviews": "Few places matched with at least {count} Google reviews, so I also included ones with fewer. Their ratings rest on fewer reviews, so judge them with care."
+  },
   "alcohol": {
     "decline": "Sorry, I don't recommend pubs, bars or places for drinking alcohol, as drinking isn't good for your health. How about a cafe, a dessert place or a supper spot instead?"
+  },
+  "analyst": {
+    "at_a_glance": "At a glance",
+    "recommendation": "My recommendation",
+    "stands_out": "What stands out",
+    "differs": "Where {where} differs from PJ",
+    "largest_groups": "{title} in {where}",
+    "others_close": "Close to their PJ share: {names}.",
+    "others_more": "{count} smaller groups are not shown.",
+    "focus_title": "{group} in {where}: {compared}",
+    "unlisted_facility": "A place without this listing may still offer it.",
+    "too_few_known": "Too few places here have this recorded to compare with PJ.",
+    "scorecard": "Concept scorecard",
+    "sample": "Based on the {count} {kind} listed in {where}.",
+    "top_pick": "Top pick: {group}",
+    "ladder": "Competitor price ladder in {where}",
+    "ladder_pj": "Competitor price ladder across PJ",
+    "price_points": "Price points",
+    "empty_tier": "No competitor is listed in the {tiers} tier.",
+    "no_price": "{count} without a listed price are left out.",
+    "density_table": "Densest food areas in PJ",
+    "competitors": "Main competitors",
+    "compared": "How they compare",
+    "counted_places": "Most reviewed of the {count}",
+    "counted_all": "Which they are",
+    "competitors_across_pj": "Across PJ there are {count} direct competitors, the most being {names}.",
+    "nearest_outside": "No direct competitor is recorded in {where}, so these are the nearest ones outside it, measured from its centre.",
+    "unrated": "No rating yet: {names}.",
+    "themes": "What reviewers mention",
+    "key_figures": "Key figures",
+    "signal_none_here": "Not here yet",
+    "signal_crowded": "Crowded",
+    "signal_far_fewer": "Far fewer than PJ",
+    "signal_fewer": "Fewer than PJ",
+    "signal_in_line": "In line with PJ",
+    "tone_praise": "Praise",
+    "tone_complaint": "Complaint",
+    "tone_mixed": "Mixed"
   }
 }
