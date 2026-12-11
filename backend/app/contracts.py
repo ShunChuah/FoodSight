@@ -85,12 +85,9 @@ class MapFeature:
 
 
 MapOverlayKind = Literal["area", "radius", "clusters"]
-# None: the map has no tour.
 MapTour = Literal["picks", "market"] | None
 
 
-# A spatial overlay drawn under the markers. area: a Polygon outline; radius: the search centre as a Point, with
-# radius_m in properties when the search had one; clusters: a MultiPoint of places for the hotspot heatmap.
 @dataclass(frozen=True)
 class MapOverlay:
     overlay_id: str
@@ -131,6 +128,13 @@ class MapResult:
         }
 
 
+@dataclass(frozen=True)
+class EvidenceScope:
+    restaurant_ids: tuple = ()
+    areas: tuple = ()
+    hotspots: bool = False
+
+
 @dataclass
 class RetrievalResult:
     status: RetrievalStatus
@@ -140,9 +144,9 @@ class RetrievalResult:
     map_result: MapResult = field(default_factory=lambda: MapResult(status="empty"))
     # Why the turn failed, so the app can offer Try again; None when it did not fail.
     failure: "FailureReason | None" = None
+    evidence: EvidenceScope | None = None
 
 
-# Turns that failed for a reason worth retrying, shown as a card with Try again.
 FailureReason = Literal["timeout", "model", "search", "unexpected", "stopped"]
 
 

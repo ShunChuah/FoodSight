@@ -4,7 +4,7 @@ from functools import partial
 from typing import Any, Callable
 
 from . import opening_hours
-from ...contracts import QueryPlan, RetrievalResult
+from ...contracts import EvidenceScope, QueryPlan, RetrievalResult
 from ..maps.answer_map import answer_map, site_map_result
 from ..query_generation.coverage import outside_coverage
 from ..query_generation.proximity import coordinates_from_context, default_radius
@@ -513,7 +513,8 @@ def _market_study(plan: QueryPlan, generate: Callable[..., CypherResult], user_q
     # The pins are the main competitors the answer names, with the full details their cards show.
     places = _with_restaurant_details(places, deadline) or places
     return RetrievalResult(status="success", query_plan=plan, records=areas, map_result=_site_map(areas, places, deadline,
-                                                                                    whole=not plan.intent.get("areas")))
+                                                                                    whole=not plan.intent.get("areas")),
+                           evidence=_evidence(places, [area["area_name"] for area in areas], hotspots=True))
 
 
 # The studied areas with their main competitors, and the other areas the answer suggests.
@@ -601,7 +602,14 @@ def _market_mix(plan: QueryPlan, analysis: str, deadline: float | None, replies:
     return RetrievalResult(status="success", query_plan=plan, records=rows, message=note,
                            map_result=site_map_result(list(marked), marked, shown, [],
                                                       timeout_seconds=_query_time(deadline), whole=not area,
-                                                      hotspots=analysis == "density", tour=tour))
+                                                      hotspots=analysis == "density", tour=tour),
+                           evidence=_evidence(shown, list(marked), hotspots=analysis == "density"))
+
+
+# The places and areas an analysis used.
+def _evidence(places: list[dict[str, Any]], areas: list[str], hotspots: bool = False) -> EvidenceScope:
+    ids = tuple(place["restaurant_id"] for place in places or [] if place.get("restaurant_id") is not None)
+    return EvidenceScope(restaurant_ids=ids, areas=tuple(areas), hotspots=hotspots)
 
 
 # The group whose places the map shows: (column, values, category), or None.

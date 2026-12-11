@@ -293,6 +293,41 @@
   height: 16px;
 }
 
+.kg-hover-tip {
+  position: absolute;
+  transform: translate(-50%, calc(-100% - 8px));
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-width: 240px;
+  padding: 6px 9px;
+  background: #18181b;
+  color: #fafafa;
+  border-radius: 8px;
+  font-size: 12px;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.kg-hover-type,
+.kg-hover-hint {
+  font-size: 11px;
+  color: #a1a1aa;
+}
+
+.map-legend-row i.kg-legend-ring {
+  box-sizing: border-box;
+  background: transparent;
+  border: 2px solid #ff6129;
+}
+
+.map-legend-row b.kg-legend-star {
+  width: 10px;
+  font-size: 11px;
+  line-height: 1;
+  color: #ff6129;
+}
+
 /* Graph still being built after the answer was sent. */
 .kg-graph-skeleton {
   background: linear-gradient(90deg, #f1f1f3 25%, #e4e4e7 50%, #f1f1f3 75%);

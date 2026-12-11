@@ -12,6 +12,7 @@ export const NODE_TYPES = {
   OperatingHours: { label: "Opening hours", color: "#2f6b3f", textColor: LIGHT_TEXT },
   Facility: { label: "Facility", color: "#5a6672", textColor: LIGHT_TEXT },
   Dish: { label: "Dish", color: "#43443c", textColor: LIGHT_TEXT },
+  Cluster: { label: "Food hotspot", color: "#b42318", textColor: LIGHT_TEXT },
 };
 const FALLBACK_TYPE = { label: "Other", color: "#e4e3df", textColor: DARK_TEXT };
 
@@ -115,7 +116,8 @@ export function seedPositions(graphData) {
   return positions;
 }
 
-export function spreadOverlaps(points, { gap = 6, rounds = 80 } = {}) {
+// Pushes overlapping circles apart; `fixed` ones stay put.
+export function spreadOverlaps(points, { gap = 6, rounds = 80, fixed = new Set() } = {}) {
   const placed = points.map((point) => ({ ...point }));
   for (let round = 0; round < rounds; round += 1) {
     let moved = false;
@@ -123,6 +125,8 @@ export function spreadOverlaps(points, { gap = 6, rounds = 80 } = {}) {
       for (let j = i + 1; j < placed.length; j += 1) {
         const a = placed[i];
         const b = placed[j];
+        const [aFixed, bFixed] = [fixed.has(a.id), fixed.has(b.id)];
+        if (aFixed && bFixed) continue;
         let dx = b.x - a.x;
         let dy = b.y - a.y;
         let distance = Math.hypot(dx, dy);
@@ -131,17 +135,104 @@ export function spreadOverlaps(points, { gap = 6, rounds = 80 } = {}) {
         if (distance === 0) {
           [dx, dy, distance] = [Math.cos(i + j), Math.sin(i + j), 1];
         }
-        const push = overlap / 2 / distance;
-        a.x -= dx * push;
-        a.y -= dy * push;
-        b.x += dx * push;
-        b.y += dy * push;
+        const aShare = aFixed ? 0 : bFixed ? 1 : 0.5;
+        a.x -= (dx * overlap * aShare) / distance;
+        a.y -= (dy * overlap * aShare) / distance;
+        b.x += (dx * overlap * (1 - aShare)) / distance;
+        b.y += (dy * overlap * (1 - aShare)) / distance;
         moved = true;
       }
     }
     if (!moved) break;
   }
   return new Map(placed.map(({ id, x, y }) => [id, { x, y }]));
+}
+
+export const PICK_MARK = "★";
+
+function nodeData(node, measure) {
+  const name = node.name || node.id;
+  const size = nodeSize(node.label);
+  return {
+    id: node.id,
+    name,
+    type: node.label,
+    typeLabel: nodeType(node.label).label,
+    color: nodeType(node.label).color,
+    textColor: nodeType(node.label).textColor,
+    properties: node.properties ?? {},
+    details: node.details ?? [],
+    matched: Boolean(node.matched),
+    pick: Boolean(node.pick),
+    size,
+    label: circleLabel(node.pick ? `${PICK_MARK} ${name}` : name, measure, size),
+  };
+}
+
+export function graphLegend(graphData, opened = []) {
+  const nodes = [...(graphData?.nodes ?? []), ...opened];
+  const labels = [...new Set(nodes.map((node) => node.label))];
+  return {
+    types: labels.map((label) => ({ label: nodeType(label).label, color: nodeType(label).color })),
+    matched: nodes.some((node) => node.matched),
+    picks: nodes.some((node) => node.pick),
+  };
+}
+
+const DETAIL_DISTANCE = 130;
+const RING_STEP = DEFAULT_NODE_SIZE + 12;
+
+// Details in rings around the restaurant, without overlap.
+function ringPositions(count, centre) {
+  const positions = [];
+  for (let ring = 0; positions.length < count; ring += 1) {
+    const radius = DETAIL_DISTANCE + ring * RING_STEP;
+    const fits = Math.max(1, Math.floor((2 * Math.PI * radius) / RING_STEP));
+    const here = Math.min(fits, count - positions.length);
+    for (let index = 0; index < here; index += 1) {
+      const angle = (2 * Math.PI * index) / here - Math.PI / 2 + ring * 0.3;
+      positions.push({ x: centre.x + radius * Math.cos(angle), y: centre.y + radius * Math.sin(angle) });
+    }
+  }
+  return positions;
+}
+
+// Link names show on hover, not on the line.
+export function detailElements(parent, centre, measure = estimateWidth) {
+  const details = parent?.details ?? [];
+  const positions = ringPositions(details.length, centre);
+  return details.flatMap((detail, index) => [
+    {
+      group: "nodes",
+      classes: "is-detail",
+      position: positions[index],
+      data: { ...nodeData(detail, measure), link: relationshipLabel(detail.type) },
+    },
+    {
+      group: "edges",
+      classes: "is-detail",
+      data: { id: `detail-${parent.id}-${detail.id}`, source: parent.id, target: detail.id, label: "" },
+    },
+  ]);
+}
+
+// Pushes nearby nodes out of the way of an opened restaurant's details.
+export function makeRoom(points, parentId, detailIds) {
+  const fixed = new Set([parentId, ...detailIds]);
+  const centre = points.find((point) => point.id === parentId);
+  const reach = points.filter((point) => detailIds.includes(point.id))
+    .map((point) => Math.hypot(point.x - centre.x, point.y - centre.y) + point.r);
+  const ring = Math.max(DETAIL_DISTANCE + DEFAULT_NODE_SIZE / 2, ...reach);
+  const pushed = points.map((point) => {
+    if (fixed.has(point.id)) return point;
+    const [dx, dy] = [point.x - centre.x, point.y - centre.y];
+    const distance = Math.hypot(dx, dy);
+    const clear = ring + point.r;
+    if (distance >= clear) return point;
+    const [ux, uy] = distance ? [dx / distance, dy / distance] : [1, 0];
+    return { ...point, x: centre.x + ux * clear, y: centre.y + uy * clear };
+  });
+  return spreadOverlaps(pushed, { fixed });
 }
 
 // Edges to unknown nodes are dropped (Cytoscape throws on them).
@@ -151,24 +242,7 @@ export function toCytoscapeElements(graphData, measure = estimateWidth) {
   const edges = (graphData?.edges ?? []).filter((edge) => ids.has(edge.source) && ids.has(edge.target));
   const positions = seedPositions({ nodes, edges });
   return [
-    ...nodes.map((node) => {
-      const name = node.name || node.id;
-      const size = nodeSize(node.label);
-      return {
-        group: "nodes",
-        position: { ...positions.get(node.id) },
-        data: {
-          id: node.id,
-          name,
-          type: node.label,
-          color: nodeType(node.label).color,
-          textColor: nodeType(node.label).textColor,
-          properties: node.properties ?? {},
-          size,
-          label: circleLabel(name, measure, size),
-        },
-      };
-    }),
+    ...nodes.map((node) => ({ group: "nodes", position: { ...positions.get(node.id) }, data: nodeData(node, measure) })),
     ...edges.map((edge, index) => ({
       group: "edges",
       data: { id: `edge-${index}`, source: edge.source, target: edge.target, label: relationshipLabel(edge.type) },
