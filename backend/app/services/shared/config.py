@@ -110,10 +110,7 @@ def _validate(data: dict) -> None:
     if not 1 <= modes["nearest_search"]["default_limit"] <= limits["maximum_limit"]:
         raise ValueError("nearest_search.default_limit must fit result bounds")
 
-    ranking = settings["ranking"]
-    if ranking["default_direction"] not in {"asc", "desc"}:
-        raise ValueError("unsupported default ranking direction")
-    minimum = ranking.get("rated_minimum_reviews", 0)
+    minimum = settings["ranking"].get("rated_minimum_reviews", 0)
     if isinstance(minimum, bool) or not isinstance(minimum, int) or minimum < 0:
         raise ValueError("ranking.rated_minimum_reviews must be a whole number of reviews")
 

@@ -1,5 +1,5 @@
 export const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-export const MAX_PERIODS = 3;
+const MAX_PERIODS = 3;
 export const TIME_OPTIONS = Array.from({ length: 96 }, (_, index) => {
   const pad = (number) => String(number).padStart(2, "0");
   return `${pad(Math.floor(index / 4))}:${pad((index % 4) * 15)}`;

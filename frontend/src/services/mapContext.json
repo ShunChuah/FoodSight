@@ -1,0 +1,32 @@
+{
+  "description": "Context layers from the stakeholder's (Kleos/AFED) OpenStreetMap service, for maps about areas. Values are Geofabrik fclass values (OSM GIS standard 0.7). Each layer starts off so the answer reads first.",
+  "service": "https://gis.afedholdings.com/server/rest/services/OSM/MapServer",
+  "field": "fclass",
+  "copyright": "OpenStreetMap contributors (AFED)",
+  "layers": [
+    {
+      "id": "land_use", "title": "Land use", "layer": 19, "geometry": "polygon", "opacity": 0.6,
+      "classes": [
+        { "value": "residential", "label": "Homes", "color": "#93c5fd" },
+        { "value": "commercial", "label": "Offices and businesses", "color": "#a78bfa" },
+        { "value": "retail", "label": "Shops", "color": "#2dd4bf" },
+        { "value": "industrial", "label": "Industry", "color": "#94a3b8" }
+      ]
+    },
+    {
+      "id": "car_parks", "title": "Car parks", "layer": 13, "geometry": "polygon", "opacity": 0.8,
+      "classes": [{ "value": "parking", "label": "Car parks", "color": "#0ea5e9" }]
+    },
+    {
+      "id": "rail", "title": "Train stations", "layer": 12, "geometry": "polygon", "opacity": 0.9,
+      "classes": [{ "value": "railway_station", "label": "Train stations", "color": "#0f766e" }]
+    },
+    {
+      "id": "bus_stops", "title": "Bus stops", "layer": 1, "geometry": "point", "opacity": 0.9,
+      "classes": [
+        { "value": "bus_stop", "label": "Bus stops", "color": "#78716c" },
+        { "value": "bus_station", "label": "Bus stations", "color": "#44403c" }
+      ]
+    }
+  ]
+}

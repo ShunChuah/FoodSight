@@ -163,7 +163,7 @@ export const FACILITY_GROUPS = [
 ];
 
 export const MAX_DESCRIPTION = 1000;
-export const MAX_AVERAGE_SPEND = 1000;
+const MAX_AVERAGE_SPEND = 1000;
 
 // Must match the graph's Area names (MATCH (a:Area) RETURN a.name), snapshot from 2026-11-15.
 export const AREAS = [

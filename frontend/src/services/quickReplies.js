@@ -1,7 +1,7 @@
 const normalise = (text) => String(text ?? "").trim().replace(/\s+/g, " ").toLowerCase();
 
 // The option the user tapped, read from the next message (or the one still sending); null when they typed instead.
-export function chosenReply(options, answer) {
+function chosenReply(options, answer) {
   if (!options?.length || !answer) return null;
   return options.find((option) => normalise(option) === normalise(answer)) ?? null;
 }

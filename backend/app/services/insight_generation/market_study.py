@@ -171,6 +171,8 @@ def _benchmark(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "restaurants": restaurants,
         "competitors": len(rivals),
         "competitors_most_in": [(area, count) for area, count in most[:3] if count],
+        # The competitors the study kept (drinks shops left out for a meal), so the map and landscape count the same.
+        "competitor_ids": [place["restaurant_id"] for place in rivals],
         "competitor_share": round(100 * len(rivals) / restaurants, 1) if restaurants else None,
         "competitor_rating": round(_mean(rated), 1) if rated else None,
         "competitor_reviews": competitor_reviews if reviewed else None,

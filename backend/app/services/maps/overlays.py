@@ -5,18 +5,13 @@ from typing import Any
 
 from ...contracts import MapOverlay, QueryPlan
 from ..shared.graph_facts import landmark
+from ..shared.messages import response
 from ..shared.neo4j import execute_cypher
 
 logger = logging.getLogger(__name__)
 
 MAX_AREAS = 10
 AREA_BOUNDARIES = "MATCH (a:Area) WHERE a.boundary_geojson IS NOT NULL RETURN a.name AS name, a.boundary_geojson AS boundary"
-# The competitors inside the areas on the map; the study compares all of PJ's, but the map shows only these.
-PLACE_POINTS = """
-MATCH (r:Restaurant)-[:LOCATED_IN]->(l:Location)-[:IN_AREA]->(a:Area)
-WHERE r.restaurant_id IN $ids AND a.name IN $areas AND l.latitude IS NOT NULL AND l.longitude IS NOT NULL
-RETURN l.latitude AS latitude, l.longitude AS longitude
-""".strip()
 ANCHOR_POINT = """
 MATCH (t:Restaurant {restaurant_id: $id})-[:LOCATED_IN]->(l:Location)
 RETURN t.name AS name, l.latitude AS latitude, l.longitude AS longitude
@@ -70,6 +65,13 @@ def _area(name: str, boundaries: dict[str, dict], properties: dict[str, Any]) ->
     return MapOverlay(f"area:{name}", "area", _label(name), geometry, properties)
 
 
+def _polygons(geometry: dict | None) -> list:
+    if not geometry:
+        return []
+    return [geometry["coordinates"]] if geometry.get("type") == "Polygon" else \
+        list(geometry["coordinates"]) if geometry.get("type") == "MultiPolygon" else []
+
+
 def _figures(row: dict[str, Any], skip: set[str]) -> dict[str, Any]:
     return {key: value for key, value in row.items()
             if key not in skip and isinstance(value, (int, float)) and not isinstance(value, bool)}
@@ -83,33 +85,37 @@ def _point(latitude: Any, longitude: Any) -> dict[str, Any] | None:
     return {"type": "Point", "coordinates": [round(float(longitude), 6), round(float(latitude), 6)]}
 
 
-def study_overlays(areas: list[dict[str, Any]], competitor_ids: list[Any],
-                   timeout_seconds: float | None = None, clusters: bool = False) -> list[MapOverlay]:
-    boundaries = _area_boundaries(timeout_seconds)
-    overlays = []
+# Each studied area's rank, role and figures, as its map shape carries them.
+def study_marks(areas: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    marks = {}
     for rank, area in enumerate(areas, start=1):
-        properties = {"role": area.get("role"), "rank": area.get("rank") or rank,
-                      **{key: area[key] for key in STUDY_FIGURES if area.get(key) is not None}}
-        if area.get("show_score") and area.get("score") is not None:
-            properties["score"] = area["score"]
-        overlay = _area(area["area_name"], boundaries, properties)
-        if overlay:
-            overlays.append(overlay)
-    # Food hotspots only where they answer the question: choosing a location.
-    hotspots = cluster_overlay([area["area_name"] for area in areas], timeout_seconds) if clusters else None
-    if hotspots:
-        overlays.append(hotspots)
-    if competitor_ids:
-        points = [[round(row["longitude"], 5), round(row["latitude"], 5)]
-                  for row in _query(PLACE_POINTS, {"ids": competitor_ids,
-                                                   "areas": [area["area_name"] for area in areas]}, timeout_seconds)]
-        if points:
-            overlays.append(MapOverlay("density:competitors", "density", "Competitor density",
-                                       {"type": "MultiPoint", "coordinates": points}, {"places": len(points)}))
-    return overlays
+        marks[area["area_name"]] = {"role": area.get("role"), "rank": area.get("rank") or rank,
+                                    **{key: area[key] for key in STUDY_FIGURES if area.get(key) is not None},
+                                    **({"score": area["score"]} if area.get("show_score")
+                                       and area.get("score") is not None else {})}
+    return marks
 
 
-# Food hotspots (DBSCAN clusters of restaurants) as a heatmap; None when there are none.
+# All of PJ as one region, for an answer about PJ as a whole that ranks or names no area (the ranks already say it).
+def _whole(boundaries: dict[str, Any]) -> MapOverlay | None:
+    polygons = [polygon for geometry in boundaries.values() for polygon in _polygons(geometry)]
+    return MapOverlay("area:whole", "area", response("maps.whole_area"), {"type": "MultiPolygon", "coordinates": polygons},
+                      {"whole": True}) if polygons else None
+
+
+# The areas an answer names (focus) and the other areas it suggests; hotspots only where the answer talks about them.
+def site_overlays(focus: list[str], marks: dict[str, dict[str, Any]], alternatives: list[dict[str, Any]],
+                  timeout_seconds: float | None = None, whole: bool = False, hotspots: bool = True) -> list[MapOverlay]:
+    boundaries = _area_boundaries(timeout_seconds)
+    shapes = [_whole(boundaries) if whole and not focus else None]
+    shapes += [_area(name, boundaries, {**marks.get(name, {}), "named": True}) for name in focus]
+    shapes += [_area(area["area_name"], boundaries, {"alternative": True, "verdict": area["verdict"],
+                                                     "competitors": area["competitors"]}) for area in alternatives]
+    overlays = [shape for shape in shapes if shape]
+    clusters = cluster_overlay(focus, timeout_seconds) if hotspots and focus else None
+    return [*overlays, clusters] if clusters else overlays
+
+
 def cluster_overlay(area_names: list[str], timeout_seconds: float | None = None) -> MapOverlay | None:
     # An optional layer: when it cannot be read, the map keeps its other overlays.
     try:
@@ -120,7 +126,7 @@ def cluster_overlay(area_names: list[str], timeout_seconds: float | None = None)
     row = found[0] if found else {}
     if not row.get("points"):
         return None
-    return MapOverlay("clusters:restaurants", "clusters", "Restaurant clusters",
+    return MapOverlay("clusters:restaurants", "clusters", response("maps.hotspots_layer"),
                       {"type": "MultiPoint", "coordinates": row["points"]},
                       {"clusters": row["clusters"], "places": len(row["points"])})
 
@@ -129,22 +135,26 @@ def answer_overlays(plan: QueryPlan, rows: list[dict[str, Any]], *, area_filter:
                     timeout_seconds: float | None = None, searched: list[str] | None = None) -> list[MapOverlay]:
     overlays = []
     compared = [row for row in rows if isinstance(row.get("area_name"), str)]
-    # The areas searched, when the places shown lie outside them; otherwise the areas the places are in.
     if searched is None:
         searched = list(dict.fromkeys(row["area"] for row in rows if isinstance(row.get("area"), str))) \
             if area_filter else []
-    if compared or searched:
+    clusters = bool(READS_CLUSTERS.search(plan.cypher or ""))
+    centre = _search_centre(plan, rows, timeout_seconds)
+    # Food clusters across PJ with no ranked area, asked area or search point sit on all of PJ as one region.
+    whole = clusters and not compared and not searched and not area_filter and not centre
+    if compared or searched or whole:
         boundaries = _area_boundaries(timeout_seconds)
-        found = [_area(row["area_name"], boundaries, {"rank": rank, **_figures(row, {"latitude", "longitude"})})
+        found = [_whole(boundaries) if whole else None]
+        found += [_area(row["area_name"], boundaries, {"rank": rank, "named": True,
+                                                         **_figures(row, {"latitude", "longitude"})})
                  for rank, row in enumerate(compared[:MAX_AREAS], start=1)]
         found += [_area(name, boundaries, {}) for name in searched[:MAX_AREAS]]
         overlays += [overlay for overlay in found if overlay]
     # A query that reads the food clusters themselves ("biggest food hubs") shows them as the heatmap.
-    if READS_CLUSTERS.search(plan.cypher or ""):
+    if clusters:
         hotspots = cluster_overlay([], timeout_seconds)
         if hotspots:
             overlays.append(hotspots)
-    centre = _search_centre(plan, rows, timeout_seconds)
     if centre:
         overlays.append(centre)
     return overlays
@@ -170,7 +180,6 @@ def _search_centre(plan: QueryPlan, rows: list[dict[str, Any]], timeout_seconds:
     return MapOverlay("radius:landmark", "radius", found["name"], point, properties) if point else None
 
 
-# An overlay that cannot be built never costs the answer its markers: the map shows them alone and says so.
 def safely(build, *args, **kwargs) -> tuple[list[MapOverlay], bool]:
     try:
         return build(*args, **kwargs), False

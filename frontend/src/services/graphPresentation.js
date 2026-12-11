@@ -52,7 +52,7 @@ function fitWidth(line, measure, maxWidth) {
   return `${cut.trimEnd()}…`;
 }
 
-export function nodeType(label) {
+function nodeType(label) {
   return NODE_TYPES[label] ?? FALLBACK_TYPE;
 }
 

@@ -1,4 +1,4 @@
-import { mapOverlays } from "./mapOverlays.js";
+import { focusAreas, mapOverlays } from "./mapOverlays.js";
 import { distanceLabel, mapPlaces, placeKind, priceLabel } from "./mapPlaces.js";
 
 // Cinematic AI: a guided map tour built only from the answer's map data, so it costs no model calls.
@@ -61,7 +61,6 @@ function spokenPrice(place) {
   return null;
 }
 
-// "a cafe" for a kind of venue, "a Japanese place" for a cuisine.
 const VENUE_WORDS = /\b(cafe|café|bakery|bar|restaurant|shop|stall|kopitiam|bistro|pub|food court|hawker)\b/i;
 
 function spokenKind(kind) {
@@ -101,8 +100,8 @@ function areaNarration(area, ranked) {
   return [opening, ...facts].join(" ");
 }
 
-// A map's tour: "picks" for a diner, "market" for a business owner, null for none. Older saved maps had picks only.
-export function tourKind(mapData) {
+// Older saved maps have no tour field and were all picks.
+function tourKind(mapData) {
   return mapData?.tour === undefined ? "picks" : mapData.tour;
 }
 
@@ -112,7 +111,7 @@ export function cinematicScenes(mapData) {
   const market = tour === "market";
   const overlays = mapOverlays(mapData);
   const places = mapPlaces(mapData).filter((place) => Number.isFinite(place.latitude) && Number.isFinite(place.longitude));
-  const areas = overlays.filter((overlay) => overlay.kind === "area");
+  const areas = focusAreas(overlays);
   const radius = overlays.find((overlay) => overlay.kind === "radius");
   const ranked = areas.filter((area) => Number.isInteger(area.properties?.rank));
   const scenes = [];
@@ -194,14 +193,12 @@ function firstSentence(text) {
   return found ? found[1] : text;
 }
 
-// The tour's first step keeps one sentence, so it reaches the places quickly.
 export function shortOpening(scenes) {
   if (!scenes.length) return scenes;
   const [first, ...rest] = scenes;
   return [{ ...first, narration: firstSentence(first.narration), caption: firstSentence(first.caption) }, ...rest];
 }
 
-// The tour is worth offering only when it has more to show than the closing view.
 export function hasCinematic(mapData) {
   return cinematicScenes(mapData).length > 1;
 }

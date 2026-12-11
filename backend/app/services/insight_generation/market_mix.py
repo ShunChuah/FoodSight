@@ -9,7 +9,7 @@ from functools import lru_cache
 from statistics import median
 from typing import Any
 
-from ..query_generation.cypher_generation import RECOMMENDATION, load_vocabulary
+from ..query_generation.cypher_generation import MIX_COLUMNS, RECOMMENDATION, load_vocabulary
 from ..shared.config import policy
 from ..shared.graph_facts import area_density, rating_range
 from ..shared.messages import response
@@ -130,28 +130,33 @@ def _figures(places: list[dict[str, Any]]) -> dict[str, Any]:
             "average_price": round(sum(prices) / len(prices), 1) if prices else None}
 
 
+# Most to least common.
+COMPARED = ("much more common than across PJ", "more common than across PJ", "about the same as PJ",
+            "less common than across PJ", "much less common than across PJ", "none here yet")
+
+
 def _compared(share: float | None, pj_share: float | None, places: int, known: int) -> str | None:
     if share is None or not pj_share:
         return None
     if not places:
-        return "none here yet"
+        return COMPARED[5]
     ratio, values = share / pj_share, settings()
     # Less than min_place_gap places from what PJ's share would give here is noise, not a difference.
     if abs(places - pj_share / 100 * known) < values["min_place_gap"]:
-        return "about the same as PJ"
+        return COMPARED[2]
     if ratio >= values["crowded_ratio"]:
-        return "much more common than across PJ"
+        return COMPARED[0]
     if ratio >= values["more_ratio"]:
-        return "more common than across PJ"
+        return COMPARED[1]
     if ratio <= values["under_ratio"]:
-        return "much less common than across PJ"
+        return COMPARED[4]
     if ratio <= 1 / values["more_ratio"]:
-        return "less common than across PJ"
-    return "about the same as PJ"
+        return COMPARED[3]
+    return COMPARED[2]
 
 
-# Crowded: well above PJ's share, either by ratio (with enough places to count) or by percentage points.
-def _signal(share: float, pj_share: float, places: int, area: str) -> str:
+# Crowded: well above PJ's share by ratio or by percentage points. Fewer uses _compared, so noise reads as in line.
+def _signal(share: float, pj_share: float, places: int, known: int) -> str:
     values = settings()
     if not places:
         return response("analyst.signal_none_here")
@@ -159,9 +164,9 @@ def _signal(share: float, pj_share: float, places: int, area: str) -> str:
     if (ratio >= values["crowded_ratio"] and places >= 3) or \
             (ratio >= values["more_ratio"] and share - pj_share >= values["crowded_points"]):
         return response("analyst.signal_crowded")
-    if ratio <= values["under_ratio"]:
-        return response("analyst.signal_far_fewer")
-    return response("analyst.signal_fewer" if ratio <= 1 / values["more_ratio"] else "analyst.signal_in_line")
+    compared = _compared(share, pj_share, places, known)
+    return response("analyst.signal_far_fewer" if compared == COMPARED[4] else
+                    "analyst.signal_fewer" if compared == COMPARED[3] else "analyst.signal_in_line")
 
 
 def _examples(places: list[dict[str, Any]], limit: int = 2) -> list[str]:
@@ -251,7 +256,7 @@ def _concepts(scope: list[dict[str, Any]], everyone: list[dict[str, Any]], area:
         rows.append({"group": name, "places": len(places), "share_pct": share, "pj_places": len(pj_places),
                      "pj_share_pct": pj_share, "pj_median_reviews": pj_reviews, "all_median_reviews": overall,
                      "pj_average_price": _figures(pj_places)["average_price"], **figures,
-                     "signal": _signal(known_share, pj_known_share, len(places), area)
+                     "signal": _signal(known_share, pj_known_share, len(places), known_here)
                      if area and pj_known_share and known_share is not None else None,
                      "existing": _examples(places), "score": _score(parts),
                      "_places": places})
@@ -464,15 +469,69 @@ def _focus_labels(mix_by: str, focus: list[str]) -> set[str]:
         elif mix_by == "type":
             labels.add(type_name(key))
         elif mix_by == "cuisine":
-            labels.add(value.strip())
+            labels.update(_cuisines(value) or {value.strip()})
         else:
             labels.add(_label(key))
     return {_same(label) for label in labels if label}
 
 
 # One spelling for a value: "non-halal" is "non halal", "Desserts" is "dessert".
+# The cuisine values a word means and the names to show for them: the value itself, a family ("Chinese" is every
+# "Chinese (...)" value, shown as "Chinese"), or the value whose "includes" lists it ("Dim Sum").
+def _cuisine_match(word: str) -> tuple[set[str], set[str]]:
+    values = load_vocabulary()["columns"][MIX_COLUMNS["cuisine"]]["values"]
+    wanted = _same(word)
+    exact = {name for name in values if _same(name) == wanted}
+    if exact:
+        return exact, exact
+    family = {name for name in values if _same(name.partition(" (")[0]) == wanted}
+    if family:
+        return family, {name.partition(" (")[0] for name in family}
+    included = {name for name, detail in values.items() if isinstance(detail, dict)
+                and wanted in {_same(item) for item in detail.get("includes") or []}}
+    return included, included
+
+
+def _cuisines(word: str) -> set[str]:
+    return _cuisine_match(word)[0]
+
+
 def _same(text: str) -> str:
     return re.sub(r"[\s_-]+", " ", str(text).strip().lower()).removesuffix("s")
+
+
+# The places of one group to show on the map: in the asked or ranked areas, or across PJ when none was named.
+# Given ids (a concept's direct competitors) are the group itself. None when the group has no place.
+def group_places(mix_by: str, groups: list[str], category: str | None = None, timeout_seconds: float | None = None,
+                 scope: list[str] | None = None, ids: list[Any] | None = None,
+                 marks_in: list[str] | None = None) -> list[dict[str, Any]] | None:
+    found = execute_cypher(PLACES, {}, timeout_seconds=timeout_seconds, purpose="map places")
+    if found.status != "success":
+        return None
+    everyone = in_category(found.records, category)
+    if ids is not None:
+        chosen = set(ids)
+        matching = [place for place in everyone if place["restaurant_id"] in chosen]
+    else:
+        wanted = {_same(group) for group in groups} | _focus_labels(mix_by, groups)
+        matching = [place for place in everyone if any(_same(value) in wanted for value in _values(place, mix_by))]
+    shown = set(marks_in or scope or [])
+    matching = [place for place in matching if place["area_name"] in shown] if shown else matching
+    return _spread(matching, scope or [], settings()["map_places"]) or None
+
+
+# Up to `limit` places: all of the scope's first, then each other area's most-reviewed in turn, so every area on the
+# map keeps some of its places. Listed scope first, then by reviews.
+def _spread(places: list[dict[str, Any]], scope: list[str], limit: int) -> list[dict[str, Any]]:
+    reviews = lambda place: -(place.get("review_count") or 0)  # noqa: E731
+    turn: dict[str, int] = {}
+    order = []
+    for place in sorted(places, key=reviews):
+        here = place["area_name"] in scope
+        turn[place["area_name"]] = turn.get(place["area_name"], -1) + 1
+        order.append((not here, 0 if here else turn[place["area_name"]], place))
+    chosen = [place for *_, place in sorted(order, key=lambda item: (item[0], item[1], reviews(item[2])))[:limit]]
+    return sorted(chosen, key=lambda place: (place["area_name"] not in scope, reviews(place)))
 
 
 # Areas ranked by one group: the share of each area's places in it (so a big area does not win on size alone),
@@ -523,7 +582,8 @@ def compare_areas(everyone: list[dict[str, Any]], mix_by: str, focus: list[str],
         rows = rows[:limit] + [row for row in rows[limit:] if row["named"]]
         totals["most_places"] = max(rows, key=lambda row: row["places"])["group"] if rows else None
         # Only cuisines are proper names.
-        totals["focus"] = sorted({value if mix_by == "cuisine" else value.lower() for place in pj_matching
-                                  for value in _values(place, mix_by) if _same(value) in wanted}) or focus
+        totals["focus"] = sorted({name for word in focus for name in _cuisine_match(word)[1]}) if mix_by == "cuisine" \
+            else sorted({value.lower() for place in pj_matching for value in _values(place, mix_by) if _same(value) in wanted})
+        totals["focus"] = totals["focus"] or focus
     totals["area_names"] = [row["group"] for row in rows[:3]]
     return [{**totals, **row} for row in rows], []

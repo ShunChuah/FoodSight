@@ -81,7 +81,8 @@ def tour_steps(map_data: dict | None, step_ids: list[str]) -> list[dict]:
         return []
     places = _feature_steps(map_data)
     overlays = {overlay.get("id"): overlay for overlay in map_data.get("overlays") or [] if isinstance(overlay, dict)}
-    areas = [overlay for overlay in overlays.values() if overlay.get("kind") == "area"]
+    # The all-of-PJ region is only a backdrop, never a tour step (as in cinematicScript.js).
+    areas = [overlay for overlay in overlays.values() if overlay.get("kind") == "area" and not (overlay.get("properties") or {}).get("whole")]
     radius = next((overlay for overlay in overlays.values() if overlay.get("kind") == "radius"), None)
     steps = []
     for step_id in dict.fromkeys(step_ids):

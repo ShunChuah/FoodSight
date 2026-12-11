@@ -109,6 +109,12 @@ def _signal_word(compared: str | None) -> str:
 
 # --- mix: how an area's places split, against PJ ---------------------------------------------------------------
 
+# The group most above its PJ share (with at least 3 places), which the answer leads with.
+def most_over_represented(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
+    return max((row for row in rows if row["places"] >= 3 and row["group"] != NOT_KNOWN and _across(row)
+                and "more common" in (row.get("compared_with_pj") or "")), key=_ratio, default=None)
+
+
 def mix_glance(rows: list[dict[str, Any]]) -> list[str]:
     area = bool(rows[0].get("area_name"))
     present = [row for row in rows if row["places"] and row["group"] != NOT_KNOWN]
@@ -121,8 +127,7 @@ def mix_glance(rows: list[dict[str, Any]]) -> list[str]:
                                                              is not None else ")")))]
     if area:
         compared = [row for row in present if _across(row)]
-        more = max((row for row in compared if row["places"] >= 3 and "more common" in (row.get("compared_with_pj") or "")),
-                   key=_ratio, default=None)
+        more = most_over_represented(rows)
         if more and more is not largest:
             facts.append(("Most over-represented", f"{more['group']}, {_pct(_here(more))} against {_pct(_across(more))} "
                                                    "across PJ"))
@@ -377,7 +382,7 @@ def density_glance(rows: list[dict[str, Any]]) -> list[str]:
     facts = [("In hotspots", f"{row['in_hotspots']:,} of {_places(row['restaurants'])} ({_pct(row['in_hotspots_pct'])})")]
     if row["hotspots"]:
         facts.append(("Hotspots", f"{row['hotspots']}; the largest has {_places(row['largest_hotspot'])}"))
-        facts.append(("Densest hotspot", f"about {row['densest_per_km2']:,.0f} places per km² (the purple heatmap)"))
+        facts.append(("Densest hotspot", f"about {row['densest_per_km2']:,.0f} places per km²"))
     if row.get("rank"):
         facts.append(("Rank", f"{_ordinal(row['rank'])} densest of {row['ranked_areas']} areas"))
     return _facts(facts)
@@ -535,7 +540,7 @@ def _evidence(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
               *PRICING_SUMMARY}
     # Plain names, so the model's words never echo field names such as pj_median_reviews.
     plain = {"pj_median_reviews": "typical Google reviews per place across PJ",
-             "median_reviews": "typical Google reviews per place in this area", "pj_places": "places across PJ",
+             "pj_places": "places across PJ",
              "pj_share_pct": "share across PJ %", "share_pct": "share in this area %",
              "known_share_pct": "share in this area among places with a known value %",
              "pj_known_share_pct": "share across PJ among places with a known value %",

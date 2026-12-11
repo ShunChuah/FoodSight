@@ -7,7 +7,10 @@ import Graphic from "@arcgis/core/Graphic.js";
 import Circle from "@arcgis/core/geometry/Circle.js";
 import Extent from "@arcgis/core/geometry/Extent.js";
 import Point from "@arcgis/core/geometry/Point.js";
+import * as differenceOperator from "@arcgis/core/geometry/operators/differenceOperator.js";
 import * as labelPointOperator from "@arcgis/core/geometry/operators/labelPointOperator.js";
+import * as unionOperator from "@arcgis/core/geometry/operators/unionOperator.js";
+import Polygon from "@arcgis/core/geometry/Polygon.js";
 import FeatureLayer from "@arcgis/core/layers/FeatureLayer.js";
 import GraphicsLayer from "@arcgis/core/layers/GraphicsLayer.js";
 import TileLayer from "@arcgis/core/layers/TileLayer.js";
@@ -15,9 +18,10 @@ import MapView from "@arcgis/core/views/MapView.js";
 import * as reactiveUtils from "@arcgis/core/core/reactiveUtils.js";
 import AttributionViewModel from "@arcgis/core/widgets/Attribution/AttributionViewModel.js";
 import { basemapSpec } from "../../services/mapBasemaps";
-import { RADIUS_COLOR, areaColor, legendEntries, mapOverlays, overlayFacts, overlayGroups, polygonRings } from "../../services/mapOverlays";
+import { AREA_COLOR, CLUSTER_STOPS, MARKED_OUTLINE, RADIUS_COLOR, alternativeLine, legendEntries, mapOverlays, siteLabel, overlayFacts, overlayGroups, polygonRings } from "../../services/mapOverlays";
 import { mapPlaces } from "../../services/mapPlaces";
 import { markerImage, symbolKey, symbolLegend } from "../../services/mapSymbols";
+import { CONTEXT, CONTEXT_LAYERS, contextLegend, contextRenderer, contextUrl, contextWhere } from "../../services/mapContext";
 import { SCENE_MS, applyTourScript, cinematicScenes, shortOpening } from "../../services/cinematicScript";
 import { saveVoicePreference, voicePreference } from "../../services/tourVoice";
 import { tourVoice } from "../../services/narrator";
@@ -39,6 +43,14 @@ const CARD_HIDE_DELAY = 250;
 const HIT_TEST_MS = 400;
 const WGS84 = { wkid: 4326 };
 const TOUR_MOVE_MS = 1600;
+// One border width for the areas on a map, solid or dashed, with a white edge so it stays clear of coloured roads.
+const AREA_LINE_WIDTH = 3;
+const AREA_CASING_WIDTH = 6;
+// Outside the asked area the map is veiled, so the area is the brightest part of a busy street map.
+const MASK_COLORS = { light: [255, 255, 255, 0.55], dark: [24, 24, 24, 0.55] };
+// A site map leaves room around its area; other maps fit their content closer.
+const SITE_FIT = 1.6;
+const FIT = 1.3;
 
 function createBasemap(spec) {
   if (spec.style) return new Basemap({ style: { id: spec.style } });
@@ -49,7 +61,6 @@ function dotSymbol(selected) {
   return { type: "simple-marker", style: "circle", color: selected ? SELECTED_COLOR : MARKER_COLOR, size: selected ? 18 : 13, outline: { color: "white", width: 2 } };
 }
 
-// A venue-type icon (OpenStreetMap Carto) where one exists, otherwise the plain dot; the selected place is larger and darker.
 function placeSymbol(key, selected) {
   const url = markerImage(key, selected ? SELECTED_COLOR : MARKER_COLOR);
   const size = selected ? 30 : 22;
@@ -76,15 +87,78 @@ function markerLayer(places) {
   });
 }
 
-function areaGraphics(overlays) {
-  return overlays.filter((overlay) => overlay.kind === "area").flatMap((overlay) => {
-    const color = areaColor(overlay);
+// Other areas the answer suggests are dashed orange outlines; the areas it is about are filled.
+function areaSymbol(overlay, overlays) {
+  if (overlay.properties?.alternative) return { type: "simple-fill", color: `${AREA_COLOR}14`,
+    outline: { color: AREA_COLOR, width: AREA_LINE_WIDTH, style: alternativeLine(overlay, overlays) } };
+  return { type: "simple-fill", color: `${AREA_COLOR}1a`, outline: { color: AREA_COLOR, width: AREA_LINE_WIDTH } };
+}
+
+// One polygon from all of a shape's parts, with the shared borders dissolved.
+function dissolved(geometry) {
+  const parts = geometry.type === "MultiPolygon" ? geometry.coordinates : [geometry.coordinates];
+  const polygons = parts.map((rings) => new Polygon({ rings, spatialReference: WGS84 }));
+  return polygons.length > 1 ? unionOperator.executeMany(polygons) : polygons[0];
+}
+
+// The veil over everything but the site's areas (or all of PJ); null on other maps.
+function maskGraphic(overlays, darkMode) {
+  const sites = overlays.filter((overlay) => overlay.kind === "area" && (overlay.properties?.named || overlay.properties?.whole))
+    .map((overlay) => overlay.properties?.whole ? dissolved(overlay.geometry) : new Polygon({ rings: polygonRings(overlay.geometry), spatialReference: WGS84 }));
+  if (!sites.length) return null;
+  const world = new Polygon({ rings: [[[-180, -85], [-180, 85], [180, 85], [180, -85], [-180, -85]]], spatialReference: WGS84 });
+  const outside = differenceOperator.execute(world, sites.length > 1 ? unionOperator.executeMany(sites) : sites[0]);
+  return outside ? new Graphic({ geometry: outside, symbol: { type: "simple-fill", color: MASK_COLORS[darkMode ? "dark" : "light"], outline: { width: 0 } } }) : null;
+}
+
+function areaGraphics(overlays, darkMode = false) {
+  const shapes = [];
+  const names = [];
+  const casing = darkMode ? MARKED_OUTLINE : "white";
+  for (const overlay of overlays.filter((item) => item.kind === "area")) {
+    const { alternative, rank, whole } = overlay.properties ?? {};
+    // A question about all of PJ shows PJ as one faint region under the named areas, without a label.
+    if (whole) {
+      const region = dissolved(overlay.geometry);
+      const attributes = { overlayId: overlay.id, whole: true };
+      shapes.push(new Graphic({ geometry: region, attributes, symbol: { type: "simple-fill", color: [0, 0, 0, 0], outline: { color: casing, width: AREA_CASING_WIDTH - 2 } } }),
+        new Graphic({ geometry: region, attributes, symbol: { type: "simple-fill", color: `${AREA_COLOR}0d`, outline: { color: AREA_COLOR, width: AREA_LINE_WIDTH - 1 } } }));
+      continue;
+    }
     const polygon = { type: "polygon", rings: polygonRings(overlay.geometry), spatialReference: WGS84 };
-    const outline = new Graphic({ geometry: polygon, attributes: { overlayId: overlay.id }, symbol: { type: "simple-fill", color: `${color}29`, outline: { color, width: 2 } } });
-    const name = new Graphic({ geometry: labelPointOperator.execute(outline.geometry), attributes: { overlayId: overlay.id },
-      symbol: { type: "text", text: overlay.label, color, haloColor: "white", haloSize: 1.5, font: { size: 11, weight: "bold" } } });
-    return [outline, name];
-  });
+    const shape = new Graphic({ geometry: polygon, attributes: { overlayId: overlay.id, aside: Boolean(alternative) }, symbol: areaSymbol(overlay, overlays) });
+    shapes.push(new Graphic({ geometry: polygon, attributes: shape.attributes,
+      symbol: { type: "simple-fill", color: [0, 0, 0, 0], outline: { color: casing, width: AREA_CASING_WIDTH } } }), shape);
+    // The asked area (no rank) is named first, then areas by rank, then the others.
+    const text = siteLabel(overlay, overlays);
+    names.push(new Graphic({ geometry: labelPointOperator.execute(shape.geometry),
+      attributes: { overlayId: overlay.id, priority: Number.isInteger(rank) ? rank : alternative ? 100 : 0, text },
+      symbol: { type: "text", text, color: AREA_COLOR, haloColor: "white", haloSize: 1.5, font: { size: alternative ? 9 : 11, weight: alternative ? "normal" : "bold" } } }));
+  }
+  return { shapes, names };
+}
+
+// Area names sit above the markers. Where two would overlap, the higher-priority one stays and the other hides until
+// zooming in gives it room. Sizes are estimates for the 11px bold label font.
+const LABEL_CHAR_PX = 6.6;
+const LABEL_HEIGHT_PX = 16;
+
+function declutterNames(view, names) {
+  const kept = [];
+  for (const name of [...names].sort((a, b) => a.attributes.priority - b.attributes.priority)) {
+    const point = view.toScreen(name.geometry);
+    if (!point) continue;
+    const half = (name.attributes.text.length * LABEL_CHAR_PX) / 2 + 4;
+    const box = { left: point.x - half, right: point.x + half, top: point.y - LABEL_HEIGHT_PX / 2, bottom: point.y + LABEL_HEIGHT_PX / 2 };
+    const clash = kept.some((other) => box.left < other.right && other.left < box.right && box.top < other.bottom && other.top < box.bottom);
+    name.visible = !clash;
+    if (!clash) kept.push(box);
+  }
+}
+
+function contextLayer(layer) {
+  return new FeatureLayer({ url: contextUrl(layer), title: layer.title, definitionExpression: contextWhere(layer), renderer: contextRenderer(layer),
+    opacity: layer.opacity, copyright: CONTEXT.copyright, outFields: [CONTEXT.field], popupEnabled: false, visible: false });
 }
 
 function radiusGraphics(overlays) {
@@ -99,23 +173,15 @@ function radiusGraphics(overlays) {
   });
 }
 
-// Competitors heat red; restaurant clusters (food hotspots) heat purple, so the two never read as one.
-const HEAT_COLORS = {
-  density: [{ ratio: 0, color: "rgba(220, 38, 38, 0)" }, { ratio: 0.2, color: "rgba(250, 204, 21, 0.45)" },
-    { ratio: 0.6, color: "rgba(249, 115, 22, 0.7)" }, { ratio: 1, color: "rgba(220, 38, 38, 0.85)" }],
-  clusters: [{ ratio: 0, color: "rgba(124, 58, 237, 0)" }, { ratio: 0.2, color: "rgba(196, 181, 253, 0.4)" },
-    { ratio: 0.6, color: "rgba(139, 92, 246, 0.6)" }, { ratio: 1, color: "rgba(109, 40, 217, 0.8)" }],
-};
-
-function heatLayer(overlays, kind) {
-  const chosen = overlays.filter((overlay) => overlay.kind === kind);
+function hotspotLayer(overlays) {
+  const chosen = overlays.filter((overlay) => overlay.kind === "clusters");
   const points = chosen.flatMap((overlay) => overlay.geometry.coordinates);
   if (!points.length) return null;
   return new FeatureLayer({
     title: chosen[0].label, geometryType: "point", spatialReference: WGS84, objectIdField: "ObjectID",
     fields: [{ name: "ObjectID", type: "oid" }], popupEnabled: false,
     source: points.map(([longitude, latitude], index) => new Graphic({ geometry: { type: "point", longitude, latitude }, attributes: { ObjectID: index + 1 } })),
-    renderer: { type: "heatmap", radius: 24, maxDensity: 0.01, minDensity: 0, colorStops: HEAT_COLORS[kind] },
+    renderer: { type: "heatmap", radius: 24, maxDensity: 0.01, minDensity: 0, colorStops: CLUSTER_STOPS },
   });
 }
 
@@ -125,16 +191,24 @@ function graphicsExtent(graphics) {
     .reduce((all, next) => (all ? all.union(next) : next), null);
 }
 
+// A site map zooms to the areas the answer names; the other areas it suggests may sit at the edges or off screen.
 async function fitToContent(view, layers, motion = { animate: false }) {
-  const extent = graphicsExtent([layers.markers.source, layers.areas.graphics, layers.radius.graphics].flatMap((graphics) => graphics.toArray()));
+  const shown = layers.areas.graphics.toArray();
+  const site = shown.filter((graphic) => !graphic.attributes?.aside);
+  const onSite = site.length < shown.length && site.length > 0 || Boolean(layers.mask.graphics.length);
+  const extent = onSite && site.length
+    ? graphicsExtent(site)
+    : graphicsExtent([...layers.markers.source.toArray(), ...shown, ...layers.radius.graphics.toArray()]);
   if (!extent) return;
-  await view.goTo(extent.width || extent.height ? extent.expand(1.3) : { target: extent.center, zoom: MAX_FIT_ZOOM }, motion).catch(() => {});
+  const whole = shown.some((graphic) => graphic.attributes?.whole);
+  await view.goTo(extent.width || extent.height ? extent.expand(onSite && !whole ? SITE_FIT : FIT) : { target: extent.center, zoom: MAX_FIT_ZOOM }, motion).catch(() => {});
   if (view.zoom > MAX_FIT_ZOOM) view.zoom = MAX_FIT_ZOOM;
 }
 
 // Where the map goes for a tour scene; null means the whole answer.
 function sceneTarget(layers, focus) {
-  const shapes = (layer, id) => layer.graphics.toArray().filter((graphic) => graphic.geometry?.type === "polygon" && (!id || graphic.attributes?.overlayId === id));
+  const shapes = (layer, id) => layer.graphics.toArray().filter((graphic) => graphic.geometry?.type === "polygon"
+    && (id ? graphic.attributes?.overlayId === id : !graphic.attributes?.aside));
   const around = (graphics, factor) => {
     const extent = graphicsExtent(graphics);
     return extent ? extent.expand(factor) : null;
@@ -185,9 +259,13 @@ function MapPreview({ mapData, darkMode = false, playRequest = 0, script = null 
   const handledPlay = useRef(playRequest);
   const [voiceOn, setVoiceOn] = useState(voicePreference);
   const voiceWorks = tourVoice.isSupported();
-  const legend = useMemo(() => [...symbolLegend(places).map(({ key, label }) => ({
-    id: `places:${key}`, color: MARKER_COLOR, icon: markerImage(key, MARKER_COLOR), label: label ?? "Other food places" })),
-  ...legendEntries(mapData)], [places, mapData]);
+  const contextOn = CONTEXT_LAYERS.filter((layer) => state.visible[layer.id] === true).map((layer) => layer.id).join(",");
+  const legend = useMemo(() => {
+    const markers = symbolLegend(places).map(({ key, label }) => ({
+      id: `places:${key}`, color: MARKER_COLOR, icon: markerImage(key, MARKER_COLOR), label }));
+    const context = CONTEXT_LAYERS.filter((layer) => contextOn.split(",").includes(layer.id)).flatMap(contextLegend);
+    return [...markers, ...legendEntries(mapData), ...context];
+  }, [places, mapData, contextOn]);
   // A failure belongs to the result it happened on; the next result gets a fresh try.
   const error = failure?.places === places ? failure.message : null;
   const hovered = hover && places.find((place) => place.id === hover.id);
@@ -196,7 +274,8 @@ function MapPreview({ mapData, darkMode = false, playRequest = 0, script = null 
   // The tour opens each place's details tab; "back" hides it for that place only.
   const [hiddenTourPlace, setHiddenTourPlace] = useState(null);
   const tourPanel = Boolean(tourPlace) && hiddenTourPlace !== tourPlace;
-  const title = overlays.some((overlay) => overlay.properties?.role) ? "Main competitors" : "Places on this map";
+  // Market maps list the concept's competitors.
+  const title = mapData?.tour === "market" ? "Main competitors" : "Places on this map";
 
   useEffect(() => dispatch({ type: "load", mapData }), [mapData]);
 
@@ -209,15 +288,20 @@ function MapPreview({ mapData, darkMode = false, playRequest = 0, script = null 
       hideTimer.current = setTimeout(() => setHover(null), CARD_HIDE_DELAY);
     };
     try {
+      const areas = areaGraphics(overlays);
+      const onAreas = groups.some((group) => group.id === CONTEXT_LAYERS[0]?.id);
+      const context = onAreas ? CONTEXT_LAYERS.map((layer) => [layer.id, contextLayer(layer)]) : [];
       const layers = {
-        areas: new GraphicsLayer({ title: "Area boundaries", graphics: areaGraphics(overlays) }),
+        mask: new GraphicsLayer({ title: "Around the area", graphics: [maskGraphic(overlays, false)].filter(Boolean) }),
+        areas: new GraphicsLayer({ title: "Area boundaries", graphics: areas.shapes }),
+        areaNames: new GraphicsLayer({ title: "Area names", graphics: areas.names }),
+        ...Object.fromEntries(context),
         radius: new GraphicsLayer({ title: "Search radius", graphics: radiusGraphics(overlays) }),
-        density: heatLayer(overlays, "density"),
-        clusters: heatLayer(overlays, "clusters"),
+        clusters: hotspotLayer(overlays),
         markers: markerLayer(places),
         you: new GraphicsLayer({ title: "Your location" }),
       };
-      const map = new ArcGISMap({ layers: [layers.clusters, layers.density, layers.areas, layers.radius, layers.markers, layers.you].filter(Boolean) });
+      const map = new ArcGISMap({ layers: [layers.clusters, ...context.map(([, layer]) => layer), layers.mask, layers.areas, layers.radius, layers.markers, layers.areaNames, layers.you].filter(Boolean) });
       // Web Mercator is set up front because the basemap arrives in a later effect, and the view would otherwise
       // take its projection from the WGS84 overlays and leave the basemap tiles blank.
       view = new MapView({ container: container.current, map, center: NEUTRAL_CENTER, zoom: 13, spatialReference: { wkid: 3857 },
@@ -225,6 +309,7 @@ function MapPreview({ mapData, darkMode = false, playRequest = 0, script = null 
       attribution = new AttributionViewModel({ view });
       reactiveUtils.watch(() => attribution.items.toArray().map((item) => item.text).filter(Boolean).join(", "),
         (text) => setCredits([...new Set(text.split(/\s*,\s*/).filter(Boolean))].join(", ")), { initial: true });
+      reactiveUtils.watch(() => view.ready && view.stationary, (still) => still && declutterNames(view, areas.names), { initial: true });
 
       // Hovering a dot shows its card; the card stays while the pointer moves onto it. Only the latest pointer
       // position is checked, once per frame, so a quick move never leaves an old card behind.
@@ -266,7 +351,7 @@ function MapPreview({ mapData, darkMode = false, playRequest = 0, script = null 
           return dispatch({ type: "select_place", id: place.attributes.placeId });
         }
         const shape = await hitAt(view, layers.radius, event, "overlayId") ?? await hitAt(view, layers.areas, event, "overlayId");
-        const overlay = shape && overlays.find((item) => item.id === shape.attributes.overlayId);
+        const overlay = shape && !shape.attributes.whole && overlays.find((item) => item.id === shape.attributes.overlayId);
         setInfo(overlay ? { title: overlay.label, facts: overlayFacts(overlay.properties), x: event.x, y: event.y } : null);
       });
 
@@ -287,7 +372,24 @@ function MapPreview({ mapData, darkMode = false, playRequest = 0, script = null 
       viewRef.current = null;
       layersRef.current = null;
     };
-  }, [places, overlays]);
+  }, [places, overlays, groups]);
+
+  // Area edges follow the light or dark theme without rebuilding the view.
+  useEffect(() => {
+    const areas = layersRef.current?.areas;
+    if (!areas) return;
+    areas.removeAll();
+    areas.addMany(areaGraphics(overlays, darkMode).shapes);
+  }, [darkMode, places, overlays]);
+
+  // The veil follows the light or dark theme.
+  useEffect(() => {
+    const mask = layersRef.current?.mask;
+    if (!mask) return;
+    mask.removeAll();
+    const graphic = maskGraphic(overlays, darkMode);
+    if (graphic) mask.add(graphic);
+  }, [darkMode, overlays, places]);
 
   useEffect(() => {
     if (viewRef.current) viewRef.current.map.basemap = createBasemap(basemapSpec(state.basemap, darkMode, API_KEY));
@@ -299,9 +401,11 @@ function MapPreview({ mapData, darkMode = false, playRequest = 0, script = null 
     const layers = layersRef.current;
     if (!layers) return;
     const shown = { radius: scene?.focus.type === "radius", areas: ["area", "areas"].includes(scene?.focus.type) };
-    for (const group of ["areas", "radius", "density", "clusters"]) {
+    for (const group of ["areas", "radius", "clusters"]) {
       if (layers[group]) layers[group].visible = state.visible[group] !== false || Boolean(shown[group]);
     }
+    for (const layer of CONTEXT_LAYERS) if (layers[layer.id]) layers[layer.id].visible = state.visible[layer.id] === true;
+    layers.areaNames.visible = layers.areas.visible;
     layers.markers.visible = !scene || scene.places;
   }, [state.visible, scene, places, overlays]);
 

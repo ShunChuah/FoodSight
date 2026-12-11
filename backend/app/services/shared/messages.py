@@ -13,3 +13,8 @@ def response(key: str, **values: object) -> str:
     section, name = key.split(".", 1)
     return load_response_templates()[section][name].format(**values)
 
+
+
+# A lookup table of wording (labels keyed by a policy name), not a single message.
+def wording(section: str) -> dict:
+    return load_response_templates()[section]

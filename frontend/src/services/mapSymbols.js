@@ -2,11 +2,16 @@
 import manifest from "./mapSymbols.json" with { type: "json" };
 
 export const SYMBOL_CREDIT = manifest.credit;
-export const OTHER_KEY = "other";
+// Places whose venue type has no icon of its own use the restaurant icon.
+export const DEFAULT_KEY = manifest.symbols.restaurant.symbol_id;
+const OTHER_LABEL = "Other food places";
 
-// The icon key for a place: its OSM Carto symbol, or OTHER_KEY when its venue type has none.
+function ownKey(place) {
+  return manifest.symbols[place?.venue_type]?.symbol_id;
+}
+
 export function symbolKey(place) {
-  return manifest.symbols[place?.venue_type]?.symbol_id ?? OTHER_KEY;
+  return ownKey(place) ?? DEFAULT_KEY;
 }
 
 function symbolsById() {
@@ -30,8 +35,13 @@ export function markerImage(key, color) {
   return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
 }
 
-// One legend row per icon shown, in the order the places first use it; places without an icon share one row.
+// One legend row per icon shown, in the order the places first use it; places without an icon join the restaurant row.
 export function symbolLegend(places) {
   const keys = [...new Set(places.map(symbolKey))];
-  return keys.map((key) => ({ key, label: SYMBOLS.get(key)?.label ?? null }));
+  const others = places.some((place) => !ownKey(place));
+  const ownsDefault = places.some((place) => ownKey(place) === DEFAULT_KEY);
+  return keys.map((key) => {
+    if (key !== DEFAULT_KEY || !others) return { key, label: SYMBOLS.get(key).label };
+    return { key, label: ownsDefault ? `${SYMBOLS.get(key).label} / ${OTHER_LABEL}` : OTHER_LABEL };
+  });
 }

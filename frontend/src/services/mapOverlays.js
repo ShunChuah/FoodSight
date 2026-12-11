@@ -1,21 +1,22 @@
-const GEOMETRY_TYPES = { area: ["Polygon", "MultiPolygon"], radius: ["Point"], density: ["MultiPoint"], clusters: ["MultiPoint"] };
+import { CONTEXT_GROUPS } from "./mapContext.js";
+
+const GEOMETRY_TYPES = { area: ["Polygon", "MultiPolygon"], radius: ["Point"], clusters: ["MultiPoint"] };
 
 export const OVERLAY_GROUPS = [
   { id: "areas", kind: "area", label: "Area boundaries" },
   { id: "radius", kind: "radius", label: "Search radius" },
-  { id: "density", kind: "density", label: "Competitor density" },
-  { id: "clusters", kind: "clusters", label: "Restaurant clusters" },
+  { id: "clusters", kind: "clusters", label: "Food hotspots" },
 ];
 
-const FIRST_ROLES = /^(Best Overall Opportunity|Best Fit|Strongest Existing Market|Area Assessment)$/;
-const RANK_COLORS = ["#16a34a", "#2563eb", "#9333ea", "#0891b2", "#ca8a04"];
-export const SEARCHED_AREA_COLOR = "#ff6129";
+// Every area on a map takes the app's orange; the areas an answer only suggests are dashed or dotted.
+export const AREA_COLOR = "#ff6129";
 export const RADIUS_COLOR = "#2563eb";
-export const DENSITY_COLOR = "#dc2626";
-export const CLUSTER_COLOR = "#7c3aed";
+// Food hotspots use the classic heat ramp: blue (few places) to red (packed). The legend swatch shows the same ramp.
+export const CLUSTER_STOPS = [{ ratio: 0, color: "rgba(37, 99, 235, 0)" }, { ratio: 0.15, color: "rgba(37, 99, 235, 0.55)" },
+  { ratio: 0.4, color: "rgba(34, 197, 94, 0.65)" }, { ratio: 0.7, color: "rgba(250, 204, 21, 0.75)" }, { ratio: 1, color: "rgba(220, 38, 38, 0.85)" }];
+const CLUSTER_COLOR = "linear-gradient(90deg, #2563eb, #22c55e, #facc15, #dc2626)";
 
 const FACTS = {
-  role: ["Role", (value) => value],
   score: ["Opportunity score", (value) => `${value}/100`],
   restaurants: ["Restaurants", (value) => value.toLocaleString()],
   competitors: ["Direct competitors", (value) => value.toLocaleString()],
@@ -23,7 +24,28 @@ const FACTS = {
   area_price: ["Average price", (value) => `RM${value}`],
   radius_m: ["Search radius", (value) => (value >= 1000 ? `${value / 1000} km` : `${value} m`)],
   places: ["Places", (value) => value.toLocaleString()],
+  share_pct: ["Share of places", (value) => `${value}%`],
+  verdict: ["Verdict", (value) => value],
+  demand: ["Demand", (value) => value.charAt(0).toUpperCase() + value.slice(1)],
 };
+// The role ("Area Assessment", "Best Fit") is the answer's own label; the card shows the figures only.
+const HIDDEN_FACTS = new Set(["role", "rank", "named", "alternative", "whole"]);
+
+// Same as the app's dark surface (--color-surface-dark).
+export const MARKED_OUTLINE = "#181818";
+
+// Several studied areas are told apart by rank ("#1 PJU 5"); one asked area by its name alone.
+export function siteLabel(overlay, overlays) {
+  const name = overlay.label.replace(/\s*\(.*\)$/, "");
+  const ranked = overlays.filter((item) => item.kind === "area" && item.properties?.named).length > 1;
+  const rank = overlay.properties?.rank;
+  return ranked && Number.isInteger(rank) ? `#${rank} ${name}` : name;
+}
+
+// The areas a tour visits; the all-of-PJ region is only the backdrop.
+export function focusAreas(overlays) {
+  return overlays.filter((overlay) => overlay.kind === "area" && !overlay.properties?.whole);
+}
 
 function validGeometry(overlay) {
   const types = GEOMETRY_TYPES[overlay?.kind];
@@ -35,17 +57,11 @@ export function mapOverlays(mapData) {
     .filter((overlay) => typeof overlay?.id === "string" && validGeometry(overlay));
 }
 
+// Maps about areas also offer the stakeholder's context layers (land use, car parks, stations, bus stops), off at first.
 export function overlayGroups(mapData) {
   const kinds = new Set(mapOverlays(mapData).map((overlay) => overlay.kind));
-  return OVERLAY_GROUPS.filter((group) => kinds.has(group.kind));
-}
-
-// The first choice is green, the other compared areas follow by rank, and a searched area takes the marker colour.
-export function areaColor(overlay) {
-  const { role, rank } = overlay?.properties ?? {};
-  if (role && FIRST_ROLES.test(role)) return RANK_COLORS[0];
-  if (Number.isInteger(rank) && rank >= 1) return RANK_COLORS[(rank - 1) % RANK_COLORS.length];
-  return SEARCHED_AREA_COLOR;
+  const groups = OVERLAY_GROUPS.filter((group) => kinds.has(group.kind));
+  return kinds.has("area") ? [...groups, ...CONTEXT_GROUPS] : groups;
 }
 
 function humanise(key) {
@@ -55,7 +71,7 @@ function humanise(key) {
 
 export function overlayFacts(properties = {}) {
   return Object.entries(properties)
-    .filter(([key, value]) => key !== "rank" && value !== null && value !== undefined && value !== "")
+    .filter(([key, value]) => !HIDDEN_FACTS.has(key) && value !== null && value !== undefined && value !== "")
     .map(([key, value]) => {
       const [label, format] = FACTS[key] ?? [humanise(key), (item) => (typeof item === "number" ? item.toLocaleString() : String(item))];
       return [label, format(value)];
@@ -64,13 +80,32 @@ export function overlayFacts(properties = {}) {
 
 export function legendEntries(mapData) {
   const entries = [];
-  for (const overlay of mapOverlays(mapData)) {
-    if (overlay.kind === "area") entries.push({ id: overlay.id, color: areaColor(overlay), label: overlay.properties?.role ? `${overlay.label}: ${overlay.properties.role}` : overlay.label });
+  const overlays = mapOverlays(mapData);
+  for (const overlay of overlays) {
+    const { alternative, named } = overlay.properties ?? {};
+    // The area name alone; its role and figures are on its card.
+    if (overlay.kind === "area" && !alternative && !named) entries.push({ id: overlay.id, color: AREA_COLOR, label: overlay.label });
     if (overlay.kind === "radius") entries.push({ id: overlay.id, color: RADIUS_COLOR, label: overlay.properties?.radius_m ? `${overlay.label} (${FACTS.radius_m[1](overlay.properties.radius_m)})` : overlay.label });
-    if (overlay.kind === "density") entries.push({ id: overlay.id, color: DENSITY_COLOR, label: overlay.label });
     if (overlay.kind === "clusters") entries.push({ id: overlay.id, color: CLUSTER_COLOR, label: overlay.label });
   }
+  // The studied areas need no row: their names and ranks are on the map.
+  // One row per kind of area the answer suggests ("Underserved areas"), each with its own line style.
+  alternativeVerdicts(overlays).forEach((verdict, index) => entries.push({ id: `areas:alternatives:${index}`, color: AREA_COLOR,
+    dashed: true, line: ALTERNATIVE_LINES[index % ALTERNATIVE_LINES.length], label: `${verdict} areas` }));
   return entries;
+}
+
+// The kinds of suggested area on a map, in the backend's order (best first); each kind keeps one line style.
+const ALTERNATIVE_LINES = ["dash", "dot"];
+
+function alternativeVerdicts(overlays) {
+  return [...new Set(overlays.filter((overlay) => overlay.kind === "area" && overlay.properties?.alternative)
+    .map((overlay) => overlay.properties.verdict).filter(Boolean))];
+}
+
+export function alternativeLine(overlay, overlays) {
+  const index = Math.max(alternativeVerdicts(overlays).indexOf(overlay.properties?.verdict), 0);
+  return ALTERNATIVE_LINES[index % ALTERNATIVE_LINES.length];
 }
 
 export function polygonRings(geometry) {

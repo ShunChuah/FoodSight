@@ -84,13 +84,13 @@ class MapFeature:
         }
 
 
-MapOverlayKind = Literal["area", "radius", "density", "clusters"]
-# What the map tour tells: picks for a diner, the market for a business owner, or no tour at all.
+MapOverlayKind = Literal["area", "radius", "clusters"]
+# None: the map has no tour.
 MapTour = Literal["picks", "market"] | None
 
 
 # A spatial overlay drawn under the markers. area: a Polygon outline; radius: the search centre as a Point, with
-# radius_m in properties when the search had one; density: a MultiPoint of places for a heatmap.
+# radius_m in properties when the search had one; clusters: a MultiPoint of places for the hotspot heatmap.
 @dataclass(frozen=True)
 class MapOverlay:
     overlay_id: str
@@ -138,12 +138,12 @@ class RetrievalResult:
     records: list[dict[str, Any]] = field(default_factory=list)
     message: str | None = None
     map_result: MapResult = field(default_factory=lambda: MapResult(status="empty"))
-    # Why the turn failed (a FAILURE_REASONS key), so the app can offer Try again; None when it did not fail.
-    failure: str | None = None
+    # Why the turn failed, so the app can offer Try again; None when it did not fail.
+    failure: "FailureReason | None" = None
 
 
 # Turns that failed for a reason worth retrying, shown as a card with Try again.
-FAILURE_REASONS = ("timeout", "model", "search", "unexpected", "stopped")
+FailureReason = Literal["timeout", "model", "search", "unexpected", "stopped"]
 
 
 @dataclass(frozen=True)

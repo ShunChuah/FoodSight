@@ -6,11 +6,6 @@ export async function fetchChatHistories() {
   return response.data.chats;
 }
 
-export async function fetchChatHistory(chatId) {
-  const response = await api.get(`/chats/${chatId}`);
-  return response.data;
-}
-
 export async function createChatHistory(title) {
   const response = await api.post("/chats", { title });
   return response.data;

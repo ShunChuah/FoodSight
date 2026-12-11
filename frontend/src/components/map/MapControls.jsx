@@ -45,8 +45,13 @@ export function MapControls({ state, groups, legend, locating, onZoom, onLocate,
       <ControlButton label="Legend" pressed={panel === "legend"} onClick={() => toggle("legend")}><List aria-hidden="true" /></ControlButton>
       {panel === "legend" && <div className="map-popover is-beside" role="group" aria-label="Legend">
         <p className="map-popover-title">Legend</p>
-        {legend.map((entry) => <p key={entry.id} className="map-legend-row">
-          {entry.icon ? <img className="map-legend-icon" src={entry.icon} alt="" /> : <i style={{ background: entry.color }} />}{entry.label}</p>)}
+        {legend.map((entry) => entry.heading
+          ? <p key={entry.id} className="map-legend-heading">{entry.label}</p>
+          : <p key={entry.id} className="map-legend-row">
+            {entry.icon ? <img className="map-legend-icon" src={entry.icon} alt="" />
+              : entry.dashed ? <i className="is-dashed" style={{ borderTopColor: entry.color, borderTopStyle: entry.line === "dot" ? "dotted" : "dashed" }} />
+              : <i className={entry.area ? "is-area" : undefined} style={{ background: entry.color }} />}
+            {entry.label}</p>)}
       </div>}
     </div>}
   </>;

@@ -76,7 +76,7 @@ function ranges(value) {
   return value.split(",").map((part) => part.split("-").map(minutes)).filter(([start, end]) => start !== null && end !== null && start !== undefined && end !== undefined);
 }
 
-export function clockLabel(total) {
+function clockLabel(total) {
   const hour = Math.floor(total / 60) % 24;
   const minute = String(total % 60).padStart(2, "0");
   return `${hour % 12 || 12}:${minute} ${hour < 12 ? "am" : "pm"}`;

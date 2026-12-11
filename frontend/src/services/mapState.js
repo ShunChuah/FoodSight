@@ -1,11 +1,12 @@
-import { overlayGroups } from "./mapOverlays.js";
+import { CONTEXT_GROUPS } from "./mapContext.js";
+import { OVERLAY_GROUPS, overlayGroups } from "./mapOverlays.js";
 
 // Every map change goes through a command (see MAP_COMMANDS), so buttons and chat can drive the map the same way.
-export const BASEMAPS = ["map", "satellite"];
+const BASEMAPS = ["map", "satellite"];
 export const MAP_COMMANDS = {
   set_basemap: { basemap: BASEMAPS },
   toggle_basemap: {},
-  toggle_overlay: { overlay: ["areas", "radius", "density", "clusters"], visible: [true, false, undefined] },
+  toggle_overlay: { overlay: [...OVERLAY_GROUPS.map((group) => group.id), ...CONTEXT_GROUPS.map((group) => group.id)], visible: [true, false, undefined] },
   reset_view: {},
   expand_map: { expanded: [true, false, undefined] },
   select_place: { id: "a place id on this map" },
@@ -13,9 +14,10 @@ export const MAP_COMMANDS = {
 };
 
 export function initialMapState(mapData) {
-  const groups = overlayGroups(mapData).map((group) => group.id);
-  // Every layer that helps the decision starts on; the outlines sit above the heatmaps, and the legend hides any.
-  const visible = Object.fromEntries(groups.map((id) => [id, true]));
+  const found = overlayGroups(mapData);
+  const groups = found.map((group) => group.id);
+  // Every layer that helps the decision starts on, except context layers; the outlines sit above the heatmaps.
+  const visible = Object.fromEntries(found.map((group) => [group.id, !group.startsOff]));
   return { basemap: "map", visible, groups, fitRequest: 0, expanded: false, selected: null, tour: null };
 }
 

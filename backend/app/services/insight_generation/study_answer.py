@@ -3,9 +3,11 @@ from collections import Counter
 from typing import Any, Callable
 
 from .answer_text import TIER_WORDS, _and, _sentence, _text_of, area_label, clean_opening
-from ..shared.messages import response
+from ..shared.messages import response, wording
+from .competition_landscape import settings as landscape_settings
+from .market_mix import COMPARED
 from .market_study import settings as market_settings
-from .presentation import money_label
+from .presentation import money_label, time_label
 
 MIX_WORDS = {"casual_restaurant": "casual restaurants", "fast_food": "fast-food outlets", "bar_pub": "bars and pubs",
              "fine_dining": "fine-dining restaurants", "bakery": "bakeries", "hawker_stall": "hawker stalls"}
@@ -98,7 +100,8 @@ def _study_evidence(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "PJ competitor share %": pj["competitor_share"],
             "areas with the most direct competitors across PJ": _and([f"{count} in {area_label(area)}"
                                                                      for area, count in pj.get("competitors_most_in") or []]) or None,
-            "competition compared with PJ": _against_pj(row["competitor_share"], pj["competitor_share"]),
+            "competition compared with PJ": _level(row) or _against_pj(row["competitor_share"], pj["competitor_share"]),
+            **_landscape_evidence(row),
             "average competitor rating": row["competitor_rating"],
             "competitor reviews in total": row["competitor_reviews"],
             "average reviews per competitor": row["competitor_reviews_avg"],
@@ -153,10 +156,16 @@ def render_area_analysis(rows: list[dict[str, Any]], payload: dict | None = None
         missing = _missing_concepts(row)
         if missing:
             lines += ["", f"**What {area_label(row['area_name'])} lacks{_among(row)}**", *missing]
+        if single and row.get("landscape"):
+            lines += ["", f"**{response('analyst.landscape_title', where=area_label(row['area_name']))}**", "",
+                      *_landscape_table(row), "", _stands(row)]
     done = not partial or "recommendation" in payload
     # One area's figures are already in its bullets; a table only adds a comparison.
     if done and len(rows) > 1:
         lines += ["", "**Overall comparison**", "", *_study_table(rows)]
+    others = _others(rows[0]) if done and rows else []
+    if others:
+        lines += ["", f"**{response('analyst.landscape_others')}**", "", *others]
     most_in = rows[0]["pj"].get("competitors_most_in") if done and rows else None
     if most_in:
         lines += ["", response("analyst.competitors_across_pj", count=f"{rows[0]['pj']['competitors']:,}",
@@ -235,11 +244,11 @@ FACT_ORDER = {
 }
 
 
-# "49 places in 3 food clusters at about 140 restaurants per km² (the purple heatmap)."
+# "49 places in 3 food clusters at about 140 restaurants per km²".
 def _hotspot_text(clusters: dict[str, Any], density: bool = True) -> str:
     count = f"{clusters['clusters']} food cluster{'s' if clusters['clusters'] != 1 else ''}"
     at = f" at about {clusters['density']:,.0f} restaurants per km²" if density else ""
-    return f"{clusters['clustered']:,} places in {count}{at} (the purple heatmap)"
+    return f"{clusters['clustered']:,} places in {count}{at}"
 
 
 # For a single named area: the concepts of the kind asked about that it lacks, from the what-to-open analysis.
@@ -268,6 +277,7 @@ def _study_bullets(row: dict[str, Any], in_table: bool = False) -> list[tuple[st
         "competition": ("Competition", (
             f"{competitors} direct competitor{'s' if competitors != 1 else ''}, {row['competitor_share']:g}% of local "
             "restaurants" + (f" (PJ: {pj['competitor_share']:g}%)" if pj.get("competitor_share") is not None else "")
+            + (f", {_level(row)}" if _level(row) else "")
         ) if competitors else "No matching direct competitors are currently recorded in this area"),
         "competitor_price": ("Average competitor price", f"{_money(row['competitor_price'])} per person (estimated)")
         if row["competitor_price"] is not None else
@@ -315,6 +325,7 @@ def _study_table(rows: list[dict[str, Any]]) -> list[str]:
         ("Total Google reviews", lambda row: cell(row.get("reviews"), lambda value: f"{value:,}")),
         ("Average area price", lambda row: cell(row.get("area_price"), _money)),
         ("Hotspot density (per km²)", lambda row: cell(row.get("hotspot_density"), lambda value: f"{value:,.0f}")),
+        *_landscape_measures(),
     ]
     # The same name as each area's card above, so the reader can match them.
     names = [area_label(row["area_name"]) for row in rows]
@@ -324,3 +335,105 @@ def _study_table(rows: list[dict[str, Any]]) -> list[str]:
 
 
 PLURALS = {"university": "universities"}
+
+
+# --- competition and demand against PJ (competition_landscape) ----------------------------------------------------
+
+def _level(row: dict[str, Any]) -> str | None:
+    compared = (row.get("landscape") or {}).get("competition")
+    return wording("landscape")["levels"][COMPARED.index(compared)] if compared in COMPARED else None
+
+
+def _clock(text: str) -> str:
+    hour, minute = text.split(":")
+    return time_label(int(hour), int(minute))
+
+
+def _pct(value: Any) -> str | None:
+    return f"{value:g}%" if isinstance(value, (int, float)) else None
+
+
+def _demand_word(row: dict[str, Any], capital: bool = False) -> str | None:
+    word = wording("landscape")["demand"].get((row.get("landscape") or {}).get("demand"))
+    return word[:1].upper() + word[1:] if word and capital else word
+
+
+def _group(row: dict[str, Any]) -> dict[str, str] | None:
+    name = (row.get("landscape") or {}).get("group")
+    return wording("landscape")["groups"].get(name) if name else None
+
+
+# The named area's figures beside all of PJ: diner traffic, demand, trading hours and parking.
+def _landscape_table(row: dict[str, Any]) -> list[str]:
+    facts, pj = row["landscape"], row["pj_landscape"]["pj"]
+    words, values = wording("landscape"), landscape_settings()
+    late, lunch = _clock(values["late_time"]), _clock(values["lunch_time"])
+    count = lambda value: f"{value:,.0f}" if isinstance(value, (int, float)) else None  # noqa: E731
+    measures = [
+        (words["measures"]["reviews_per_restaurant"], count(facts["reviews_per_restaurant"]),
+         count(pj["reviews_per_restaurant"])),
+        (words["measures"]["demand_ratio"], _demand_word(row, capital=True), None),
+        (words["measures"]["late_share"].format(time=late), _pct(facts["late_share"]), _pct(pj["late_share"])),
+        (words["measures"]["lunch_share"].format(time=lunch), _pct(facts["lunch_share"]), _pct(pj["lunch_share"])),
+        (words["measures"]["parking_share"], _pct(facts["parking_share"]), _pct(pj["parking_share"])),
+        (words["measures"]["competitors_late"].format(time=late),
+         f"{facts['competitors_late']} of {facts['competitors']}" if facts["competitors"] else None, None),
+    ]
+    head = [f"| {words['columns']['measure']} | {area_label(row['area_name'])} | {words['columns']['typical']} |",
+            "|---|---:|---:|"]
+    return head + [f"| {name} | {here} | {other or '–'} |" for name, here, other in measures if here is not None]
+
+
+def _stands(row: dict[str, Any]) -> str:
+    group, where = _group(row), area_label(row["area_name"])
+    if group:
+        return response("analyst.landscape_stands", where=where, group=group["label"], meaning=group["meaning"])
+    return response("analyst.landscape_between", where=where, compared=_level(row) or "",
+                    meaning=_demand_word(row) or "")
+
+
+# Other areas worth a look (the best groups, most demand first), in one short table.
+def _others(row: dict[str, Any]) -> list[str]:
+    found = (row.get("pj_landscape") or {}).get("others") or []
+    if not found:
+        return []
+    words = wording("landscape")
+    columns = words["columns"]
+    # Every suggested area is busy (policy suggested_groups), so the verdict says it and demand needs no column.
+    lines = [f"| {columns['area']} | {columns['competitors']} | {columns['verdict']} |", "|---|---:|---|"]
+    for area in found:
+        group = words["groups"][area["group"]]
+        lines.append(f"| {area_label(area['area_name'])} | {area['competitors']} | {group['label']}: {group['meaning']} |")
+    return lines
+
+
+def _landscape_measures() -> list[tuple[str, Callable[[dict[str, Any]], str]]]:
+    words, values = wording("landscape")["measures"], landscape_settings()
+    pick = lambda key: lambda row: _pct((row.get("landscape") or {}).get(key)) or "N/A"  # noqa: E731
+    return [(words["competition"], lambda row: _level(row) or "N/A"),
+            (words["demand_ratio"], lambda row: _demand_word(row, capital=True) or "N/A"),
+            (words["late_share"].format(time=_clock(values["late_time"])), pick("late_share")),
+            (words["parking_share"], pick("parking_share"))]
+
+
+def _landscape_evidence(row: dict[str, Any]) -> dict[str, Any]:
+    facts = row.get("landscape")
+    if not facts:
+        return {}
+    pj, values, group = row["pj_landscape"]["pj"], landscape_settings(), _group(row)
+    late, lunch = _clock(values["late_time"]), _clock(values["lunch_time"])
+    both = lambda here, whole: f"{here} (all of PJ: {whole})" if here and whole else here  # noqa: E731
+    others = (row["pj_landscape"].get("others") or [])
+    return {
+        "verdict on competition and demand": f"{group['label']}: {group['meaning']}" if group else None,
+        "demand (reviews per place and nearby places)": _demand_word(row),
+        "Google reviews per place": both(facts["reviews_per_restaurant"], pj["reviews_per_restaurant"]),
+        f"places open after {late}": both(_pct(facts["late_share"]), _pct(pj["late_share"])),
+        f"places open at {lunch}": both(_pct(facts["lunch_share"]), _pct(pj["lunch_share"])),
+        "places listing parking on Google": both(_pct(facts["parking_share"]), _pct(pj["parking_share"])),
+        f"direct competitors open after {late}": f"{facts['competitors_late']} of {facts['competitors']}"
+        if facts["competitors"] else None,
+        "other areas worth a look": [f"{area_label(area['area_name'])} "
+                                     f"({wording('landscape')['groups'][area['group']]['label']})" for area in others]
+        or None,
+    }

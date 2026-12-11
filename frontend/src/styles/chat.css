@@ -780,10 +780,6 @@
   width: 100%;
 }
 
-.skeleton-line-short {
-  width: 60%;
-}
-
 @keyframes skeleton-loading {
   0% {
     background-position: 200% 0;

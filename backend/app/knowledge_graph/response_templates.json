@@ -3,7 +3,9 @@
   "maps": {
     "missing_coordinates": "I found some places, but I don’t know exactly where they are, so I can’t show them on the map.",
     "partial_coordinates": "A few places don’t have an exact location, so they aren’t shown on the map.",
-    "overlays_unavailable": "I couldn’t draw the areas on the map this time, so it shows the places only."
+    "overlays_unavailable": "I couldn’t draw the areas on the map this time, so it shows the places only.",
+    "hotspots_layer": "Food hotspots",
+    "whole_area": "Petaling Jaya"
   },
   "errors": {
     "out_of_scope": "Sorry, I can only help with food and drink, like finding restaurants, comparing places, checking prices or menus, or F&B business questions.",
@@ -81,6 +83,9 @@
     "counted_places": "Most reviewed of the {count}",
     "counted_all": "Which they are",
     "competitors_across_pj": "Across PJ there are {count} direct competitors, the most being {names}.",
+    "landscape_title": "How {where} compares with all of PJ",
+    "landscape_stands": "**Verdict for {where}:** {group}, {meaning}.",
+    "landscape_between": "**Verdict for {where}:** no clear call, as competition is {compared} and demand is {meaning}.",
     "nearest_outside": "No direct competitor is recorded in {where}, so these are the nearest ones outside it, measured from its centre.",
     "unrated": "No rating yet: {names}.",
     "themes": "What reviewers mention",
@@ -92,6 +97,60 @@
     "signal_in_line": "In line with PJ",
     "tone_praise": "Praise",
     "tone_complaint": "Complaint",
-    "tone_mixed": "Mixed"
+    "tone_mixed": "Mixed",
+    "landscape_others": "Other areas worth a look"
+  },
+  "landscape": {
+    "levels": [
+      "much higher than PJ",
+      "higher than PJ",
+      "about the same as PJ",
+      "lower than PJ",
+      "much lower than PJ",
+      "no direct competitors yet"
+    ],
+    "groups": {
+      "underserved": {
+        "label": "Underserved",
+        "meaning": "few or no competitors and busier than the PJ average: a real gap"
+      },
+      "promising": {
+        "label": "Promising",
+        "meaning": "busier than the PJ average, with a normal number of competitors"
+      },
+      "proven": {
+        "label": "Proven but crowded",
+        "meaning": "busy, but already full of competitors: you need a clear edge"
+      },
+      "untested": {
+        "label": "Untested",
+        "meaning": "few competitors, but quieter than the PJ average: the gap may be a lack of customers"
+      },
+      "crowded": {
+        "label": "Crowded",
+        "meaning": "many competitors and quieter than the PJ average: the riskiest choice"
+      }
+    },
+    "measures": {
+      "reviews_per_restaurant": "Google reviews per place (diner traffic)",
+      "demand_ratio": "Demand (diners and nearby offices, schools and malls)",
+      "late_share": "Places open after {time}",
+      "lunch_share": "Places open at {time} (lunch)",
+      "parking_share": "Places listing parking on Google",
+      "competitors_late": "Direct competitors open after {time}",
+      "competition": "Competition against PJ"
+    },
+    "columns": {
+      "measure": "Measure",
+      "typical": "All of PJ",
+      "area": "Area",
+      "competitors": "Competitors",
+      "verdict": "Verdict"
+    },
+    "demand": {
+      "strong": "busier than the PJ average",
+      "average": "close to the PJ average",
+      "weak": "quieter than the PJ average"
+    }
   }
 }

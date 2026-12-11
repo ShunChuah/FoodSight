@@ -5,7 +5,7 @@ from typing import Any, Callable
 
 from . import opening_hours
 from ...contracts import QueryPlan, RetrievalResult
-from ..maps.answer_map import answer_map, study_map
+from ..maps.answer_map import answer_map, site_map_result
 from ..query_generation.coverage import outside_coverage
 from ..query_generation.proximity import coordinates_from_context, default_radius
 from ..query_generation.cypher_generation import (
@@ -25,9 +25,9 @@ from ..query_generation.cypher_validation import STAND_IN_SEARCH
 from ..query_generation.scope import about_food, food_words
 from ..shared.config import policy
 from ..shared.diagnostics import kg_debug, note_turn
-from ..maps.overlays import RADIUS_PARAMETERS
+from ..maps.overlays import RADIUS_PARAMETERS, study_marks
 from ..shared.graph_facts import landmark, largest_areas
-from ..shared.messages import response
+from ..shared.messages import response, wording
 from ..shared.neo4j import execution_enabled
 from ..shared import progress
 from .answer_checks import asked_dish, serves_dish
@@ -47,7 +47,9 @@ from .graph_reads import (
     nearest_outside,
     with_counted_places,
 )
-from .market_mix import analyse
+from .competition_landscape import landscape, suggestions
+from .market_mix import NOT_KNOWN, analyse, group_places
+from .mix_answer import most_over_represented
 from .market_study import settings as market_settings, study
 from .opening_hours import _yesterday, open_now, time_asked
 from .presentation import distance_label
@@ -505,11 +507,23 @@ def _market_study(plan: QueryPlan, generate: Callable[..., CypherResult], user_q
         return RetrievalResult(status="no_results", query_plan=plan, message=NO_STUDY_AREAS)
     if len(areas) == 1:
         areas = [_with_concept_gaps(areas[0], plan.intent.get("category"), deadline)]
-    # The study keeps only the figures it compares, so the map's place cards read the full details.
+    competitors = areas[0]["pj"].get("competitor_ids") or competitors
+    areas = _with_landscape(areas, competitors, deadline)
+    # The studied areas as a site map: the map shows what the answer covers, nothing more.
+    # The pins are the main competitors the answer names, with the full details their cards show.
     places = _with_restaurant_details(places, deadline) or places
-    return RetrievalResult(status="success", query_plan=plan, records=areas,
-                           map_result=study_map(areas, competitors, places, timeout_seconds=_query_time(deadline),
-                                                clusters=True))
+    return RetrievalResult(status="success", query_plan=plan, records=areas, map_result=_site_map(areas, places, deadline,
+                                                                                    whole=not plan.intent.get("areas")))
+
+
+# The studied areas with their main competitors, and the other areas the answer suggests.
+def _site_map(areas: list[dict[str, Any]], places: list[dict[str, Any]], deadline: float | None, whole: bool = False):
+    studied = [area["area_name"] for area in areas]
+    groups = wording("landscape")["groups"]
+    others = (areas[0].get("pj_landscape") or {}).get("others") or []
+    alternatives = [{**other, "verdict": groups[other["group"]]["label"]} for other in others if other.get("group")]
+    return site_map_result(studied, study_marks(areas), places, alternatives, timeout_seconds=_query_time(deadline),
+                           whole=whole)
 
 
 
@@ -561,20 +575,64 @@ def _market_mix(plan: QueryPlan, analysis: str, deadline: float | None, replies:
         replies["quick_replies"] = []
     else:
         replies["quick_replies"] = [f"What kind of restaurant should I open{where}?"]
-    places = _with_restaurant_details(places, deadline) or places if places else []
-    # Compared areas take their rank colours and figures; an analysed area its own colour.
     compared = analysis == "compare_areas"
-    outline = [{"area_name": row["group"], **{key: row[key] for key in COMPARED_FIGURES if row.get(key) is not None}}
-               for row in rows if row in rows[:3] or row.get("named")] if compared else \
-        [{"area_name": name, "role": "Analysed area"} for name in rows[0]["area_names"]]
+    marked = {row["group"]: {"rank": row["rank"], **({"named": True} if row.get("named") else {})}
+              for row in rows if compared and row.get("rank")
+              and (row in rows[:3] or row.get("named") or row["group"] == row.get("most_places"))} or \
+        {name: {"named": True} for name in ([] if compared else rows[0]["area_names"] or [])}
     left_out = rows[0]["areas_left_out"]
     note = (f"I looked at {area_label(area)} here. Ask about {' and '.join(left_out)} on its own to see it too."
             if left_out else None)
-    # Density is about the hotspots themselves, so the map shows them as the heatmap. Only a ranking of areas
-    # makes a map tour; the other analyses are read from their tables.
+    tour = "market" if compared else None
+    mapped = _mapped_group(analysis, rows)
+    scope = [] if compared else rows[0]["area_names"]
+    # The map shows what the answer is about: the asked or ranked areas with the places it counts, or all of PJ as
+    # one region when no area was asked. Density adds the ranked areas' hotspots.
+    if analysis == "pricing":
+        shown = group_places("type", [], ids=competitors, timeout_seconds=_query_time(deadline), scope=scope)
+    elif analysis == "density":
+        shown = None
+        marked = {row["group"]: {"rank": row["rank"]} for row in rows[:3] if row.get("rank")}
+    else:
+        shown = group_places(*mapped, timeout_seconds=_query_time(deadline), scope=scope,
+                             marks_in=list(marked) if compared else None) if mapped else None
+    shown = shown or places or []
+    shown = _with_restaurant_details(shown, deadline) or shown if shown else []
     return RetrievalResult(status="success", query_plan=plan, records=rows, message=note,
-                           map_result=study_map(outline, [], places, timeout_seconds=_query_time(deadline),
-                                                clusters=analysis == "density", tour="market" if compared else None))
+                           map_result=site_map_result(list(marked), marked, shown, [],
+                                                      timeout_seconds=_query_time(deadline), whole=not area,
+                                                      hotspots=analysis == "density", tour=tour))
+
+
+# The group whose places the map shows: (column, values, category), or None.
+def _mapped_group(analysis: str, rows: list[dict[str, Any]]) -> tuple[str, list[str], str | None] | None:
+    first = rows[0]
+    if analysis == "compare_areas" and first["mix_by"] != "nearby" and first.get("focus"):
+        return first["mix_by"], list(first["focus"]), first.get("category")
+    if analysis == "mix" and first.get("focus"):
+        return first["mix_by"], [first["group"]], first.get("category")
+    if analysis == "mix" and first["mix_by"] != "nearby":
+        return first["mix_by"], [_signature(rows)], first.get("category")
+    top = next((row for row in rows if row.get("role") == "Top opportunity"), None)
+    if analysis == "what_to_open" and top:
+        return "cuisine", [top["group"]], first.get("category")
+    return None
+
+
+# A whole mix maps the group the answer calls most over-represented, else the largest group.
+def _signature(rows: list[dict[str, Any]]) -> str:
+    present = [row for row in rows if row["group"] != NOT_KNOWN and row["places"]] or rows
+    return (most_over_represented(rows) or max(present, key=lambda row: row["places"]))["group"]
+
+
+# Every studied area's competition and demand against PJ, and other areas worth a look; the study stands without
+# them when they cannot be read.
+def _with_landscape(areas: list[dict[str, Any]], competitors: list[Any], deadline: float | None):
+    found = landscape(competitors, timeout_seconds=_query_time(deadline))
+    if not found:
+        return areas
+    summary = {"pj": found["pj"], "others": suggestions(found, [area["area_name"] for area in areas])}
+    return [{**area, "landscape": found["areas"].get(area["area_name"]), "pj_landscape": summary} for area in areas]
 
 
 # One named area answers "is it good for X" and "what kind of X would do well": its assessment also lists the
@@ -589,7 +647,6 @@ def _with_concept_gaps(area: dict[str, Any], category: str | None, deadline: flo
     return {**area, "concept_gaps": gaps, "concept_kind": terms[1] if len(terms) > 1 else None}
 
 
-COMPARED_FIGURES = ("rank", "restaurants", "places", "share_pct")
 NO_COMPARE_GROUP = ("I couldn't tell what to compare the areas on. Try, for example, \"Which areas have the most "
                     "places for students?\" or \"Which areas have the most offices nearby?\"")
 NO_PRICING_CONCEPT = ("I couldn't tell which kind of place to price. Tell me the concept, for example \"How should I "

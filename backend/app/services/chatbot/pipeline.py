@@ -6,7 +6,7 @@ from functools import partial
 from time import perf_counter
 from typing import Callable
 
-from ...contracts import GuardrailDecision
+from ...contracts import FailureReason, GuardrailDecision
 from ..insight_generation.answer_writer import generate_answer
 from ..insight_generation.graph_evidence import build_graph_evidence
 from ..insight_generation.graph_query import query_graph
@@ -47,8 +47,8 @@ class AssistantTurn:
     build_graph: Callable[[], dict | None] | None = None
     quick_replies: list[str] = field(default_factory=list)
     chat_title: str | None = None
-    # Why the answer failed (contracts.FAILURE_REASONS), shown with Try again; None for a normal answer.
-    failure: str | None = None
+    # Why the answer failed, shown with Try again; None for a normal answer.
+    failure: FailureReason | None = None
     # None keeps the previous state.
     state: dict | None = None
     log: dict = field(default_factory=dict, compare=False, repr=False)
