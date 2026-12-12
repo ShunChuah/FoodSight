@@ -87,6 +87,13 @@
 .map-place-card::after, .map-info-card::after { content: ""; position: absolute; left: 50%; bottom: -8px; width: 14px; height: 14px;
   background: inherit; border: inherit; border-top: none; border-left: none; transform: translateX(-50%) rotate(45deg); }
 .map-place-card.is-below::after, .map-info-card.is-below::after { top: -8px; bottom: auto; border: inherit; border-right: none; border-bottom: none; }
+.answer-places { display: flex; gap: 12px; overflow-x: auto; list-style: none; margin: 14px 0 0; padding: 2px 2px 8px; scroll-snap-type: x mandatory; }
+.map-place-card.is-inline { position: static; transform: none; flex: 0 0 auto; width: max-content; min-width: 220px; max-width: min(480px, 85%);
+  box-shadow: none; scroll-snap-align: start; }
+.map-place-card.is-inline .map-place-card-main { min-width: 0; }
+.map-place-card.is-inline .map-place-text strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.map-place-card.is-inline::after { display: none; }
+.map-place-card.is-inline:hover { border-color: #ff6129; }
 .map-place-card-main { display: flex; gap: 12px; padding: 0; border: none; background: none; color: inherit; cursor: pointer; }
 .map-info-card { width: 260px; gap: 4px; }
 .map-info-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }

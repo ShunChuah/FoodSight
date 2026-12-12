@@ -11,6 +11,13 @@ export function mapPlaces(mapData) {
   });
 }
 
+export function answerPlaces(mapData) {
+  const ids = Array.isArray(mapData?.answer_places) ? mapData.answer_places.map(String) : [];
+  if (!ids.length) return [];
+  const places = mapPlaces(mapData);
+  return ids.map((id) => places.find((place) => place.id === `restaurant:${id}`)).filter(Boolean);
+}
+
 function words(value) {
   if (typeof value !== "string" || !value) return null;
   const text = value.replace(/_/g, " ");

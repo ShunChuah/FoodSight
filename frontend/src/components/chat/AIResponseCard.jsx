@@ -1,6 +1,7 @@
 import { Check, Pause, Play, Sparkles, Volume2 } from "lucide-react";
 import { parseAnswer } from "../../services/answerPresentation";
 import useAnswerSpeech from "../../hooks/useAnswerSpeech";
+import AnswerPlaces from "./AnswerPlaces";
 import "../../styles/chat.css";
 
 function formatInlineText(text) {
@@ -96,6 +97,8 @@ function AIResponseCard({
   onQuickReply,
   repliesDisabled = false,
   selectedReply = null,
+  places = [],
+  onOpenPlace,
 }) {
   const speech = useAnswerSpeech(answer);
   const isSpeaking = speech.status === "speaking";
@@ -106,6 +109,7 @@ function AIResponseCard({
   return (
     <div className="ai-response-card" aria-busy={streaming}>
       <FormattedAnswer answer={answer} />
+      {!streaming && <AnswerPlaces places={places} onOpenPlace={onOpenPlace} />}
 
       {!streaming && quickReplies.length > 0 && (
         <div className={`quick-reply-actions${selectedReply ? " is-answered" : ""}`} role="group"

@@ -115,13 +115,19 @@ def _respond(user_query, messages, location_context, location_permission_denied,
     return AssistantTurn(
         answer=answer.text or LLM_ERROR_ANSWER,
         failure=result.failure or (None if answer.text else "model"),
-        map_data=result.map_result.to_dict() if has_rows else None,
+        map_data=_with_answer_places(result.map_result.to_dict(), answer.places) if has_rows else None,
         build_graph=partial(build_graph_evidence, result.records, result.evidence, cypher=result.query_plan.cypher,
                             parameters=result.query_plan.parameters, answer=answer.text) if has_rows else None,
         quick_replies=replies.get("quick_replies", []),
         chat_title=replies.get("chat_title"),
         state=state,
     )
+
+
+def _with_answer_places(map_data: dict, places: tuple[str, ...]) -> dict:
+    on_map = {str(feature.get("id")) for feature in (map_data.get("feature_collection") or {}).get("features") or []}
+    shown = [place for place in places if place in on_map]
+    return {**map_data, "answer_places": shown} if shown else map_data
 
 
 def assess_query_guardrails(user_query: str, conversation_context: str = NO_CONVERSATION) -> GuardrailDecision:

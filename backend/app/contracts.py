@@ -156,3 +156,4 @@ class AnswerResult:
     status: AnswerStatus
     text: str
     used_llm: bool = False
+    places: tuple[str, ...] = ()

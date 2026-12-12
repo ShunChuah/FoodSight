@@ -11,10 +11,15 @@ import { cinematicScenes, hasCinematic } from "../../services/cinematicScript";
 import { fetchTourScript } from "../../api/chatApi";
 import "../../styles/explanation.css";
 
-function AIExplanationPanel({ tabs, chatId = null, messageId = null, mapImage, mapData, graphData, graphPending = false, darkMode = false, onClose }) {
+function AIExplanationPanel({ tabs, chatId = null, messageId = null, mapImage, mapData, graphData, graphPending = false, darkMode = false, focusedPlace = null, onClose }) {
   const showMap = tabs.includes("map");
   const showKnowledge = tabs.includes("knowledge");
   const [selectedTab, setSelectedTab] = useState(tabs[0]);
+  const [seenFocus, setSeenFocus] = useState(null);
+  if (focusedPlace && focusedPlace.count !== seenFocus) {
+    setSeenFocus(focusedPlace.count);
+    if (showMap) setSelectedTab("map");
+  }
   const activeTab = tabs.includes(selectedTab) ? selectedTab : tabs[0];
   const displayedMapImage = mapImage;
   const [settledMapImage, setSettledMapImage] = useState(null);
@@ -77,7 +82,7 @@ function AIExplanationPanel({ tabs, chatId = null, messageId = null, mapImage, m
         {activeTab === "map" ? (
           <section className="map-evidence-section" role="tabpanel">
             {interactiveMap ? (
-              <Suspense fallback={<ExplanationMapSkeleton />}><MapPreview mapData={mapData} darkMode={darkMode} playRequest={playRequest} script={script} /></Suspense>
+              <Suspense fallback={<ExplanationMapSkeleton />}><MapPreview mapData={mapData} darkMode={darkMode} playRequest={playRequest} script={script} focusedPlace={focusedPlace} /></Suspense>
             ) : (
             <div className={`explanation-map-frame${displayedMapImage ? "" : " is-empty"}`}>
               {displayedMapImage && isMapLoading && <ExplanationMapSkeleton />}

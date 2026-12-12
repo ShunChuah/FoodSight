@@ -109,6 +109,8 @@ def _answer(user_query: str, retrieval: RetrievalResult, conversation_context: s
         note = f"{note}\n\n{unconfirmed}" if note else unconfirmed
     intent = retrieval.query_plan.intent
     evidence = _restaurant_evidence(rows, card, hours=card or about_time(intent), day=asked_day(intent))
+    places = tuple(str(row["restaurant_id"]) for row in rows
+                   if layout == "list" and row.get("restaurant_id") is not None)
     fallback = _restaurant_fallback(rows, card, user_query, compare=layout == "compare")
     if note:
         fallback = f"{note}\n\n{fallback}"
@@ -137,7 +139,7 @@ def _answer(user_query: str, retrieval: RetrievalResult, conversation_context: s
                 rows if card else _described_rows(payload, rows), card, user_query, compare, noted=bool(note)),
             note, on_answer)
         if answer is None:
-            return AnswerResult(status="fallback", text=fallback)
+            return AnswerResult(status="fallback", text=fallback, places=places)
         if not answer:
             raise ValueError("invalid_response_json")
     except TurnCancelled:
@@ -145,6 +147,7 @@ def _answer(user_query: str, retrieval: RetrievalResult, conversation_context: s
     # Any failure while writing still shows the places found, written out without the model.
     except Exception as exc:
         kg_debug("Answer used the written-out fallback", {"reason": f"{type(exc).__name__}: {exc}"})
-        return AnswerResult(status="fallback", text=fallback)
+        return AnswerResult(status="fallback", text=fallback, places=places)
     answer = _without_markers(answer)
-    return AnswerResult(status="success", text=f"{note}\n\n{answer}" if note else answer, used_llm=True)
+    return AnswerResult(status="success", text=f"{note}\n\n{answer}" if note else answer, used_llm=True,
+                        places=places)

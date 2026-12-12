@@ -240,7 +240,7 @@ async function hitAt(view, layer, event, key) {
   return hit?.results.find((result) => result.graphic?.attributes?.[key])?.graphic ?? null;
 }
 
-function MapPreview({ mapData, darkMode = false, playRequest = 0, script = null }) {
+function MapPreview({ mapData, darkMode = false, playRequest = 0, script = null, focusedPlace = null }) {
   const container = useRef(null);
   const viewRef = useRef(null);
   const layersRef = useRef(null);
@@ -278,6 +278,15 @@ function MapPreview({ mapData, darkMode = false, playRequest = 0, script = null 
   const title = mapData?.tour === "market" ? "Main competitors" : "Places on this map";
 
   useEffect(() => dispatch({ type: "load", mapData }), [mapData]);
+
+  const handledFocus = useRef(null);
+  useEffect(() => {
+    if (!focusedPlace || focusedPlace.count === handledFocus.current) return;
+    handledFocus.current = focusedPlace.count;
+    setHover(null);
+    setInfo(null);
+    dispatch({ type: "select_place", id: focusedPlace.id });
+  }, [focusedPlace]);
 
   useEffect(() => {
     let view = null;

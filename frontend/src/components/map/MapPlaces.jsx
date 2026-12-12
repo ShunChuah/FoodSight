@@ -44,20 +44,26 @@ function Actions({ place }) {
   </div>;
 }
 
+export function PlaceCardBody({ place, onOpen, actions = true }) {
+  return <>
+    <button type="button" className="map-place-card-main" onClick={onOpen}>
+      <PlaceTile />
+      <span className="map-place-text">
+        <strong title={place.label}>{place.label}</strong>
+        <Summary place={place} />
+        <Status place={place} />
+      </span>
+    </button>
+    {actions && <Actions place={place} />}
+  </>;
+}
+
 // Shown while the pointer is on a marker: only what decides whether to look closer.
 export function PlaceCard({ place, position, onEnter, onLeave, onOpen }) {
   const below = position.y < 170;
   return <div className={`map-place-card${below ? " is-below" : ""}`} style={{ left: position.x, top: position.y }}
     onMouseEnter={onEnter} onMouseLeave={onLeave} role="dialog" aria-label={place.label}>
-    <button type="button" className="map-place-card-main" onClick={onOpen}>
-      <PlaceTile />
-      <span className="map-place-text">
-        <strong>{place.label}</strong>
-        <Summary place={place} />
-        <Status place={place} />
-      </span>
-    </button>
-    <Actions place={place} />
+    <PlaceCardBody place={place} onOpen={onOpen} />
   </div>;
 }
 

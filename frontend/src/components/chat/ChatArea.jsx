@@ -10,6 +10,7 @@ import AIExplanationPanel from "../explanation/AIExplanationPanel";
 import { prefetchLocation, sendErrorText, submitChatQuery } from "../../services/submitChatQuery";
 import { detailTabs, isGraphPending } from "../../services/detailsPresentation";
 import { hasMapView } from "../../services/mapPresentation";
+import { answerPlaces } from "../../services/mapPlaces";
 import { openReplies, repliesFor } from "../../services/quickReplies";
 import { failureText, questionBefore, withoutRetried } from "../../services/failures";
 import "../../styles/chat.css";
@@ -45,6 +46,11 @@ function ChatArea({
   const resultRef = useRef(null);
   const [role, setRole] = useState("diner");
   const [explanationMessageId, setExplanationMessageId] = useState(null);
+  const [focusedPlace, setFocusedPlace] = useState(null);
+  const openPlace = (messageId, id) => {
+    setExplanationMessageId(messageId);
+    setFocusedPlace((last) => ({ messageId, id, count: (last?.count ?? 0) + 1 }));
+  };
   const tabsFor = (message) => detailTabs(message, { showKnowledgeGraph: showGraphEvidence });
   const explanationMessage = messages.find((message) => message.id === explanationMessageId);
   const explanationTabs = explanationMessage ? tabsFor(explanationMessage) : [];
@@ -133,11 +139,13 @@ function ChatArea({
                   answer={message.answer}
                   hasDetails={tabsFor(message).length > 0}
                   isExplanationOpen={explanationTabs.length > 0 && explanationMessageId === message.id}
-                  onShowExplanation={() => setExplanationMessageId(message.id)}
+                  onShowExplanation={() => { setFocusedPlace(null); setExplanationMessageId(message.id); }}
                   quickReplies={replies.options}
                   selectedReply={replies.selected}
                   onQuickReply={handleSubmit}
                   repliesDisabled={isSending || hasPendingQuery}
+                  places={answerPlaces(message.mapData)}
+                  onOpenPlace={(id) => openPlace(message.id, id)}
                 />
                 </ErrorBoundary>
               );
@@ -194,8 +202,9 @@ function ChatArea({
           mapData={explanationMessage.mapData}
           graphData={explanationMessage.graphData}
           graphPending={isGraphPending(explanationMessage)}
+          focusedPlace={focusedPlace?.messageId === explanationMessageId ? focusedPlace : null}
           darkMode={darkMode}
-          onClose={() => setExplanationMessageId(null)}
+          onClose={() => { setFocusedPlace(null); setExplanationMessageId(null); }}
         />
         </ErrorBoundary>
       )}
