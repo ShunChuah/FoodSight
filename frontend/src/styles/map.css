@@ -94,7 +94,7 @@
 .map-place-card.is-inline .map-place-text strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .map-place-card.is-inline::after { display: none; }
 .map-place-card.is-inline:hover { border-color: #ff6129; }
-.map-place-card-main { display: flex; gap: 12px; padding: 0; border: none; background: none; color: inherit; cursor: pointer; }
+.map-place-card-main { display: flex; align-items: center; gap: 12px; padding: 0; border: none; background: none; color: inherit; cursor: pointer; }
 .map-info-card { width: 260px; gap: 4px; }
 .map-info-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .map-info-head strong { font-size: 14px; font-weight: 600; }

@@ -33,6 +33,12 @@ export function priceLabel(place) {
   return priceText({ ...place, currency: place.currency === "MYR" ? "RM" : place.currency });
 }
 
+export function shortPrice(place) {
+  if (typeof place.average_price !== "number") return null;
+  const currency = !place.currency || place.currency === "MYR" ? "RM" : `${place.currency} `;
+  return `~${currency}${Math.round(place.average_price)}`;
+}
+
 export function distanceLabel(metres) {
   if (typeof metres !== "number") return null;
   return metres >= 1000 ? `${(metres / 1000).toFixed(1)} km away` : `${Math.round(metres)} m away`;

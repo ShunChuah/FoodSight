@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Accessibility, BadgeCheck, Banknote, CalendarCheck, Car, ChevronDown, ChevronLeft, Clock, Globe, Leaf, MapPin, Navigation, Phone, Route,
   ShoppingBag, Star, Users, UtensilsCrossed, Wallet, X } from "lucide-react";
-import { directionsUrl, distanceLabel, openStatus, phoneUrl, placeHighlights, placeKind, priceLabel, websiteUrl, weekLines } from "../../services/mapPlaces";
+import { directionsUrl, distanceLabel, openStatus, phoneUrl, placeHighlights, placeKind, priceLabel, shortPrice, websiteUrl, weekLines } from "../../services/mapPlaces";
 import { cuisineText } from "../../services/mapPresentation";
 
 const HIGHLIGHT_ICONS = { halal: BadgeCheck, services: ShoppingBag, reservations: CalendarCheck, parking: Car, groups: Users,
@@ -23,6 +23,20 @@ function Summary({ place }) {
   const kind = placeKind(place);
   if (place.average_rating == null && !kind) return null;
   return <span className="map-place-line"><Rating place={place} />{kind && <span>{kind}</span>}</span>;
+}
+
+function PlaceLines({ place }) {
+  const price = shortPrice(place);
+  const kind = placeKind(place);
+  const facts = [placeHighlights(place).find(([key]) => key === "halal")?.[1], distanceLabel(place.distance_m)].filter(Boolean);
+  return <>
+    {(place.average_rating != null || price) && <span className="map-place-line">
+      <Rating place={place} />
+      {price && <span>{place.average_rating != null && "· "}{price}</span>}
+    </span>}
+    {kind && <span className="map-place-line">{kind}</span>}
+    {facts.length > 0 && <span className="map-place-line">{facts.join(" · ")}</span>}
+  </>;
 }
 
 function Fact({ icon: Icon, children }) {
@@ -50,7 +64,7 @@ export function PlaceCardBody({ place, onOpen, actions = true }) {
       <PlaceTile />
       <span className="map-place-text">
         <strong title={place.label}>{place.label}</strong>
-        <Summary place={place} />
+        <PlaceLines place={place} />
         <Status place={place} />
       </span>
     </button>
@@ -79,7 +93,7 @@ function PlaceList({ places, title, onSelect }) {
             <PlaceTile />
             <span className="map-place-text">
               <strong>{place.label}</strong>
-              <Summary place={place} />
+              <PlaceLines place={place} />
               <Status place={place} />
             </span>
           </button>
