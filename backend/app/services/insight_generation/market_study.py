@@ -21,6 +21,7 @@ OPTIONAL MATCH (r)-[:PRICED_AT]->(p:PriceRange)
 OPTIONAL MATCH (r)-[:HAS_PROFILE]->(bp:BusinessProfile)
 WITH a, r, l, rt, p, bp, r.restaurant_id IN $competitor_ids AS rival
 RETURN a.name AS area_name,
+       a.residents AS residents,
        count(DISTINCT r) AS restaurants,
        sum(coalesce(rt.total_reviews, 0)) AS reviews,
        count(rt.rating_score) AS rated,
@@ -44,8 +45,8 @@ WITH area_name, np.kind AS kind, count(DISTINCT np) AS places
 RETURN area_name, collect([kind, places]) AS nearby
 """.strip()
 
-DIMENSIONS = ("market", "competition", "generators", "price", "differentiation", "confidence", "competitor_strength",
-              "density")
+DIMENSIONS = ("market", "competition", "generators", "residents", "price", "differentiation", "confidence",
+              "competitor_strength", "density")
 OBJECTIVES = ("balanced", "exposure", "low_competition", "strongest_market")
 PRICE_POSITIONS = ("none", "budget", "mid", "premium")
 
@@ -116,9 +117,12 @@ def _area(row: dict[str, Any], nearby: dict[str, int] | None, tiers: tuple[str, 
     established = [place for place in rated if (place.get("review_count") or 0) >= minimum]
     segments = [value for values in row.get("segments") or [] for value in values or []]
     area_price = _number(row.get("area_price"))
+    residents = _number(row.get("residents"))
     return {
         "area_name": row["area_name"],
         "restaurants": restaurants,
+        "residents": int(residents) if residents is not None else None,
+        "residents_per_restaurant": round(residents / restaurants) if residents is not None and restaurants else None,
         "reviews": row.get("reviews") or 0,
         "reviews_per_restaurant": round((row.get("reviews") or 0) / restaurants) if restaurants else None,
         "rated_share": (row.get("rated") or 0) / restaurants if restaurants else 0.0,
@@ -165,10 +169,13 @@ def _benchmark(rows: list[dict[str, Any]]) -> dict[str, Any]:
                   if priced else None)
     reviewed = [place["review_count"] for place in rivals if isinstance(place.get("review_count"), int)]
     competitor_reviews = sum(reviewed)
+    counted = [row for row in rows if _number(row.get("residents")) is not None and row.get("restaurants")]
+    housed = sum(row["restaurants"] for row in counted)
     most = sorted(((row["area_name"], len([place for place in row.get("rivals") or [] if place])) for row in rows),
                   key=lambda item: -item[1])
     return {
         "restaurants": restaurants,
+        "residents_per_restaurant": round(sum(row["residents"] for row in counted) / housed) if housed else None,
         "competitors": len(rivals),
         "competitors_most_in": [(area, count) for area, count in most[:3] if count],
         # The competitors the study kept (drinks shops left out for a meal), so the map and landscape count the same.
@@ -206,6 +213,8 @@ def _dimensions(areas: list[dict[str, Any]], price_position: str, target_price: 
     nearby = _scaled([_log(sum(values["nearby"][kind]["weight"] * (2 if kind in boosted else 1) * count
                                 for kind, count in area["nearby_places"].items() if kind in values["nearby"]))
                       if area["nearby_places"] else None for area in areas])
+    # People living there per place to eat: more locals each place can serve.
+    residents = _scaled([_log(_number(area.get("residents_per_restaurant"))) for area in areas])
     area_price = _scaled([_number(area["area_price"]) for area in areas])
     # Packed food streets draw passing trade: hotspot density times the share of the area's places in hotspots.
     # An area with no hotspot scores 0; unknown (the clusters could not be read) leaves the dimension out.
@@ -242,6 +251,7 @@ def _dimensions(areas: list[dict[str, Any]], price_position: str, target_price: 
             "market": market[i],
             "competition": competition,
             "generators": nearby[i],
+            "residents": residents[i],
             "price": price,
             "differentiation": differentiation,
             "confidence": 0.5 * area["rated_share"] + 0.3 * area["priced_share"] + 0.2 * bool(area["nearby_places"]),

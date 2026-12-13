@@ -92,6 +92,9 @@ def _study_evidence(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "user's target price": _money(row["target_price"]),
             "restaurants": row["restaurants"], "Google reviews": row["reviews"],
             "reviews per restaurant": row["reviews_per_restaurant"], "restaurant mix": _mix(row["restaurant_mix"]),
+            "estimated residents": row.get("residents"),
+            "estimated residents per restaurant": row.get("residents_per_restaurant"),
+            "PJ estimated residents per restaurant": pj.get("residents_per_restaurant"),
             "likely customers (AI-inferred)": _and(row["customers"]) or None,
             "nearby places and who they could bring": _nearby_customers(row["nearby_places"]),
             "food hotspots (restaurants packed within 200 m)": _hotspot_text(row["clusters"])
@@ -372,6 +375,8 @@ def _landscape_table(row: dict[str, Any]) -> list[str]:
     measures = [
         (words["measures"]["reviews_per_restaurant"], count(facts["reviews_per_restaurant"]),
          count(pj["reviews_per_restaurant"])),
+        (words["measures"]["residents_per_restaurant"], count(facts.get("residents_per_restaurant")),
+         count(pj.get("residents_per_restaurant"))),
         (words["measures"]["demand_ratio"], _demand_word(row, capital=True), None),
         (words["measures"]["late_share"].format(time=late), _pct(facts["late_share"]), _pct(pj["late_share"])),
         (words["measures"]["lunch_share"].format(time=lunch), _pct(facts["lunch_share"]), _pct(pj["lunch_share"])),
@@ -426,7 +431,7 @@ def _landscape_evidence(row: dict[str, Any]) -> dict[str, Any]:
     others = (row["pj_landscape"].get("others") or [])
     return {
         "verdict on competition and demand": f"{group['label']}: {group['meaning']}" if group else None,
-        "demand (reviews per place and nearby places)": _demand_word(row),
+        "demand (reviews per place, nearby places and residents per place)": _demand_word(row),
         "Google reviews per place": both(facts["reviews_per_restaurant"], pj["reviews_per_restaurant"]),
         f"places open after {late}": both(_pct(facts["late_share"]), _pct(pj["late_share"])),
         f"places open at {lunch}": both(_pct(facts["lunch_share"]), _pct(pj["lunch_share"])),

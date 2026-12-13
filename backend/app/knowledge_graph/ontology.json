@@ -42,6 +42,7 @@
         "name",
         "type",
         "population_density",
+        "residents",
         "boundary_geojson"
       ],
       "required": [
@@ -118,8 +119,6 @@
         "updated_at"
       ],
       "required": [
-        "osm_id",
-        "osm_type",
         "name",
         "amenity_type",
         "business_status",
@@ -160,23 +159,6 @@
       "required": [
         "name",
         "category"
-      ],
-      "indexes": [
-        "name"
-      ]
-    },
-    "Dish": {
-      "table": "dish",
-      "key": "dish_id",
-      "properties": [
-        "name",
-        "price",
-        "category",
-        "is_signature"
-      ],
-      "required": [
-        "name",
-        "is_signature"
       ],
       "indexes": [
         "name"
@@ -265,6 +247,7 @@
         "hospitals_1km",
         "malls_500m",
         "hotels_500m",
+        "residents_500m",
         "osm_fetched_at"
       ],
       "required": [
@@ -444,14 +427,6 @@
         "distance_m"
       ],
       "description": "The train station closest to the restaurant, with distance_m: the straight-line metres between the two pins. Every restaurant has one, since stations up to 3 km outside PJ count. The station is a NearbyPlace of kind station, with its station_type (LRT, MRT, KTM, Monorail or Other). Not from a foreign key: the nearest_station rule in extract_relationships.py matches the station name in nearby_context to the station node of that name. A name that matches no station node, or two, gets no link and a warning. Not deleted between runs: nearby_context and the station nodes are written once and never updated, so the link cannot change (a changed station is the incremental update, UC21)."
-    },
-    "HAS_DISH": {
-      "from": "Restaurant",
-      "to": "Dish",
-      "table": "dish",
-      "from_column": "restaurant_id",
-      "to_column": "dish_id",
-      "description": "A dish on the restaurant's menu, with its price and whether it is a signature dish. A restaurant can have many. Made from dish.restaurant_id. Empty until the dish table has data."
     },
     "HAS_REVIEW": {
       "from": "Restaurant",

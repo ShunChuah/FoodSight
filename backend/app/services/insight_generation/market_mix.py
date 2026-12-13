@@ -40,6 +40,7 @@ MATCH (r)-[:NEAR]->(np:NearbyPlace)
 WHERE $kinds = [] OR np.kind IN $kinds
 RETURN a.name AS area_name, np.kind AS kind, count(DISTINCT np) AS places
 """.strip()
+AREA_RESIDENTS = "MATCH (a:Area) WHERE a.residents IS NOT NULL RETURN a.name AS area_name, a.residents AS residents"
 NOT_KNOWN = "Not known"
 TYPE_NAMES = {"bar_pub": "Bar or pub", "drinks_shop": "Drinks shop", "dessert_shop": "Dessert shop",
               "casual_restaurant": "Casual restaurant", None: "Not classified"}
@@ -577,6 +578,22 @@ def compare_areas(everyone: list[dict[str, Any]], mix_by: str, focus: list[str],
         rows.sort(key=lambda row: (-row["places"], row["group"]))
         rows = rows[:limit]
         totals["focus"] = kinds or sorted({kind for row in rows for kind in row["nearby"]})
+    elif mix_by == "residents":
+        found = execute_cypher(AREA_RESIDENTS, {}, timeout_seconds=timeout_seconds, purpose="residents by area")
+        if found.status != "success":
+            return None
+        people = {row["area_name"]: row["residents"] for row in found.records}
+        housed = [place for place in everyone if place["area_name"] in people]
+        totals["pj_residents_per_restaurant"] = round(sum(people.values()) / len(housed)) if housed else None
+        rows = [{"group": area, "restaurants": len(places), "residents": people[area],
+                 "residents_per_restaurant": round(people[area] / len(places))}
+                for area, places in eligible.items() if area in people]
+        # Most people per place to eat first: the least served by the places there now.
+        rows.sort(key=lambda row: (-row["residents_per_restaurant"], row["group"]))
+        for rank, row in enumerate(rows, 1):
+            row.update(rank=rank, named=row["group"] in named)
+        rows = rows[:limit] + [row for row in rows[limit:] if row["named"]]
+        totals["focus"] = ["residents"]
     else:
         wanted = _focus_labels(mix_by, focus)
         if not wanted:

@@ -18,6 +18,12 @@ export function answerPlaces(mapData) {
   return ids.map((id) => places.find((place) => place.id === `restaurant:${id}`)).filter(Boolean);
 }
 
+export function placePhotos(place, base = "") {
+  const photos = Array.isArray(place?.photos) ? place.photos : [];
+  return photos.filter((photo) => typeof photo?.url === "string" && photo.url.startsWith("/"))
+    .map((photo) => ({ ...photo, src: `${base.replace(/\/$/, "")}${photo.url}` }));
+}
+
 function words(value) {
   if (typeof value !== "string" || !value) return null;
   const text = value.replace(/_/g, " ");

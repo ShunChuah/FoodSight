@@ -619,6 +619,8 @@ def _evidence(places: list[dict[str, Any]], areas: list[str], hotspots: bool = F
 # The group whose places the map shows: (column, values, category), or None.
 def _mapped_group(analysis: str, rows: list[dict[str, Any]]) -> tuple[str, list[str], str | None] | None:
     first = rows[0]
+    if first.get("mix_by") == "residents":
+        return None
     if analysis == "compare_areas" and first["mix_by"] != "nearby" and first.get("focus"):
         return first["mix_by"], list(first["focus"]), first.get("category")
     if analysis == "mix" and first.get("focus"):

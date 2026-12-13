@@ -30,6 +30,10 @@
           "type": "STRING",
           "description": "For a section code, put a regular expression in a parameter and match a.name =~ $area_pattern. Allow an optional space and stop at the number: $area_pattern = '(?i)^SS ?2\\b.*' matches 'SS 2' but not 'SS 21'. For a place name use toLower(a.name) CONTAINS toLower($place).",
           "match": "fuzzy"
+        },
+        "residents": {
+          "type": "INTEGER",
+          "description": "Estimated number of people living in the section."
         }
       }
     },
@@ -214,6 +218,10 @@
         "hotels_500m": {
           "type": "INTEGER",
           "description": "Number of hotels within 500 m."
+        },
+        "residents_500m": {
+          "type": "INTEGER",
+          "description": "Estimated number of people living within 500 m."
         }
       }
     },

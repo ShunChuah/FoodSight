@@ -47,7 +47,7 @@ ANALYSES = ("none", "where_to_open", "mix", "what_to_open", "pricing", "compare_
 MARKET_ANALYSES = ("mix", "what_to_open", "pricing", "compare_areas", "density")
 # What a mix splits places by: a categories.json column each.
 MIX_BY = ("type", "cuisine", "business_style", "price_tier", "halal", "target_segment", "service_style", "ambiance",
-          "facility", "nearby")
+          "facility", "nearby", "residents")
 # The intent used when a reply has none.
 INTENT_DEFAULTS = {"category": "none", "preferences": [], "budget": False, "location_study": False, "areas": [],
                    "objective": "balanced", "price_position": "none", "meal": False, "answer": "list",
@@ -105,8 +105,8 @@ INTENT_SCHEMA = {
         "mix_by": {"type": "string", "enum": list(MIX_BY), "description": (
             "The column a mix or compare_areas splits places by: type, cuisine, business_style (chains), price_tier "
             "(how all places split across price levels), halal, target_segment, service_style, ambiance, facility "
-            "(delivery, takeout, parking, kids menu and other facility.name values) or nearby (offices, universities "
-            "and other nearby kinds).")},
+            "(delivery, takeout, parking, kids menu and other facility.name values), nearby (offices, universities "
+            "and other nearby kinds) or residents (people living there per restaurant).")},
         "focus": {"type": "array", "items": {"type": "string"}, "description": (
             "For mix and compare_areas, the mix_by values the user asks about, lowercase (students; office, "
             "university; delivery; cafe); [] when they ask for the whole split. A cuisine that only narrows the "
@@ -946,6 +946,9 @@ def normalised_intent(intent: dict[str, Any] | None, business: bool = True) -> d
     for name, allowed in choices.items():
         value = str(intent.get(name) or "").strip().lower()
         intent[name] = value if value in allowed else INTENT_DEFAULTS[name]
+    # Residents rank areas; they do not split one area's places.
+    if intent["mix_by"] == "residents" and intent["analysis"] == "mix":
+        intent["analysis"] = "compare_areas"
     # Today's weekday from the model means today.
     if intent["day"] == WEEKDAY_NAMES[datetime.now(app_timezone()).weekday()]:
         intent["day"] = "today"

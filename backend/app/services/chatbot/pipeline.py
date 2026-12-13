@@ -10,6 +10,7 @@ from ...contracts import FailureReason, GuardrailDecision
 from ..insight_generation.answer_writer import generate_answer
 from ..insight_generation.graph_evidence import build_graph_evidence
 from ..insight_generation.graph_query import query_graph
+from ..maps.photos import with_photos
 from ..query_generation.coverage import area_choices, coverage_reply
 from ..query_generation.location import resolve_location
 from ..query_generation.scope import classify_query_scope
@@ -115,7 +116,7 @@ def _respond(user_query, messages, location_context, location_permission_denied,
     return AssistantTurn(
         answer=answer.text or LLM_ERROR_ANSWER,
         failure=result.failure or (None if answer.text else "model"),
-        map_data=_with_answer_places(result.map_result.to_dict(), answer.places) if has_rows else None,
+        map_data=_with_answer_places(with_photos(result.map_result.to_dict()), answer.places) if has_rows else None,
         build_graph=partial(build_graph_evidence, result.records, result.evidence, cypher=result.query_plan.cypher,
                             parameters=result.query_plan.parameters, answer=answer.text) if has_rows else None,
         quick_replies=replies.get("quick_replies", []),

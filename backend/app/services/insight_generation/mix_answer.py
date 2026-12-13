@@ -419,6 +419,8 @@ NEARBY_NAMES = {"office": "Offices", "university": "Universities", "school": "Sc
 
 def _focus_text(rows: list[dict[str, Any]]) -> str:
     first = rows[0]
+    if first["mix_by"] == "residents":
+        return response("analyst.residents_focus")
     if first["mix_by"] == "nearby":
         return " and ".join(NEARBY_NAMES.get(kind, kind).lower() for kind in first["focus"]) + " nearby"
     return f"places for {' or '.join(first['focus'])}" + _among(rows) if first["mix_by"] == "target_segment" \
@@ -426,11 +428,15 @@ def _focus_text(rows: list[dict[str, Any]]) -> str:
 
 
 def _compare_title(rows: list[dict[str, Any]]) -> str:
-    return f"Areas ranked by {_focus_text(rows)}" if rows[0]["mix_by"] == "nearby" \
+    return f"Areas ranked by {_focus_text(rows)}" if rows[0]["mix_by"] in ("nearby", "residents") \
         else f"Areas ranked by their share of {_focus_text(rows)}"
 
 
 def _compare_table(rows: list[dict[str, Any]]) -> list[str]:
+    if rows[0]["mix_by"] == "residents":
+        return [response("analyst.residents_table"), "|---|---:|---:|---:|",
+                *(f"| {area_label(row['group'])} | {row['restaurants']} | {row['residents']:,} | "
+                  f"{row['residents_per_restaurant']:,} |" for row in rows)]
     if rows[0]["mix_by"] == "nearby":
         kinds = rows[0]["focus"]
         head = "| Area | Restaurants | " + " | ".join(NEARBY_NAMES.get(kind, kind) for kind in kinds) + " |"
@@ -454,6 +460,9 @@ def _compare_table(rows: list[dict[str, Any]]) -> list[str]:
 # that is not the one with the highest share.
 def compare_highlights(rows: list[dict[str, Any]]) -> list[str]:
     first, lines = rows[0], []
+    if first["mix_by"] == "residents":
+        count = first.get("pj_residents_per_restaurant")
+        return [response("analyst.residents_pj", count=f"{count:,}")] if count else lines
     if first["mix_by"] == "nearby":
         return lines
     if first.get("pj_share_pct") is not None:
@@ -564,6 +573,8 @@ def _evidence(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
              "named": "the area the user asked about", "per_km2": "restaurants per km2 in its hotspots",
              "in_hotspots": "places in hotspots", "ranked_areas": "areas ranked", "most_in": "areas with the most of them (count)",
              "median_reviews": "Google reviews of a typical one",
+             "residents": "estimated residents", "residents_per_restaurant": "estimated residents per restaurant",
+             "pj_residents_per_restaurant": "estimated residents per restaurant across PJ",
              "all_median_reviews": "Google reviews of a typical place of any kind"}
     # The densest single hotspot is a fact about the area asked about; for the others it competes with the ranking.
     return [{plain.get(key, key): value for key, value in row.items() if key not in hidden

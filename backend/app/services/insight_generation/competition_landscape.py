@@ -9,7 +9,7 @@ from typing import Any
 from ..query_generation.cypher_generation import load_vocabulary
 from ..shared.config import policy
 from ..shared.neo4j import execute_cypher
-from .market_mix import COMPARED, NEARBY_BY_AREA, PLACES, _compared, _share
+from .market_mix import AREA_RESIDENTS, COMPARED, NEARBY_BY_AREA, PLACES, _compared, _share
 from .market_study import settings as study_settings
 from .opening_hours import WEEKDAYS, open_now
 
@@ -102,6 +102,9 @@ def landscape(competitor_ids: list[Any], timeout_seconds: float | None = None) -
     nearby = execute_cypher(NEARBY_BY_AREA, {"kinds": []}, timeout_seconds=timeout_seconds, purpose="nearby by area")
     if places.status != "success" or hours.status != "success" or nearby.status != "success":
         return None
+    # Residents are one demand part among three: without them, demand stands on the other two.
+    people = execute_cypher(AREA_RESIDENTS, {}, timeout_seconds=timeout_seconds, purpose="residents by area")
+    residents = {row["area_name"]: row["residents"] for row in people.records} if people.status == "success" else {}
     values, weights = settings(), study_settings()["nearby"]
     rivals = set(competitor_ids)
     times = {row["restaurant_id"]: row for row in hours.records}
@@ -135,6 +138,7 @@ def landscape(competitor_ids: list[Any], timeout_seconds: float | None = None) -
             "competition": _compared(_share(len(mine), len(found)), pj_share, len(mine), len(found)),
             **_figures(found, late, lunch, listed),
             "drivers": round(drivers.get(area, 0), 1), "nearby": counts.get(area, {}),
+            "residents_per_restaurant": round(residents[area] / len(found)) if area in residents else None,
             "competitor_rating": round(sum(place["average_rating"] for place in rated) / len(rated), 1) if rated else None,
             "competitors_late": sum(bool(late.get(place["restaurant_id"])) for place in mine),
             "competitors_lunch": sum(bool(lunch.get(place["restaurant_id"])) for place in mine),
@@ -142,13 +146,17 @@ def landscape(competitor_ids: list[Any], timeout_seconds: float | None = None) -
     if not areas:
         return None
     # All of PJ: the same figures over every place, and the average area's nearby places.
+    housed = [place for place in everyone if place["area_name"] in residents]
     pj = {**_figures(everyone, late, lunch, listed),
-          "drivers": round(sum(area["drivers"] for area in areas.values()) / len(areas), 1)}
+          "drivers": round(sum(area["drivers"] for area in areas.values()) / len(areas), 1),
+          "residents_per_restaurant": round(sum(residents.values()) / len(housed)) if housed else None}
     for area in areas.values():
         parts = [ratio for ratio in (_ratio(area["reviews_per_restaurant"], pj["reviews_per_restaurant"]),
-                                     _ratio(area["drivers"], pj["drivers"])) if ratio is not None]
-        # Demand is proven diner traffic (reviews per place) and who is around (weighted nearby places), against
-        # all of PJ.
+                                     _ratio(area["drivers"], pj["drivers"]),
+                                     _ratio(area["residents_per_restaurant"], pj["residents_per_restaurant"]))
+                 if ratio is not None]
+        # Demand is proven diner traffic (reviews per place), who is around (weighted nearby places) and who lives
+        # there (residents per place), against all of PJ.
         area["demand_ratio"] = round(sum(parts) / len(parts), 2) if parts else None
         area["demand"] = _demand(area["demand_ratio"])
         area["group"] = _group(_band(area["competition"]), area["demand"])

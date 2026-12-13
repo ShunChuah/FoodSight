@@ -1,15 +1,44 @@
 import { useState } from "react";
-import { Accessibility, BadgeCheck, Banknote, CalendarCheck, Car, ChevronDown, ChevronLeft, Clock, Globe, Leaf, MapPin, Navigation, Phone, Route,
+import { Accessibility, BadgeCheck, Banknote, CalendarCheck, Car, ChevronDown, ChevronLeft, ChevronRight, Clock, Globe, Leaf, MapPin, Navigation, Phone, Route,
   ShoppingBag, Star, Users, UtensilsCrossed, Wallet, X } from "lucide-react";
-import { directionsUrl, distanceLabel, openStatus, phoneUrl, placeHighlights, placeKind, priceLabel, shortPrice, websiteUrl, weekLines } from "../../services/mapPlaces";
+import chatApi from "../../api/client";
+import { directionsUrl, distanceLabel, openStatus, phoneUrl, placeHighlights, placeKind, placePhotos, priceLabel, shortPrice, websiteUrl, weekLines } from "../../services/mapPlaces";
 import { cuisineText } from "../../services/mapPresentation";
 
 const HIGHLIGHT_ICONS = { halal: BadgeCheck, services: ShoppingBag, reservations: CalendarCheck, parking: Car, groups: Users,
   vegetarian: Leaf, accessible: Accessibility, cash: Banknote };
 
-// The graph has no photos, so each place gets the same food tile.
-function PlaceTile({ large = false }) {
-  return <span className={`map-place-tile${large ? " is-large" : ""}`} aria-hidden="true"><UtensilsCrossed /></span>;
+const API_BASE = chatApi.defaults.baseURL ?? "";
+
+// The first photo, or the food tile when there is none or it fails to load.
+function PlaceTile({ place }) {
+  const [failed, setFailed] = useState(false);
+  const photo = placePhotos(place, API_BASE)[0];
+  return <span className="map-place-tile" aria-hidden="true">
+    {photo && !failed ? <img src={photo.src} alt="" loading="lazy" onError={() => setFailed(true)} /> : <UtensilsCrossed />}
+  </span>;
+}
+
+// One photo at a time with previous and next; the food tile when none loads.
+function PhotoCarousel({ place, className, credit = false }) {
+  const [failed, setFailed] = useState(() => new Set());
+  const [index, setIndex] = useState(0);
+  const photos = placePhotos(place, API_BASE).filter((photo) => !failed.has(photo.src));
+  if (!photos.length) return <span className={`${className} map-place-tile`} aria-hidden="true"><UtensilsCrossed /></span>;
+  const shown = index % photos.length;
+  const photo = photos[shown];
+  const step = (by) => () => setIndex((shown + by + photos.length) % photos.length);
+  return <figure className={`${className} map-photo`}>
+    <img src={photo.src} alt={place.label} loading="lazy"
+      onError={() => setFailed((last) => new Set(last).add(photo.src))} />
+    {photos.length > 1 && <>
+      <button type="button" className="map-photo-step is-previous" onClick={step(-1)} aria-label="Previous photo"><ChevronLeft aria-hidden="true" /></button>
+      <button type="button" className="map-photo-step is-next" onClick={step(1)} aria-label="Next photo"><ChevronRight aria-hidden="true" /></button>
+      <span className="map-photo-count">{shown + 1}/{photos.length}</span>
+    </>}
+    {credit && photo.author && <figcaption>{photo.author_uri
+      ? <a href={photo.author_uri} target="_blank" rel="noopener noreferrer">{photo.author}</a> : photo.author}</figcaption>}
+  </figure>;
 }
 
 function Rating({ place }) {
@@ -61,7 +90,7 @@ function Actions({ place }) {
 export function PlaceCardBody({ place, onOpen, actions = true }) {
   return <>
     <button type="button" className="map-place-card-main" onClick={onOpen}>
-      <PlaceTile />
+      <PlaceTile place={place} />
       <span className="map-place-text">
         <strong title={place.label}>{place.label}</strong>
         <PlaceLines place={place} />
@@ -90,7 +119,7 @@ function PlaceList({ places, title, onSelect }) {
       {places.map((place) => (
         <li key={place.id}>
           <button type="button" onClick={() => onSelect(place.id)}>
-            <PlaceTile />
+            <PlaceTile place={place} />
             <span className="map-place-text">
               <strong>{place.label}</strong>
               <PlaceLines place={place} />
@@ -112,7 +141,7 @@ function PlaceDetails({ place, onBack }) {
     <div className="map-panel-nav">
       <button type="button" className="map-close" onClick={onBack} aria-label="Back to the list"><ChevronLeft aria-hidden="true" /></button>
     </div>
-    <div className="map-place-hero"><PlaceTile large /></div>
+    <div className="map-place-hero"><PhotoCarousel place={place} className="map-place-hero-photo" credit /></div>
     <h3>{place.label}</h3>
     <Summary place={place} />
     <Actions place={place} />
