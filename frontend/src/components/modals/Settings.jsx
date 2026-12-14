@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Eraser, LockKeyhole, LogOut, Moon, Pencil, Waypoints } from "lucide-react";
+import { Eraser, LockKeyhole, LogOut, Moon, Pencil, GraphStar } from "lucide-react";
 import GeneralDialog from "./GeneralDialog";
 import "../../styles/settings.css";
 
@@ -137,7 +137,7 @@ function Settings({
               title="Show the Knowledge Graph Evidence tab in View Details"
               onClick={onToggleGraphEvidence}
             >
-              <Waypoints aria-hidden="true" />
+              <GraphStar aria-hidden="true" />
               <span>Knowledge Graph Evidence</span>
               <span className="settings-theme-switch" aria-hidden="true">
                 <span className="settings-theme-thumb" />

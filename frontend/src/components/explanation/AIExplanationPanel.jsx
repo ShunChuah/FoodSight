@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState } from "react";
-import { LoaderCircle, Waypoints, Map, PlayCircle, X } from "lucide-react";
+import { LoaderCircle, GraphStar, MapPinned, PlayCircle, X } from "lucide-react";
 import KnowledgeGraphEvidence from "./KnowledgeGraphEvidence";
 import KnowledgeGraphSkeleton from "./KnowledgeGraphSkeleton";
 import ExplanationMapSkeleton from "./ExplanationMapSkeleton";
@@ -52,7 +52,7 @@ function AIExplanationPanel({ tabs, chatId = null, messageId = null, mapImage, m
             aria-selected={activeTab === "map"}
             onClick={() => setSelectedTab("map")}
           >
-            <Map />
+            <MapPinned />
             <span>Map</span>
           </button>}
 
@@ -63,7 +63,7 @@ function AIExplanationPanel({ tabs, chatId = null, messageId = null, mapImage, m
             aria-selected={activeTab === "knowledge"}
             onClick={() => setSelectedTab("knowledge")}
           >
-            <Waypoints />
+            <GraphStar />
             <span>Knowledge Graph Evidence</span>
           </button>}
         </div>

@@ -15,7 +15,7 @@
     "axios": "^1.20.0",
     "cytoscape": "3.33.1",
     "cytoscape-fcose": "2.2.0",
-    "lucide-react": "^1.16.0",
+    "lucide-react": "^1.91.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "react-hook-form": "^7.89.0",
