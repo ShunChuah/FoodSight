@@ -1,13 +1,15 @@
-# The Cinematic AI tour's words: one model call, made when Play is first pressed, ties each step of the map
-# tour to the user's question and says why each place fits it. Only facts from the answer's map may be used,
-# and a step that mentions a number not in its facts is dropped, so the app's own wording is used for it.
+# The map tour's words from the model; a step failing the checks is retried once, then uses the app's wording.
 
+import hashlib
 import json
 import math
 import re
+import time
 from typing import Any
 
+from ..shared.config import policy
 from ..shared.llm import LLMServiceError, call_llm, parse_json_object
+from ..shared.messages import wording
 
 MAX_STEPS = 20
 MAX_FACILITIES = 15
@@ -19,31 +21,55 @@ NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 PLACE_FACTS = (
     "cuisines", "restaurant_type", "venue_type", "average_rating", "review_count", "average_price", "price_tier",
     "distance_m", "area", "summary", "ambiance", "good_for", "service_style", "halal_status", "hours_today", "facilities",
+    "why_it_matches",
 )
 
 INSTRUCTIONS = """You write the script for a short guided map tour that explains a food and drink answer in Petaling Jaya, Malaysia.
 The tour shows the steps one by one on a map, with a title and caption on screen and a narration read aloud.
 
-Return JSON: {"steps": {"<step id>": {"title": "...", "caption": "...", "narration": "..."}}} with one entry for every step id given.
-
 Rules:
-- Tie every step to what the user asked. For each place, explain why it fits their request (for example quiet for studying, open late, halal, cheap, close by), using only that step's facts and the answer text.
-- Use only the facts given, with figures exactly as written (times may be said in 12-hour form). Never invent ratings, prices, distances, hours, features or names. If a fact is not given, leave it out.
-- Places are shown from the lowest rank up to number 1. In a picks tour, say that number 1 is the top pick.
+- Tie every step to what the user asked. For each place, explain why it fits their request from that step's why_it_matches, compared and other facts, and the answer text.
+- Use only the facts given, with figures exactly as written (times may be said in 12-hour form). Never invent ratings, prices, distances, hours, features, names or comparisons. If a fact is not given, leave it out.
+- Places are shown from number 1 down to the last rank. In a picks tour, say that number 1 is the top pick and why.
 - A market tour is for someone planning a food business: the places are the market they would enter. Say what each shows about that market (its pull in reviews, its rating, price or distance) and never call one a pick or suggest a visit. Its closing says what the map means for their plan.
 - Each step has its own job. Never repeat a point an earlier step already made.
   - search circle: where the search was centred and how far it reached.
   - areas compared: which areas were compared and what they were compared on.
-  - places found: how many places matched and what the group has in common or how it varies (for example the price spread or opening hours). This is the only step that says the order, from the last up to number 1. Do not restate the question.
+  - places found: how many places matched and what the group has in common or how it varies (for example the price spread or opening hours). This is the only step that says the order, starting from number 1. Do not list the names or restate the question.
   - place: what this place is, then why it fits the request.
   - closing: help the user choose, by which place suits which need. Do not retell each place.
-- title: at most 60 characters. Only a place title starts with "#<rank> <name>", and an area with a rank "#<rank> <area>". Every other title is a short heading without "#", such as "Five quiet cafes matched".
-- Write times in 12-hour form, such as 9 am or 2:45 pm, never 09:00 or 14:45.
-- caption: shown on screen, one or two short sentences, at most 150 characters. RM and km are fine here.
-- narration: read aloud, one to three sentences, at most 60 words. The first step opens the tour: one short sentence of at most 15 words, and a caption of one short sentence. Write words that sound right when spoken: "15 ringgit", "3 kilometres", "400 metres", "number 2". No symbols, markdown, emoji or lists.
-- Write complete, friendly sentences without semicolons. Do not start every step the same way.
-- The narrations are read aloud one by one, so keep them even in tone and length: every place narration is two sentences of about 30 to 45 words, saying first what the place is and then why it fits the request. Plain, calm wording, with no exclamation marks and no hype words such as amazing, perfect or must-try.
+- When fix is given, write only those steps and correct the problem named for each. already_written has the kept steps.
 - Write everything in English, whatever language the question is in."""
+
+FIELDS = {
+    "title": 'At most 60 characters. Only a place title starts with "#<rank> <name>", and a ranked area "#<rank> <area>". '
+             'Any other title is a short heading without "#", such as "Five quiet cafes matched".',
+    "caption": "Shown on screen: one or two short sentences, at most 150 characters, in everyday words. RM and km are "
+               "fine. Times in 12-hour form, such as 9 am or 2:45 pm. The first step's caption is one short sentence.",
+    "narration": "Read aloud, like a friendly local telling a friend: everyday words, short sentences with one idea each, "
+                 "easy to follow on first hearing. Say what a fact means for the user (\"good for a long study session\"), "
+                 "not how it is recorded: never \"described as\", \"listed as\", \"profile\", \"results\" or \"option\". "
+                 "Call places by name, never \"the number one option\". Spoken forms: \"15 ringgit\", \"3 kilometres\", "
+                 "\"number 2\", \"9 am\". No symbols, markdown, emoji, lists or semicolons. The first step is one sentence "
+                 "of at most 15 words. A place is two calm sentences of about 25 to 40 words: what it is, then why it "
+                 "fits the request. Other steps are one to three sentences, at most 50 words. Even tone, no exclamation "
+                 "marks or hype words such as amazing or must-try, and not every step starting the same way. Claim a "
+                 "comparison (highest rated, cheapest, closest) only when it is in a place's compared facts.",
+}
+
+
+# Names the script's rules, so a saved script written under older rules is written again.
+def script_version() -> str:
+    rules = [INSTRUCTIONS, FIELDS, policy("tour_script")["compare"], wording("tour_compared")]
+    return hashlib.sha256(json.dumps(rules, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+
+
+def _schema(step_ids: list[str]) -> dict:
+    entry = {"type": "object", "additionalProperties": False, "required": ["id", *FIELDS],
+             "properties": {"id": {"type": "string", "enum": step_ids, "description": "The step this entry is for."},
+                            **{key: {"type": "string", "description": text} for key, text in FIELDS.items()}}}
+    return {"type": "object", "additionalProperties": False, "required": ["steps"],
+            "properties": {"steps": {"type": "array", "items": entry, "description": "One entry for every step id given."}}}
 
 
 def _feature_steps(map_data: dict) -> dict[str, dict]:
@@ -105,7 +131,26 @@ def tour_steps(map_data: dict | None, step_ids: list[str]) -> list[dict]:
             steps.append({"id": step_id, "kind": "closing", "facts": {}})
         if len(steps) >= MAX_STEPS:
             break
+    _compare([step["facts"] for step in steps if step["kind"] == "place"])
     return steps
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+# What each toured place leads in among the others, worked out here so the model never judges it.
+def _compare(places: list[dict]) -> None:
+    labels = wording("tour_compared")
+    for fact, ends in policy("tour_script")["compare"].items():
+        known = [facts for facts in places if _is_number(facts.get(fact))]
+        if len(known) < 2 or len({facts[fact] for facts in known}) < 2:
+            continue
+        for end in ends:
+            best = (max if end == "highest" else min)(facts[fact] for facts in known)
+            for facts in known:
+                if facts[fact] == best:
+                    facts.setdefault("compared", []).append(labels[fact][end])
 
 
 def _numbers(value: Any) -> set[str]:
@@ -159,35 +204,43 @@ def _tidy(text: str, limit: int, key: str = "caption") -> str:
     return cut + ("" if cut.endswith((".", "!", "?")) else "…")
 
 
-def checked_script(reply: dict | None, steps: list[dict], context: str) -> dict[str, dict]:
+def _entries(reply: dict | None) -> dict[str, dict]:
     written = (reply or {}).get("steps")
-    if not isinstance(written, dict):
-        return {}
+    if isinstance(written, list):
+        return {item["id"]: item for item in written if isinstance(item, dict) and isinstance(item.get("id"), str)}
+    return written if isinstance(written, dict) else {}
+
+
+def checked_script(reply: dict | None, steps: list[dict], context: str) -> dict[str, dict]:
+    return _checked(_entries(reply), steps, context)[0]
+
+
+def _checked(written: dict[str, dict], steps: list[dict], context: str) -> tuple[dict[str, dict], dict[str, str]]:
     shared = _numbers(context) | {str(number) for number in range(1, len(steps) + 1)}
     every_fact = _numbers([step["facts"] for step in steps])
-    script, summaries = {}, {}
+    script, summaries, problems = {}, {}, {}
     for step in steps:
         entry = written.get(step["id"])
-        if not isinstance(entry, dict):
-            continue
-        lines = {key: _tidy(entry[key], LIMITS[key], key) for key in LIMITS if isinstance(entry.get(key), str) and entry[key].strip()}
+        lines = {key: _tidy(entry[key], LIMITS[key], key) for key in LIMITS
+                 if isinstance(entry, dict) and isinstance(entry.get(key), str) and entry[key].strip()}
         if len(lines) < 3:
+            problems[step["id"]] = "missing its title, caption or narration"
             continue
         # The overview and closing sum up the whole tour, so they may use any step's facts.
         allowed = shared | (every_fact if step["kind"] in SUMMARY_KINDS else _numbers(step["facts"]))
         stated = {number.replace(",", "") for line in lines.values() for number in NUMBER.findall(line)}
         if not stated <= allowed:
-            print(f"Tour step {step['id']} dropped: numbers {sorted(stated - allowed)} are not in its facts", flush=True)
+            problems[step["id"]] = f"uses numbers not in its facts: {', '.join(sorted(stated - allowed))}"
             continue
         repeated = next((earlier for earlier, words in summaries.items()
                          if step["kind"] in SUMMARY_KINDS and _overlap(_content_words(lines["narration"]), words) >= REPEAT_OVERLAP), None)
         if repeated:
-            print(f"Tour step {step['id']} dropped: it repeats {repeated}", flush=True)
+            problems[step["id"]] = f"repeats step {repeated}"
             continue
         if step["kind"] in SUMMARY_KINDS:
             summaries[step["id"]] = _content_words(lines["narration"])
         script[step["id"]] = lines
-    return script
+    return script, problems
 
 
 # The overview and closing each have their own job; one that mostly repeats the other is dropped,
@@ -228,10 +281,23 @@ def write_tour_script(questions: list[str], answer: str, steps: list[dict], time
         "answer_shown_to_the_user": answer[:MAX_ANSWER_CHARACTERS],
         "steps": steps,
     }
-    try:
-        reply = call_llm(json.dumps(payload, ensure_ascii=False, default=str), INSTRUCTIONS, task="response",
-                         timeout_seconds=timeout_seconds)
-    except LLMServiceError as exc:
-        print(f"Tour script not written: {exc.user_message}", flush=True)
-        return {}
-    return checked_script(parse_json_object(reply), steps, " ".join([*questions, answer]))
+    settings, deadline = policy("tour_script"), time.monotonic() + timeout_seconds
+    context, written, script = " ".join([*questions, answer]), {}, {}
+    for attempt in range(1 + settings["retries"]):
+        try:
+            reply = call_llm(json.dumps(payload, ensure_ascii=False, default=str), INSTRUCTIONS, task="response",
+                             timeout_seconds=deadline - time.monotonic(), schema_name="tour_script",
+                             response_schema=_schema([step["id"] for step in payload["steps"]]))
+        except LLMServiceError as exc:
+            print(f"Tour script not written: {exc.user_message}", flush=True)
+            break
+        written.update(_entries(parse_json_object(reply)))
+        script, problems = _checked(written, steps, context)
+        if not problems:
+            break
+        print(f"Tour steps failed check {attempt + 1}: {problems}", flush=True)
+        if deadline - time.monotonic() < settings["retry_min_seconds"]:
+            break
+        payload = {**payload, "steps": [step for step in steps if step["id"] in problems], "fix": problems,
+                   "already_written": {step_id: lines["narration"] for step_id, lines in script.items()}}
+    return script

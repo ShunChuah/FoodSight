@@ -131,6 +131,7 @@ def call_llm(
     timeout_seconds: float | None = None,
     response_schema: dict | None = None,
     on_text: Callable[[str], None] | None = None,
+    schema_name: str | None = None,
 ) -> str | None:
     # on_text gets the reply so far while it streams.
     api_key = os.getenv("LLM_API_KEY", "").strip()
@@ -146,7 +147,7 @@ def call_llm(
             "LLM configuration."
         )
     payload, headers = _build_llm_request(
-        prompt, model, task=task, response_schema=response_schema, instructions=instructions,
+        prompt, model, task=task, response_schema=response_schema, instructions=instructions, schema_name=schema_name,
     )
     stream = on_text is not None and _get_llm_style() in {"responses", "chat"}
     if stream:
@@ -289,6 +290,7 @@ def _build_llm_request(
     task: LLMTask = "query",
     response_schema: dict | None = None,
     instructions: str | None = None,
+    schema_name: str | None = None,
 ) -> tuple[dict, dict[str, str]]:
     api_key = os.getenv("LLM_API_KEY", "").strip()
     style = _get_llm_style()
@@ -319,6 +321,8 @@ def _build_llm_request(
     if task == "query":
         _configure_query_request(payload, model, style, response_schema)
     else:
+        if response_schema and response_json:
+            _strict_format(payload, style, schema_name or "reply", response_schema)
         _configure_reasoning(payload, model, style, os.getenv("LLM_RESPONSE_REASONING_EFFORT", "low"))
     _mention_json_in_input(payload, style)
     return payload, headers
@@ -355,6 +359,13 @@ def _mention_json_in_input(payload: dict, style: str) -> None:
             user["content"] += "\n\nRespond with a JSON object."
 
 
+def _strict_format(payload: dict, style: str, name: str, schema: dict) -> None:
+    if style == "responses":
+        payload["text"] = {**payload.get("text", {}), "format": {"type": "json_schema", "name": name, "strict": True, "schema": schema}}
+    elif style == "chat":
+        payload["response_format"] = {"type": "json_schema", "json_schema": {"name": name, "strict": True, "schema": schema}}
+
+
 def _configure_query_request(payload: dict, model: str, style: str, response_schema: dict | None = None) -> None:
     configured_limit = os.getenv("LLM_QUERY_MAX_OUTPUT_TOKENS", "1024").strip()
     try:
@@ -369,14 +380,11 @@ def _configure_query_request(payload: dict, model: str, style: str, response_sch
     if effort not in REASONING_EFFORTS or not supports_minimal:
         effort = None
 
+    if structured:
+        _strict_format(payload, style, "cypher_generation", response_schema)
     if style == "responses":
         payload["max_output_tokens"] = token_limit
-        if structured:
-            payload["text"] = {"format": {
-                "type": "json_schema", "name": "cypher_generation",
-                "strict": True, "schema": response_schema,
-            }}
-        elif json_mode:
+        if json_mode and not structured:
             payload["text"] = {"format": {"type": "json_object"}}
         if effort:
             payload["reasoning"] = {"effort": effort}
@@ -384,13 +392,7 @@ def _configure_query_request(payload: dict, model: str, style: str, response_sch
             payload.setdefault("text", {})["verbosity"] = "low"
     else:
         payload["max_completion_tokens"] = token_limit
-        if structured:
-            payload["response_format"] = {
-                "type": "json_schema", "json_schema": {
-                    "name": "cypher_generation", "strict": True, "schema": response_schema,
-                },
-            }
-        elif json_mode:
+        if json_mode and not structured:
             payload["response_format"] = {"type": "json_object"}
         if effort:
             payload["reasoning_effort"] = effort

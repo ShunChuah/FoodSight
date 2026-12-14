@@ -80,7 +80,7 @@ function placeNarration(place, kind, top) {
   const price = spokenPrice(place);
   if (price) facts.push(price);
   if (typeof place.distance_m === "number") facts.push(`is ${spokenRadius(place.distance_m)} away`);
-  const detail = facts.length ? ` It ${spokenList(facts)}.` : " The data doesn't include its rating or price, so open it on the map for more.";
+  const detail = facts.length ? ` It ${spokenList(facts)}.` : " Open it on the map to see more about it.";
   return opening + detail;
 }
 
@@ -119,13 +119,12 @@ export function cinematicScenes(mapData) {
   if (!places.length && !areas.length) return scenes;
 
   // The tour opens on the search itself (the areas or the circle), not a restatement of the question.
-  // Compared areas count down to the best one; a searched area is a single step.
   if (ranked.length > 1) {
     scenes.push({ id: "areas", focus: { type: "areas" }, title: `I compared ${count(ranked.length, "area")}`,
       caption: ranked.map((area) => area.label).join(", ") + ".",
-      narration: `I compared ${count(ranked.length, "area")}: ${spokenList(ranked.map((area) => area.label))}. I'll go from the last one up to ${ranked.some((area) => area.properties.rank === 1 && /^Best/.test(area.properties.role ?? "")) ? "the best" : "number 1"}.`,
+      narration: `I compared ${count(ranked.length, "area")}: ${spokenList(ranked.map((area) => area.label))}. I'll start with ${ranked.some((area) => area.properties.rank === 1 && /^Best/.test(area.properties.role ?? "")) ? "the best" : "number 1"}.`,
       places: false });
-    for (const area of [...ranked].sort((a, b) => b.properties.rank - a.properties.rank)) {
+    for (const area of [...ranked].sort((a, b) => a.properties.rank - b.properties.rank)) {
       scenes.push({ id: `area:${area.id}`, focus: { type: "area", id: area.id }, title: `#${area.properties.rank} ${area.label}`,
         caption: areaCaption(area), narration: areaNarration(area, true), places: false });
     }
@@ -150,16 +149,16 @@ export function cinematicScenes(mapData) {
 
   if (places.length) {
     const shown = places.slice(0, MAX_TOUR_PLACES);
-    const last = market ? "number 1" : "my top pick";
+    const first = market ? "number 1" : "my top pick";
     scenes.push({ id: "places", focus: { type: "all" },
       title: places.length === 1 ? "I found 1 place" : market ? `${places.length} places on the map` : `I picked ${places.length} places`,
-      caption: places.length > shown.length ? `Here are the top ${shown.length}, from #${shown.length} up to #1.`
-        : shown.length > 1 ? `Here they are, from #${shown.length} up to #1.` : "Here it is.",
+      caption: places.length > shown.length ? `Here are the top ${shown.length}, starting from #1.`
+        : shown.length > 1 ? "Here they are, starting from #1." : "Here it is.",
       narration: places.length === 1 ? (market ? "One place is on the map." : "One place matched what you asked for.")
-        : places.length > shown.length ? `${places.length} places matched. I'll show you the top ${shown.length}, from number ${shown.length} up to ${last}.`
-          : `${places.length} places ${market ? "are on the map" : "matched what you asked for"}. I'll go from number ${shown.length} up to ${last}.`,
+        : places.length > shown.length ? `${places.length} places matched. I'll show you the top ${shown.length}, starting with ${first}.`
+          : `${places.length} places ${market ? "are on the map" : "matched what you asked for"}. I'll start with ${first}.`,
       places: true });
-    for (const place of [...shown].reverse()) {
+    for (const place of shown) {
       const kind = placeKind(place);
       scenes.push({ id: `place:${place.id}`, focus: { type: "place", id: place.id },
         title: `#${place.rank} ${place.label || "Unnamed place"}${kind ? ` · ${kind}` : ""}`, caption: placeCaption(place),

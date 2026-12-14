@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, selectinload
 from ..auth.backend import current_user
 from ..auth.models import User
 from ..rate_limit import chat_limiter, limit_chat
-from ..services.insight_generation.tour_script import tour_kind, tour_steps, write_tour_script
+from ..services.insight_generation.tour_script import script_version, tour_kind, tour_steps, write_tour_script
 from ..database import get_db
 from ..model import (
     ChatHistory,
@@ -606,7 +606,8 @@ def get_tour_script(
     if not message:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=user_response("interface.chat_not_found"))
     saved = db.get(ChatMessageTour, message_id)
-    if saved and set(payload.steps) <= set(saved.data.get("requested", [])):
+    version = script_version()
+    if saved and saved.data.get("version") == version and set(payload.steps) <= set(saved.data.get("requested", [])):
         return TourScriptRead(steps=saved.data.get("steps", {}), source="saved")
     # Each new script is one model call, so it counts towards the chat limit.
     if chat_limiter.hit(f"user:{user.id}"):
@@ -623,7 +624,7 @@ def get_tour_script(
     script = write_tour_script(list(questions), message.content, steps, tour=tour_kind(map_data) or "picks")
     if not script:
         return TourScriptRead(source="none")
-    data = {"requested": list(dict.fromkeys(payload.steps)), "steps": script}
+    data = {"requested": list(dict.fromkeys(payload.steps)), "steps": script, "version": version}
     if saved:
         saved.data = data
     else:
