@@ -7,9 +7,10 @@ from typing import Literal
 
 from ..shared.config import policy
 from ..shared.text import contains_phrase, normalize_query_text
-from .coverage import OutsidePlace, outside_place
-from .cypher_generation import load_vocabulary
-from .proximity import explicit_radius_meters, extract_explicit_location
+from .coverage import OutsidePlace
+from .cypher_generation import load_vocabulary, whole_city
+from .gazetteer import is_place, outside_place
+from .proximity import explicit_radius_meters, place_phrases
 
 LocationKind = Literal["near_user", "named", "outside", "anywhere"]
 POSITION_MODES = ("radius_search", "nearest_search", "walking_proxy", "distance_measurement")
@@ -35,23 +36,40 @@ def resolve_location(question: str) -> Location:
     text = question
     for pattern, replacement in NEAR_PHRASES:
         text = pattern.sub(replacement, text)
-    outside = outside_place(text)
-    if outside:
-        return Location("outside", outside.name, outside, text)
-
     normalized = normalize_query_text(text)
     modes = policy("proximity")["modes"]
     terms = {term for mode in POSITION_MODES for term in modes.get(mode, {}).get("terms", [])}
     near_user = contains_phrase(normalized, USER_POSITION_TERMS)
-    named = extract_explicit_location(text)
-    if named and contains_phrase(normalize_query_text(named), terms | USER_POSITION_TERMS):
-        named = None
-    if named and not near_user:
+    phrases = [phrase for phrase in place_phrases(text)
+               if not _starts_with(normalize_query_text(phrase), terms | USER_POSITION_TERMS)]
+    named = named_place(phrases)
+    # Answered before any LLM call only when every known place of exactly that name is outside the city.
+    outside = outside_place(named) if named else None
+    if outside:
+        return Location("outside", outside.name, outside, text)
+    # A place the lookup does not know is still a place: the query model reads it, the user is not asked for GPS.
+    if phrases and not near_user:
         return Location("named", named, text=text)
     if near_user or (contains_phrase(normalized, terms) and not _about_nearby_places(normalized)) \
             or explicit_radius_meters(normalized) is not None:
         return Location("near_user", named, text=text)
     return Location(text=text)
+
+
+def _starts_with(text: str, terms: set[str]) -> bool:
+    return any(text == term or text.startswith(term + " ") for term in terms)
+
+
+def named_place(phrases: list[str]) -> str | None:
+    limit = policy("gazetteer")["max_name_words"]
+    for guess in (False, True):
+        for phrase in phrases:
+            tokens = phrase.split()[:limit]
+            for end in range(len(tokens), 0, -1):
+                span = " ".join(tokens[:end]).strip(" '’&/-")
+                if span and (whole_city(span) or is_place(span, guess)):
+                    return span
+    return None
 
 
 # "offices nearby" or "near a university" is about NearbyPlace kinds (categories.json), not the user's position.

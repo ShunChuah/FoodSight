@@ -1,0 +1,269 @@
+"""FR-50: where a typed place name is: graph areas, then graph landmarks, then OpenStreetMap."""
+
+import difflib
+import json
+import math
+import re
+from dataclasses import dataclass, replace
+from functools import lru_cache
+from pathlib import Path
+
+from ..shared.config import policy
+from ..shared.neo4j import execute_cypher
+from .coverage import OutsidePlace, short_area
+
+KNOWLEDGE = Path(__file__).resolve().parents[2] / "knowledge_graph"
+OSM_PATH = KNOWLEDGE / "osm_places.json"
+CITY_BOUNDARY = "MATCH (c:City) WHERE c.boundary_geojson IS NOT NULL RETURN c.boundary_geojson AS boundary LIMIT 1"
+AREA_BOUNDARIES = ("MATCH (a:Area) WHERE a.boundary_geojson IS NOT NULL "
+                   "RETURN a.name AS name, a.boundary_geojson AS boundary")
+LANDMARKS = ("MATCH (n:NearbyPlace) WHERE n.name IS NOT NULL AND n.latitude IS NOT NULL AND n.longitude IS NOT NULL "
+             "RETURN n.name AS name, n.kind AS kind, n.latitude AS latitude, n.longitude AS longitude")
+KM_PER_DEGREE = 111.32
+SOURCES = ("area", "landmark", "map")
+
+
+@dataclass(frozen=True)
+class Place:
+    name: str
+    kind: str
+    latitude: float
+    longitude: float
+    inside: bool | None = None   # inside the city; None when its boundary cannot be read
+    area: str | None = None
+    nearby: tuple[str, ...] = ()
+    source: str = "map"
+
+
+def _settings() -> dict:
+    return policy("gazetteer")
+
+
+# Lowercase words, short forms written out and codes split ("Tmn. SS15" -> taman ss 15).
+def words(text: str) -> tuple[str, ...]:
+    spaced = re.sub(r"(?<=[a-z])(?=\d)|(?<=\d)(?=[a-z])", " ", str(text or "").casefold())
+    short = _settings()["abbreviations"]
+    return tuple(short.get(word, word) for word in re.findall(r"[a-z0-9]+", spaced))
+
+
+def _rings(geojson: str) -> list[list[list[float]]]:
+    shape = json.loads(geojson)
+    polygons = shape["coordinates"] if shape.get("type") == "MultiPolygon" else [shape["coordinates"]]
+    return [polygon[0] for polygon in polygons if polygon]
+
+
+_BOUNDARIES: dict = {}
+
+
+def _boundaries() -> dict:
+    if not _BOUNDARIES:
+        city = execute_cypher(CITY_BOUNDARY, {}, timeout_seconds=10, purpose="city boundary")
+        areas = execute_cypher(AREA_BOUNDARIES, {}, timeout_seconds=10, purpose="area boundaries")
+        if city.status == "success" and city.records and areas.status == "success":
+            _BOUNDARIES.update(city=_rings(city.records[0]["boundary"]),
+                               areas=[(row["name"], _rings(row["boundary"])) for row in areas.records])
+    return _BOUNDARIES
+
+
+def _area_names(name: str) -> list[str]:
+    code, _, rest = str(name).partition(" (")
+    return list(dict.fromkeys([name, code, *(part.strip() for part in rest.rstrip(")").split(",") if part.strip())]))
+
+
+def _centre(rings: list) -> tuple[float, float]:
+    points = max(rings, key=len) if rings else []
+    if not points:
+        return 0.0, 0.0
+    return sum(p[1] for p in points) / len(points), sum(p[0] for p in points) / len(points)
+
+
+@lru_cache(maxsize=1)
+def _file_rows() -> tuple[dict, ...]:
+    if not OSM_PATH.exists():
+        return ()
+    return tuple({"name": name, "type": place["type"], "lat": place["lat"], "lon": place["lon"],
+                  "source": "map"}
+                 for place in json.loads(OSM_PATH.read_text(encoding="utf-8"))["places"]
+                 for name in [place["name"], *place.get("alt", [])])
+
+
+_GRAPH_ROWS: list = []
+
+
+def _graph_rows() -> list[dict]:
+    if not _GRAPH_ROWS:
+        bounds = _boundaries()
+        found = execute_cypher(LANDMARKS, {}, timeout_seconds=10, purpose="landmarks")
+        if bounds and found.status == "success":
+            for area, rings in bounds["areas"]:
+                lat, lon = _centre(rings)
+                _GRAPH_ROWS.extend({"name": name, "type": "area", "lat": lat, "lon": lon,
+                                    "source": "area", "area": area} for name in _area_names(area))
+            _GRAPH_ROWS.extend({"name": row["name"], "type": row.get("kind") or "landmark",
+                                "lat": row["latitude"], "lon": row["longitude"], "source": "landmark"}
+                               for row in found.records)
+    return _GRAPH_ROWS
+
+
+_KEYED: dict = {}
+
+
+def _entries() -> tuple[tuple[tuple[str, ...], dict], ...]:
+    graph, files = _graph_rows(), _file_rows()
+    if _KEYED.get("graph") is not graph or _KEYED.get("size") != len(graph) or _KEYED.get("files") is not files:
+        _KEYED.update(graph=graph, size=len(graph), files=files,
+                      entries=tuple((words(row["name"]), row) for row in (*graph, *files)))
+    return _KEYED["entries"]
+
+
+def _within(longer: tuple[str, ...], wanted: tuple[str, ...]) -> bool:
+    return any(longer[start:start + len(wanted)] == wanted for start in range(len(longer) - len(wanted) + 1))
+
+
+def _rank(row: dict) -> int:
+    return SOURCES.index(row.get("source", "map"))
+
+
+def _kind_word(wanted: tuple[str, ...]) -> tuple[str | None, tuple[str, ...]]:
+    for kind, kind_words in _settings()["kind_words"].items():
+        bare = tuple(word for word in wanted if word not in kind_words)
+        if bare and bare != wanted:
+            return kind, bare
+    return None, wanted
+
+
+# A typo ("Kota Damansra"): close names among graph areas and landmarks only; the map has too many near-twins.
+def _close(wanted: tuple[str, ...], entries: tuple) -> list[dict]:
+    values = _settings()
+    text = " ".join(wanted)
+    if len(text) < values["fuzzy_min_length"]:
+        return []
+    numbers = [word for word in wanted if word.isdigit()]
+    keys = {}
+    for key, row in entries:
+        if row.get("source") in ("area", "landmark") and [word for word in key if word.isdigit()] == numbers:
+            keys.setdefault(" ".join(key), []).append(row)
+    matches = difflib.get_close_matches(text, list(keys), n=values["max_candidates"], cutoff=values["fuzzy_cutoff"])
+    return [{**row, "guess": True} for match in matches for row in sorted(keys[match], key=_rank)]
+
+
+def _matching(wanted: tuple[str, ...], exact_only: bool, entries: tuple, kind: str | None = None) -> list[dict]:
+    if kind:
+        entries = tuple((key, row) for key, row in entries if row.get("type") == kind)
+    exact = [row for key, row in entries if key == wanted]
+    # The city's own area of that exact name is the one meant ("Section 13" is PJ's, not Shah Alam's).
+    own = [row for row in exact if row.get("source") == "area"]
+    if own:
+        return own
+    if exact or exact_only:
+        return sorted(exact, key=_rank)
+    held = [(len(key), _rank(row), index, row) for index, (key, row) in enumerate(entries) if _within(key, wanted)]
+    return [row for *_, row in sorted(held, key=lambda item: item[:3])]
+
+
+def _rows(name: str, exact_only: bool = False, guess: bool = True) -> list[dict]:
+    wanted = words(name)
+    if not wanted:
+        return []
+    # A name with no word of two letters ("1U") is found only whole: inside a longer name it is a code ("1 U8/12A").
+    exact_only = exact_only or not any(sum(char.isalpha() for char in word) >= 2 for word in wanted)
+    entries = _entries()
+    found = _matching(wanted, exact_only, entries)
+    if found or exact_only:
+        return found
+    kind, bare = _kind_word(wanted)
+    if kind:
+        found = _matching(bare, False, entries, kind) or _matching(bare, False, entries)
+        if found:
+            return found
+    return _close(wanted, entries) if guess else []
+
+
+def _inside(longitude: float, latitude: float, rings: list) -> bool:
+    hit = False
+    for ring in rings:
+        for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1]):
+            if (y1 > latitude) != (y2 > latitude) and longitude < (x2 - x1) * (latitude - y1) / (y2 - y1) + x1:
+                hit = not hit
+    return hit
+
+
+def _km(longitude: float, latitude: float, rings: list) -> float:
+    scale = math.cos(math.radians(latitude))
+    return min(math.hypot((x - longitude) * scale, y - latitude) for ring in rings for x, y in ring) * KM_PER_DEGREE
+
+
+def _placed(row: dict) -> Place:
+    place = Place(str(row["name"]).strip(), str(row.get("type") or ""),
+                  float(row["lat"]), float(row["lon"]), source=row.get("source", "map"))
+    if row.get("area"):
+        return replace(place, inside=True, area=row["area"])
+    bounds = _boundaries()
+    if not bounds:
+        return place
+    lon, lat = place.longitude, place.latitude
+    if _inside(lon, lat, bounds["city"]):
+        area = next((name for name, rings in bounds["areas"] if _inside(lon, lat, rings)), None)
+        return replace(place, inside=True, area=area)
+    closest = sorted(bounds["areas"], key=lambda item: _km(lon, lat, item[1]))
+    nearby = tuple(dict.fromkeys(short_area(name) for name, _ in closest))[:_settings()["nearby_areas"]]
+    return replace(place, inside=False, nearby=nearby)
+
+
+def places_called(name: str, exact_only: bool = False, guess: bool = True) -> list[Place]:
+    found: dict[tuple, Place] = {}
+    for row in _rows(name, exact_only, guess):
+        place = _placed(row)
+        # A spelling guess may find a place in the city, never prove one is outside it.
+        if row.get("guess") and place.inside is not True:
+            continue
+        found.setdefault((words(place.name), place.area), place)
+        if len(found) >= _settings()["max_candidates"]:
+            break
+    return list(found.values())
+
+
+def is_place(name: str, guess: bool = False) -> bool:
+    wanted = words(name)
+    short = len(wanted) == 1 and len(wanted[0]) < _settings()["fuzzy_min_length"]
+    return bool(wanted) and bool(places_called(name, exact_only=short, guess=guess))
+
+
+def area_names() -> list[str]:
+    return list(dict.fromkeys(row["area"] for row in _graph_rows() if row.get("area")))
+
+
+def areas_named(name: str) -> list[str]:
+    wanted = words(name)
+    return list(dict.fromkeys(row["area"] for row in _graph_rows() if row.get("area") and words(row["name"]) == wanted))
+
+
+def known_area(name: str, timeout_seconds: float | None = None) -> bool | None:
+    wanted = words(name)
+    areas = [key for key, row in _entries() if row.get("source") == "area"]
+    if not wanted or not areas:
+        return None
+    return any(_within(key, wanted) for key in areas)
+
+
+def outside_place(name: str, timeout_seconds: float | None = None) -> OutsidePlace | None:
+    if known_area(name, timeout_seconds) is not False:
+        return None
+    places = places_called(name, exact_only=True)
+    if not places or not all(place.inside is False for place in places):
+        return None
+    return OutsidePlace(" ".join(str(name).split()), places[0].nearby)
+
+
+def describe(places: list[Place]) -> str:
+    lines = []
+    for place in places:
+        where = f"{place.name} ({place.kind})" if place.kind else place.name
+        if place.inside:
+            area = f", in the area \"{place.area}\"" if place.area else ""
+            lines.append(f"- {where}: inside {policy('coverage')['city']}{area}")
+        elif place.inside is False:
+            lines.append(f"- {where}: outside {policy('coverage')['city']}; closest areas: {', '.join(place.nearby)}")
+        else:
+            lines.append(f"- {where}")
+    return "\n".join(lines)

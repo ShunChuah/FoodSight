@@ -7,6 +7,12 @@
     "hours": "Today {hours}",
     "hotspot": "{count} restaurants"
   },
+  "tour_compared": {
+    "average_rating": {"highest": "the highest rating of the places shown"},
+    "review_count": {"highest": "the most reviews of the places shown"},
+    "average_price": {"lowest": "the lowest price of the places shown", "highest": "the highest price of the places shown"},
+    "distance_m": {"lowest": "the closest of the places shown"}
+  },
   "maps": {
     "missing_coordinates": "I found some places, but I don’t know exactly where they are, so I can’t show them on the map.",
     "partial_coordinates": "A few places don’t have an exact location, so they aren’t shown on the map.",
@@ -44,16 +50,25 @@
   },
   "coverage": {
     "outside_nearby": "Sorry, I only know food and drink places in {city} for now, so I can’t look in {place}. The closest areas I cover are {areas}. Tap one below to search there, or tell me another area in PJ.",
-    "outside_far": "Sorry, I only know food and drink places in {city} for now, so I can’t look in {place}. If you’re ever in PJ, {areas} have lots of places to eat. Tap one below to search there, or tell me another area in PJ."
+    "outside_far": "Sorry, I only know food and drink places in {city} for now, so I can’t look in {place}. If you’re ever in PJ, {areas} have lots of places to eat. Tap one below to search there, or tell me another area in PJ.",
+    "outside_branch": "Sorry, I only know food and drink places in {city} for now, so I can’t look in {asked}. In PJ, {place} is in {areas}. Tap one below to see it.",
+    "branch_reply": "{place} in {area}"
   },
   "clarify": {
     "conflict": "One place can't be all of that. Which matters most to you?",
+    "several_branches": "I found a few places with that name. Which one do you mean?",
     "vague_place": "Which {kind} do you mean?",
     "broad_area": "{place} covers a few neighbourhoods. Which one do you mean?",
     "whole_area": "All of {place}",
     "no_match_anywhere": "Sorry, no place in Petaling Jaya matches all of that. Try leaving out one of your wishes.",
-    "unknown_place": "I couldn't find that restaurant. What is it called, and which area is it in?",
-    "did_you_mean": "I couldn't find that exact restaurant. Did you mean one of these?"
+    "unknown_place": "I couldn't find {place} in {city}. It may not be in my data, or the name may be spelt differently. Which restaurant do you mean?",
+    "did_you_mean": "I couldn't find that exact restaurant. Did you mean one of these?",
+    "unknown_area": "I couldn't find an area called “{place}” in {city}, which is the area I cover. Which area should I look in?",
+    "unknown_area_unnamed": "I couldn't find that area in {city}, which is the area I cover. Which area should I look in?",
+    "which_place": "Which {place} do you mean?",
+    "place_in_area": "{place} is part of {area}, so I searched there.",
+    "branch_elsewhere": "I couldn't find {place} in {asked}. In {city}, {place} is in {areas}.",
+    "branches_elsewhere": "I couldn't find {place} in {asked}. {place} has {count} branches in {city}; the closest are in {areas}."
   },
   "follow_up": {
     "none_of_shown": "None of the places I just showed match that. Ask me to search the whole area for it instead."
@@ -66,10 +81,15 @@
     "decline": "Sorry, I don't recommend pubs, bars or places for drinking alcohol, as drinking isn't good for your health. How about a cafe, a dessert place or a supper spot instead?"
   },
   "analyst": {
-    "at_a_glance": "At a glance",
+    "at_a_glance": "Key facts",
     "residents_focus": "residents per restaurant",
     "residents_table": "| Area | Restaurants | Residents | Residents per restaurant |",
     "residents_pj": "Across PJ, there are about {count} residents per restaurant.",
+    "residents_label": "Residents",
+    "residents_fact": "about {count} living here, {per} per restaurant (PJ: {pj})",
+    "residents_row": "Residents per restaurant",
+    "demand_label": "Demand",
+    "demand_fact": "{level}, judged from diner reviews, residents and nearby offices, schools and malls",
     "recommendation": "My recommendation",
     "stands_out": "What stands out",
     "differs": "Where {where} differs from PJ",
@@ -107,8 +127,7 @@
     "signal_in_line": "In line with PJ",
     "tone_praise": "Praise",
     "tone_complaint": "Complaint",
-    "tone_mixed": "Mixed",
-    "landscape_others": "Other areas worth a look"
+    "tone_mixed": "Mixed"
   },
   "landscape": {
     "levels": [
@@ -143,7 +162,6 @@
     },
     "measures": {
       "reviews_per_restaurant": "Google reviews per place (diner traffic)",
-      "residents_per_restaurant": "Residents per place (estimated)",
       "demand_ratio": "Demand (diners, residents and nearby offices, schools and malls)",
       "late_share": "Places open after {time}",
       "lunch_share": "Places open at {time} (lunch)",

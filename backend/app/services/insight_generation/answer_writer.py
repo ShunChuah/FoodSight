@@ -133,10 +133,10 @@ def _answer(user_query: str, retrieval: RetrievalResult, conversation_context: s
             prompt, ANSWER_INSTRUCTIONS + "\n\n" + output_format, deadline,
             lambda payload: _render_model_answer(
                 supported_claims(_with_opening(_checked_payload(payload, known)), rows, dish),
-                rows, card, user_query, compare, noted=bool(note)),
+                rows, card, user_query, compare, note=note or ""),
             lambda payload: _render_model_answer(
                 supported_claims(_with_opening(_checked_payload(payload, known, streaming=True)), rows, dish),
-                rows if card else _described_rows(payload, rows), card, user_query, compare, noted=bool(note)),
+                rows if card else _described_rows(payload, rows), card, user_query, compare, note=note or ""),
             note, on_answer)
         if answer is None:
             return AnswerResult(status="fallback", text=fallback, places=places)

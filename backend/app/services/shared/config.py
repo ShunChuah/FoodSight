@@ -67,9 +67,17 @@ def _validate(data: dict) -> None:
         raise ValueError("coverage.city must name a supported city")
     if not _names(coverage["popular_areas"]):
         raise ValueError("coverage.popular_areas must list area names")
-    for region in coverage["outside_places"]:
-        if not _names(region["places"]) or ("nearby_areas" in region and not _names(region["nearby_areas"])):
-            raise ValueError("coverage.outside_places need places, and nearby_areas when given, as lists of names")
+    gazetteer = settings["gazetteer"]
+    if not all(isinstance(short, str) and isinstance(full, str) for short, full in gazetteer["abbreviations"].items()):
+        raise ValueError("gazetteer.abbreviations must map short forms to words")
+    for key in ("max_candidates", "max_name_words", "nearby_areas", "fuzzy_min_length"):
+        if not _positive_int(gazetteer[key]):
+            raise ValueError(f"gazetteer.{key} must be a positive integer")
+    if not all(isinstance(kind, str) and _names(kind_words) for kind, kind_words in gazetteer["kind_words"].items()):
+        raise ValueError("gazetteer.kind_words must list words for each kind")
+    cutoff = gazetteer["fuzzy_cutoff"]
+    if isinstance(cutoff, bool) or not isinstance(cutoff, (int, float)) or not 0 < cutoff < 1:
+        raise ValueError("gazetteer.fuzzy_cutoff must be between 0 and 1")
 
     alternatives = settings["alternatives"]
     if not isinstance(alternatives["enabled"], bool):
@@ -109,6 +117,14 @@ def _validate(data: dict) -> None:
         raise ValueError("proximity mode terms must be nonempty strings")
     if not 1 <= modes["nearest_search"]["default_limit"] <= limits["maximum_limit"]:
         raise ValueError("nearest_search.default_limit must fit result bounds")
+
+    tour = settings["tour_script"]
+    if not all(isinstance(ends, list) and ends and set(ends) <= {"highest", "lowest"} for ends in tour["compare"].values()):
+        raise ValueError("tour_script.compare must list highest and/or lowest for each fact")
+    if isinstance(tour["retries"], bool) or not isinstance(tour["retries"], int) or not 0 <= tour["retries"] <= 2:
+        raise ValueError("tour_script.retries must be 0, 1 or 2")
+    if not _positive_int(tour["retry_min_seconds"]):
+        raise ValueError("tour_script.retry_min_seconds must be a positive integer")
 
     minimum = settings["ranking"].get("rated_minimum_reviews", 0)
     if isinstance(minimum, bool) or not isinstance(minimum, int) or minimum < 0:

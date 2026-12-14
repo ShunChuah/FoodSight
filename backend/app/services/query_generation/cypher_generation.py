@@ -5,15 +5,15 @@ import json
 import os
 import re
 from dataclasses import dataclass
-from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 from time import perf_counter
 from typing import Any
 
 from ...contracts import QueryPlan
+from ..insight_generation import opening_hours
 from ..shared.cache import QUERY_REPLIES
-from ..shared.config import app_timezone, policy
+from ..shared.config import policy
 from ..shared.diagnostics import kg_debug, log_timing
 from ..shared.llm import LLMServiceError, call_llm, parse_json_object
 from ..shared.messages import response
@@ -73,7 +73,8 @@ INTENT_SCHEMA = {
         "areas": {"type": "array", "items": {"type": "string"},
                   "description": "Every area, section or neighbourhood the user names, as written (\"SS2\", "
                                  "\"Damansara\", \"Uptown\") but with Section as Seksyen (\"Seksyen 17\"), for "
-                                 "any question; [] when they name none or mean all of "
+                                 "any question, also one written straight after a restaurant (\"sushi king ss2\" = "
+                                 "[\"ss2\"]); [] when they name none or mean all of "
                                  "PJ. A mall or other landmark goes in near, a restaurant in places."},
         "objective": {"type": "string", "enum": STUDY_OBJECTIVES},
         "price_position": {"type": "string", "enum": PRICE_POSITIONS,
@@ -262,6 +263,8 @@ class CypherResult:
     chat_title: str | None = None
     # The model's own judgement that the question is about food or drink; an explanation needs it.
     food: bool = True
+    areas: tuple[str, ...] = ()
+    places: tuple[tuple[str, ...], ...] = ()
 
 
 # Prompt files are read once per process: restart the backend after editing them.
@@ -606,6 +609,7 @@ def question_prompt(
     want_title: bool = False,
     may_clarify: bool = True,
     chat_state: str = "",
+    place_facts: str = "",
 ) -> str:
     parts = []
     if conversation_context and conversation_context != "No previous conversation.":
@@ -622,7 +626,9 @@ def question_prompt(
     else:
         parts.append("The user's position is not available: never use $latitude, $longitude or a distance filter.")
     # The day only, so a cached reply lasts the whole day.
-    parts.append(f"Today is {WEEKDAY_NAMES[datetime.now(app_timezone()).weekday()].capitalize()}.")
+    if place_facts:
+        parts.append(place_facts)
+    parts.append(f"Today is {WEEKDAY_NAMES[opening_hours.now_local().weekday()].capitalize()}.")
     parts.append(f"Latest question (answer this one; whatever it says replaces anything earlier): {question}")
     if not may_clarify:
         parts.append(NO_SECOND_QUESTION)
@@ -644,10 +650,11 @@ def generate_cypher(
     want_title: bool = False,
     may_clarify: bool = True,
     chat_state: str = "",
+    place_facts: str = "",
 ) -> CypherResult:
     started_at = perf_counter()
     result = _generate(question, conversation_context, location_context, deadline, previous, want_title, may_clarify,
-                       chat_state)
+                       chat_state, place_facts)
     log_timing("cypher.generation", started_at, status=result.status, retry=bool(previous))
     return result
 
@@ -656,9 +663,9 @@ CACHED_STATUSES = ("success", "clarify", "explain", "cannot_answer")
 
 
 def _generate(question, conversation_context, location_context, deadline, previous, want_title,
-              may_clarify=True, chat_state="") -> CypherResult:
+              may_clarify=True, chat_state="", place_facts="") -> CypherResult:
     prompt = question_prompt(question, conversation_context, location_context, previous, want_title, may_clarify,
-                             chat_state)
+                             chat_state, place_facts)
     # Only first attempts are cached: a retry's prompt carries the rejected query.
     raw = QUERY_REPLIES.get(prompt, want_title) if not previous else None
     if raw is None:
@@ -721,8 +728,10 @@ def _read_reply(raw, question, conversation_context, location_context, want_titl
     if action == "explain" and reply:
         return CypherResult("explain", reply=reply, chat_title=title, food=payload.get("food_or_drink") is not False)
     if action != "query" or not payload["cypher"].strip():
+        named = normalised_intent(payload.get("intent") if isinstance(payload.get("intent"), dict) else None)
         return CypherResult("cannot_answer", reply=reply or None, options=options if action == "decline" else (),
-                            chat_title=title)
+                            chat_title=title, areas=tuple(named["areas"]),
+                            places=tuple(tuple(words) for words in named["places"]))
 
     cypher = repair_cypher(clean_cypher(payload["cypher"]))
     parameters = {
@@ -734,7 +743,7 @@ def _read_reply(raw, question, conversation_context, location_context, want_titl
     coordinates = coordinates_from_context(location_context)
     if coordinates:
         parameters.update(coordinates)
-    cypher, parameters = apply_defaults(cypher, parameters, question, conversation_context)
+    cypher, parameters = lift_area_names(*apply_defaults(cypher, parameters, question, conversation_context))
     if NAME_LABEL.search(payload["cypher"]) or "replace(replace(replace(" in cypher:
         parameters = _apostrophe_free_words(parameters, cypher)
     kg_debug("Cypher (unvalidated)", {"cypher": cypher, "parameters": parameters})
@@ -761,6 +770,23 @@ def _read_reply(raw, question, conversation_context, location_context, want_titl
     # An unclear question answered by its safe default offers the other readings as quick replies.
     return CypherResult("success", plan=plan, cypher=cypher, chat_title=title, details=details,
                         options=options if ambiguity == "unclear" else ())
+
+
+# An area name written into the query becomes a parameter, so area checks and wider searches can swap it.
+def lift_area_names(cypher: str, parameters: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    parameters = dict(parameters)
+
+    def lifted(value: str) -> str:
+        name = f"area_name_{len([key for key in parameters if key.startswith('area_name_')]) + 1}"
+        parameters[name] = value
+        return f"${name}"
+
+    cypher = re.sub(r"\(\s*(\w+)\s*:\s*Area\s*\{\s*name\s*:\s*'([^']*)'\s*\}\s*\)",
+                    lambda match: f"({match.group(1)}:Area {{name: {lifted(match.group(2))}}})", cypher)
+    for variable in set(re.findall(r"\(\s*(\w+)\s*:\s*Area\b", cypher)):
+        cypher = re.sub(rf"\b{re.escape(variable)}\.name\s*=\s*'([^']*)'",
+                        lambda match: f"{variable}.name = {lifted(match.group(1))}", cypher)
+    return cypher, parameters
 
 
 def apply_defaults(cypher: str, parameters: dict[str, Any], question: str,
@@ -950,7 +976,7 @@ def normalised_intent(intent: dict[str, Any] | None, business: bool = True) -> d
     if intent["mix_by"] == "residents" and intent["analysis"] == "mix":
         intent["analysis"] = "compare_areas"
     # Today's weekday from the model means today.
-    if intent["day"] == WEEKDAY_NAMES[datetime.now(app_timezone()).weekday()]:
+    if intent["day"] == WEEKDAY_NAMES[opening_hours.now_local().weekday()]:
         intent["day"] = "today"
     time = str(intent.get("time") or "").strip().lower()
     clock = CLOCK_VALUE.fullmatch(time)
@@ -1138,7 +1164,8 @@ def _without_junk_patterns(cypher: str) -> str:
     return DOUBLED_VARIABLE.sub(r"\1", cypher)
 
 
-NAME_LABEL = re.compile(r"toLower\(\s*(\w+\.name\s*\+\s*' '\s*\+\s*coalesce\(\s*\w+\.name\s*,\s*''\s*\))\s*\)")
+NAME_LABEL = re.compile(
+    r"toLower\(\s*(\w+\.name\s*\+\s*' '\s*\+\s*(?:coalesce\(\s*\w+\.name\s*,\s*''\s*\)|\w+\.name))\s*\)")
 APOSTROPHES = ("'", "\u2019", " ")
 
 

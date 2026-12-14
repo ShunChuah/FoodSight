@@ -174,9 +174,7 @@ STAND_IN_SEARCH = (
 TEXT_MATCH = r"\s*(?:CONTAINS|STARTS\s+WITH|ENDS\s+WITH|=~)\s*'[^']"
 
 
-# "toLower(coalesce(r.name, '')) CONTAINS 'michelin'", or review text searched for it: free text matched against a
-# word written into the query. Names and dishes the user gives always arrive as parameters, so a written word is a
-# guessed stand-in for a fact the graph does not hold.
+# Free text matched against a word written into the query ("michelin"): a stand-in for a fact the graph lacks.
 def _searches_text_for_a_word(cypher: str, variable_labels: dict[str, str]) -> bool:
     for variable, label in variable_labels.items():
         v = re.escape(variable)

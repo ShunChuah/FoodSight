@@ -80,33 +80,19 @@ def _time_words() -> str:
     return "".join(f"{re.escape(word)}|" for word in policy("proximity").get("time_words", []))
 
 
-def extract_explicit_location(user_query: str) -> str | None:
-    match = re.search(
-        (
-            r"\b(?:near|in|at|around|within|close to)\s+"
-            # "at midnight" or "at 10pm" is a time, so the place is looked for further on.
-            rf"(?!(?:{_time_words()}\d{{1,2}}(?::\d{{2}})?\s*(?:am|pm)|\d{{1,2}}:\d{{2}})\b)"
-            r"([a-z0-9][a-z0-9 .,'-]{1,80}?)"
-            r"(?=\s+(?:for|with|under|below|above|that|serving|open|"
-            r"by|ranked|sorted|ordered|compared|versus|vs|than|and|or|but|which|who|"
-            r"target|targets|serve|serves|offer|offers|have|has|are|is|do|does|"
-            # Chat fillers and times after the place: "in ss2 pls", "in SS2 tonight lah".
-            r"pls|please|plz|lah|leh|ah|tonight|today|tomorrow|now|near|nearby)\b|[?!.,]|\s*[^\w\s.,'-]|$)"
-        ),
-        user_query,
-        flags=re.IGNORECASE,
-    )
-    if not match:
-        return None
-    location = " ".join(match.group(1).strip().split())
-    if GENERIC_PLACES.match(location):
-        return None
-    if explicit_radius_meters(location) is not None and re.match(
-        r"^(?:one|two|three|four|five|six|seven|eight|nine|ten|twenty|thirty|forty|fifty|hundred)\b", location, re.I,
-    ):
-        return None
-    return (
-        None
-        if is_user_reference(location) or re.match(r"^\d+(?:\.\d+)?\s*(?:km|m|kilometres?|kilometers?|metres?|meters?)\b", location, flags=re.IGNORECASE)
-        else location
-    )
+# The words after each "in", "near", "at"... up to punctuation; the place lookup decides where the name ends.
+def place_phrases(user_query: str) -> list[str]:
+    phrases = []
+    for match in re.finditer(r"\b(?:near|in|at|around|within|close to)\s+", user_query, flags=re.IGNORECASE):
+        rest = user_query[match.end():]
+        if re.match(rf"(?:{_time_words()}\d{{1,2}}(?::\d{{2}})?\s*(?:am|pm)|\d{{1,2}}:\d{{2}})\b", rest, re.I):
+            continue
+        phrase = " ".join(re.split(r"[?!.,;:]|[^\w\s'’&/-]", rest, maxsplit=1)[0].split())
+        if not phrase or GENERIC_PLACES.match(phrase) or is_user_reference(phrase) \
+                or re.match(r"^\d+(?:\.\d+)?\s*(?:km|m|kilometres?|kilometers?|metres?|meters?)\b", phrase, re.I):
+            continue
+        if explicit_radius_meters(phrase) is not None and re.match(
+                r"^(?:one|two|three|four|five|six|seven|eight|nine|ten|twenty|thirty|forty|fifty|hundred)\b", phrase, re.I):
+            continue
+        phrases.append(phrase)
+    return phrases

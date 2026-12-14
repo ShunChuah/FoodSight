@@ -8,11 +8,24 @@ from .presentation import distance_label, hours_label, money_label
 from .restaurant_card import FACILITY_WORDS, SERVICE_WORDS, _profile_card, _services
 
 
+def _key_words(text: str) -> set[str]:
+    return {word for word in re.findall(r"[a-z0-9]+", text.casefold()) if len(word) >= 4 or any(c.isdigit() for c in word)}
+
+
+def _beyond_note(introduction: str, note: str) -> str:
+    said = _key_words(note)
+    kept = [sentence for sentence in re.split(r"(?<=[.!?])\s+", introduction.strip())
+            if not _key_words(sentence) <= said]
+    return " ".join(kept)
+
+
 def _render_model_answer(payload: dict | None, rows: list[dict[str, Any]], card: bool = False,
-                         question: str = "", compare: bool = False, noted: bool = False) -> str:
+                         question: str = "", compare: bool = False, note: str = "") -> str:
     # An opening removed by the checks gets a default, unless the app's note is shown.
     if not payload or not isinstance(payload.get("introduction"), str):
         raise ValueError("invalid_response_json")
+    if note:
+        payload = {**payload, "introduction": _beyond_note(payload["introduction"], note)}
     descriptions = {}
     for item in payload.get("restaurants") or []:
         text = item.get("best_for" if compare else "description") if isinstance(item, dict) else None
@@ -23,9 +36,9 @@ def _render_model_answer(payload: dict | None, rows: list[dict[str, Any]], card:
     conclusion = payload.get("conclusion") if isinstance(payload.get("conclusion"), str) else ""
     if card:
         introduction = _direct_answer(clean_opening(payload["introduction"].strip()), question)
-        introduction = _without_technical(introduction, f"Here's what I have on {rows[0]['restaurant_name']}.")
-        introduction = _on_topic(introduction, rows[0], question) or _service_answer(rows[0], question) or \
-            f"Here's what I have on {rows[0]['restaurant_name']}."
+        default = "" if note else f"Here's what I have on {rows[0]['restaurant_name']}."
+        introduction = _without_technical(introduction, default)
+        introduction = _on_topic(introduction, rows[0], question) or _service_answer(rows[0], question) or default
         conclusion = _on_topic(_without_sources(conclusion), rows[0], question)
         fields = _card_fields(payload.get("fields"), question)
         return render_restaurants(rows, introduction, descriptions, conclusion, card, fields, question=question)
@@ -35,7 +48,7 @@ def _render_model_answer(payload: dict | None, rows: list[dict[str, Any]], card:
         introduction = _without_technical(introduction, "Here's how they compare.")
         return render_restaurants(rows, introduction, descriptions, conclusion, compare=True)
     default = "Here are a few places you might like."
-    introduction = clean_opening(_without_sources(payload["introduction"].strip()), default) or ("" if noted else default)
+    introduction = clean_opening(_without_sources(payload["introduction"].strip()), default) or ("" if note else default)
     return render_restaurants(rows, introduction, descriptions, conclusion)
 
 

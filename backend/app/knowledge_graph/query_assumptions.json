@@ -3,60 +3,20 @@
   "description": "Search policies and defaults only. Category meanings, aliases and price tiers are defined in categories.json. Restart the backend after edits. Explicit user constraints take precedence. Schema capabilities and security ceilings remain in code; deployment/model settings remain in .env.",
   "policy": {
     "coverage": {
-      "description": "Only records connected through an Area to this City are supported. Search-radius expansion never extends city coverage. Unknown place names are not proof that a place is outside the city. A question that asks to search one of outside_places (\"nasi lemak in Bangsar\") is answered before any LLM call: it says only the city is covered and offers the region's nearby_areas as quick replies, or when it has none the areas with the most open restaurants in the graph (popular_areas only when the graph cannot be read). nearby_areas and popular_areas must name a graph area: its section code (\"SS 2\") or a place in its brackets (\"Kota Damansara\"). Never list a place the graph has as an area (Bandar Sunway, Taman Sri Subang, Sungai Way, Kelana Jaya), nor one that starts an area's name (\"Taman Desa\" would catch Taman Desa Ria). A general explanation is refused as not about food only when the model says so and it mentions fewer than explanation_food_words food words from categories.json (one stray word such as \"American\" is not enough to keep it).",
+      "description": "Only records connected through an Area to this City are supported. Search-radius expansion never extends city coverage. Whether a named place is outside the city comes from the gazetteer and the City boundary in the graph, never from a list. A place outside the city gets a reply that only the city is covered, with its nearest areas as quick replies, or the areas with the most open restaurants when its position is not known (popular_areas only when the graph cannot be read). popular_areas must name a graph area: its section code (\"SS 2\") or a place in its brackets (\"Kota Damansara\"). A general explanation is refused as not about food only when the model says so and it mentions fewer than explanation_food_words food words from categories.json (one stray word such as \"American\" is not enough to keep it).",
       "city": "Petaling Jaya",
       "explanation_food_words": 2,
-      "popular_areas": ["SS 2", "Damansara Utama", "Kota Damansara"],
-      "outside_places": [
-        {
-          "region": "Central and east Kuala Lumpur",
-          "places": ["Kuala Lumpur", "KL", "KLCC", "KL Sentral", "Bukit Bintang", "Jalan Alor", "Chow Kit",
-                     "Petaling Street", "Chinatown", "Pudu", "Kampung Baru", "Masjid India", "Titiwangsa", "Sentul",
-                     "Setapak", "Wangsa Maju", "Cheras", "Ampang", "TRX", "Bukit Nanas"],
-          "nearby_areas": ["Seksyen 17", "PJ Old Town", "SS 2"]
-        },
-        {
-          "region": "West Kuala Lumpur, next to Damansara",
-          "places": ["Mont Kiara", "Sri Hartamas", "Desa Sri Hartamas", "TTDI", "Taman Tun Dr Ismail",
-                     "Damansara Heights", "Bukit Damansara", "Kepong", "Segambut", "Desa ParkCity", "Menjalara"],
-          "nearby_areas": ["Damansara Utama", "Bandar Utama", "Bandar Sri Damansara"]
-        },
-        {
-          "region": "South-west Kuala Lumpur",
-          "places": ["Bangsar", "Bangsar South", "Mid Valley", "Brickfields", "Old Klang Road", "Kuchai Lama",
-                     "Seputeh", "Pantai Dalam", "Kerinchi", "Bukit Jalil", "Sri Petaling"],
-          "nearby_areas": ["PJ Old Town", "Seksyen 14", "Seksyen 17"]
-        },
-        {
-          "region": "Subang Jaya",
-          "places": ["Subang Jaya", "USJ", "SS 12", "SS 13", "SS 14", "SS 15", "SS 16", "SS 17", "SS 18", "SS 19",
-                     "Subang Parade", "Putra Heights"],
-          "nearby_areas": ["Kelana Jaya", "Ara Damansara"]
-        },
-        {
-          "region": "Shah Alam and Klang",
-          "places": ["Shah Alam", "Klang", "Port Klang", "Setia Alam", "Kota Kemuning", "Glenmarie", "Bukit Jelutong"],
-          "nearby_areas": ["Ara Damansara", "Kelana Jaya"]
-        },
-        {
-          "region": "North of Petaling Jaya",
-          "places": ["Sungai Buloh", "Rawang", "Selayang", "Gombak", "Batu Caves", "Kuang"],
-          "nearby_areas": ["Kota Damansara", "PJU 10"]
-        },
-        {
-          "region": "South of Petaling Jaya",
-          "places": ["Puchong", "Bandar Kinrara", "Seri Kembangan", "Serdang", "Cyberjaya", "Putrajaya", "Kajang",
-                     "Bangi", "Balakong", "Semenyih"],
-          "nearby_areas": ["PJS 8", "Taman Medan"]
-        },
-        {
-          "region": "Further away",
-          "places": ["Penang", "George Town", "Georgetown", "Ipoh", "Johor Bahru", "JB", "Johor", "Melaka", "Malacca",
-                     "Seremban", "Port Dickson", "Kuantan", "Genting Highlands", "Genting", "Cameron Highlands",
-                     "Langkawi", "Kota Bharu", "Kuala Terengganu", "Alor Setar", "Kota Kinabalu", "Kuching",
-                     "Singapore", "Bangkok", "Jakarta"]
-        }
-      ]
+      "popular_areas": ["SS 2", "Damansara Utama", "Kota Damansara"]
+    },
+    "gazetteer": {
+      "description": "Where a place name the graph has no area for is. One lookup, most trusted first: the graph's areas and their neighbourhoods, then OpenStreetMap (osm_places.json, made by scripts/fetch_osm_places.py: every named place around the city, and the towns, suburbs, malls, stations and universities of Selangor, Kuala Lumpur and Putrajaya). Each place is placed with the City and Area boundaries in the graph; the query model then decides whether to search, ask or say it is outside the city. A name matches exactly, else as whole words inside a longer name (only when one of its words has two letters: \"1U\" is never the code in \"1 U8/12A\"), else without a kind word among places of that kind, else by spelling. abbreviations are single words users and sources write differently (\"Tmn. Paramount\", \"Section 17\"), compared as the full word on both sides. A map place is also known by its other names in OpenStreetMap (short, official and alternative names). kind_words name a kind of place (\"Asia Jaya LRT\" is the station Asia Jaya; with no place of that kind, any place of the name). A misspelt name matches a graph or map name at fuzzy_cutoff similarity or more (0 to 1), with the same numbers, when it has at least fuzzy_min_length letters. At most max_candidates places go to the model; a place outside the city offers its nearby_areas closest areas. Before any model call, the place a question names is the longest start, of at most max_name_words words, of the words after \"in\", \"near\", \"at\"... that is a known place; a single word shorter than fuzzy_min_length letters must be a whole name.",
+      "abbreviations": {"tmn": "taman", "bdr": "bandar", "kg": "kampung", "kpg": "kampung", "sg": "sungai", "bkt": "bukit", "jln": "jalan", "ldg": "ladang", "sri": "seri", "section": "seksyen", "sek": "seksyen"},
+      "kind_words": {"station": ["lrt", "mrt", "ktm", "brt", "station", "stesen", "stn"], "mall": ["mall"]},
+      "fuzzy_cutoff": 0.88,
+      "fuzzy_min_length": 6,
+      "max_candidates": 4,
+      "max_name_words": 6,
+      "nearby_areas": 3
     },
     "alcohol": {
       "description": "FoodSight recommends food and non-alcoholic drinks only. A question that asks for pubs, bars or alcohol (any of terms, as a whole word) is answered before any LLM call with response alcohol.decline and suggestions as quick replies. Words inside not_alcohol (a salad bar, an alcohol-free place, whether a place serves alcohol, which a halal check needs) are taken out first, so those questions go on as usual.",
@@ -188,7 +148,14 @@
       "unless_category": ["dessert", "bakery"]
     },
     "market_study": {
-      "description": "Where to open an F&B outlet. The query model names the concept (its direct competitors) and the user's objective; the app computes every figure per area and ranks areas on its dimensions, each normalised across the eligible areas. density (FR-35) is the restaurant density of the area's food clusters (Cluster.density_score, restaurants per km2, weighted by how many of the area's places each cluster holds) times the share of its places in clusters: packed food streets draw passing trade; an area with no cluster scores 0. residents is Area.residents per restaurant: locals each place can serve. weights are percentages; objectives replace some of them; a dimension with no data for an area is left out of that area's score, never counted as zero. Areas need min_restaurants unless the user names them. An area with no competitors gets at most no_competitor_cap for competition, because demand there is unverified; when the user asks for low competition, competition is judged on share alone and the cap is no_competitor_cap_low_competition. The score is shown only when every compared area has at least show_score_min_confidence of its data. A positioning alternative must score at least alternative_min_score_share of the first choice. An area is called the lower-competition alternative only when its competitor share is at least lower_competition_min_points percentage points below the first choice's. A restaurant in no food cluster has no recorded COMPETES_WITH links: its competitors are then the places within fallback_competitor_radius_m that share a cuisine with it (the tier is left out, since few places pass both). For a restaurant concept, places of the not_restaurant_competitors kinds are not direct competitors, even when they carry the cuisine, unless they are more than not_restaurant_competitors_max_share percent of the concept's places across PJ (a salad bar's rivals are mostly healthy cafes). Nearby kinds come from categories.json nearby_place.kind; customers says who each kind could bring.",
+      "description": "Where to open an F&B outlet. The query model names the concept (its direct competitors) and the user's objective; the app computes every figure per area and ranks areas on its dimensions, each normalised across the eligible areas. density (FR-35) is the restaurant density of the area's food clusters (Cluster.density_score, restaurants per km2, weighted by how many of the area's places each cluster holds) times the share of its places in clusters: packed food streets draw passing trade; an area with no cluster scores 0. residents is Area.residents per restaurant: locals each place can serve. weights are percentages; objectives replace some of them; a dimension with no data for an area is left out of that area's score, never counted as zero. Areas need min_restaurants unless the user names them. An area with no competitors gets at most no_competitor_cap for competition, because demand there is unverified; when the user asks for low competition, competition is judged on share alone and the cap is no_competitor_cap_low_competition. The score is shown only when every compared area has at least show_score_min_confidence of its data. A positioning alternative must score at least alternative_min_score_share of the first choice. An area is called the lower-competition alternative only when its competitor share is at least lower_competition_min_points percentage points below the first choice's. A restaurant in no food cluster has no recorded COMPETES_WITH links: its competitors are then the places within fallback_competitor_radius_m that share a cuisine with it (the tier is left out, since few places pass both). For a restaurant concept, places of the not_restaurant_competitors kinds are not direct competitors, even when they carry the cuisine, unless they are more than not_restaurant_competitors_max_share percent of the concept's places across PJ (a salad bar's rivals are mostly healthy cafes). Nearby kinds come from categories.json nearby_place.kind; customers says who each kind could bring. key_facts are the facts each area's answer leads with, by the user's goal (price when a price position or target is given); the main competitors always follow. The comparison table lists the same facts first, then the supporting figures.",
+      "key_facts": {
+        "balanced": ["competition", "demand", "residents", "competitor_price"],
+        "exposure": ["demand", "market", "competition", "residents"],
+        "low_competition": ["competition", "demand", "residents", "competitor_price"],
+        "price": ["competitor_prices", "area_price", "competition", "demand"],
+        "strongest_market": ["demand", "competition", "competitor_reviews", "residents"]
+      },
       "weights": {"market": 20, "competition": 25, "generators": 15, "residents": 10, "price": 15, "differentiation": 10,
                   "confidence": 5, "density": 10},
       "objectives": {
@@ -221,7 +188,8 @@
       "preference_nearby": {"family": ["mall", "school"], "study": ["university", "school"], "groups": ["office", "mall"]}
     },
     "market_mix": {
-      "description": "What kinds of places an area has (type_mix, cuisine_mix) and which concepts it lacks (what_to_open). The app reads every open restaurant once and computes each share against PJ's. A group is more common at more_ratio of PJ's share, much more common at crowded_ratio; a concept is crowded at crowded_ratio with at least 3 places, or above more_ratio and at least crowded_points percentage points over PJ; much less common or under-supplied at under_ratio. Concepts are cuisines with at least min_pj_places across PJ, minus not_concepts, scored from weights: gap (fewer here than across PJ), demand (median reviews per place across PJ against all places) and room (local rating among places with rated_minimum_reviews). A top opportunity is not crowded and its typical reviews are at least min_interest_ratio of all places'. A concept with no place in the area has its gap capped at no_place_cap, since demand there is unverified. compare_areas ranks up to areas_compared areas (each with market_study.min_restaurants) by the share of their places in the group asked, or by distinct nearby places for nearby. A mix also lists groups missing from the area that are at least missing_min_pj_share percent of PJ. A concept is fewer than PJ below 1/more_ratio of PJ's share. A briefing table shows at most table_rows rows. An area is compared with PJ on a column only when at least min_known_places of its places have that column recorded. A group within min_place_gap places of what PJ's share would give the area is about the same as PJ, however far apart the shares look (2 places where 1.5 are expected). density ranks areas (each with market_study.min_restaurants) by their food hotspots' restaurants per km2, among areas with at least density_min_hotspot_share percent of their places in hotspots, so one hotspot touching a mostly quiet area does not make it dense; a named area is always shown. A map shows the areas the answer names (asked, or ranked: up to three) with up to map_places places of the group it counts: all in the analysed area, then each other area's most-reviewed in turn; a question about all of PJ also shows PJ as one region.",
+      "description": "What kinds of places an area has (type_mix, cuisine_mix) and which concepts it lacks (what_to_open). The app reads every open restaurant once and computes each share against PJ's. A group is more common at more_ratio of PJ's share, much more common at crowded_ratio; a concept is crowded at crowded_ratio with at least 3 places, or above more_ratio and at least crowded_points percentage points over PJ; much less common or under-supplied at under_ratio. Concepts are cuisines with at least min_pj_places across PJ, minus not_concepts, scored from weights: gap (fewer here than across PJ), demand (median reviews per place across PJ against all places) and room (local rating among places with rated_minimum_reviews). A top opportunity is not crowded and its typical reviews are at least min_interest_ratio of all places'. A concept with no place in the area has its gap capped at no_place_cap, since demand there is unverified. compare_areas ranks up to areas_compared areas (each with market_study.min_restaurants) by the share of their places in the group asked, or by distinct nearby places for nearby. A mix also lists groups missing from the area that are at least missing_min_pj_share percent of PJ. A concept is fewer than PJ below 1/more_ratio of PJ's share. A briefing table shows at most table_rows rows. An area is compared with PJ on a column only when at least min_known_places of its places have that column recorded. A group within min_place_gap places of what PJ's share would give the area is about the same as PJ, however far apart the shares look (2 places where 1.5 are expected). density ranks areas (each with market_study.min_restaurants) by their food hotspots' restaurants per km2, among areas with at least density_min_hotspot_share percent of their places in hotspots, so one hotspot touching a mostly quiet area does not make it dense; a named area is always shown. A map shows the areas the answer names (asked, or ranked: up to three) with up to map_places places of the group it counts: all in the analysed area, then each other area's most-reviewed in turn; a question about all of PJ also shows PJ as one region. residents_for lists the analyses whose answer to a business user shows the area's residents per restaurant against PJ (focus is a mix narrowed to the groups asked, such as whether cafes are saturated); elsewhere the figure would not change the decision.",
+      "residents_for": ["what_to_open", "focus"],
       "weights": {"gap": 45, "demand": 35, "room": 20},
       "min_pj_places": 10,
       "not_concepts": ["Other"],
@@ -262,6 +230,12 @@
         "untested": {"competition": "low", "demand": "weak"},
         "crowded": {"competition": "high", "demand": "weak"}
       }
+    },
+    "tour_script": {
+      "description": "Map tour script. compare: facts the code compares across the toured places, and which end stands out (wording in response_templates tour_compared). retries: extra model calls for steps that failed the checks. retry_min_seconds: time a retry needs left in the budget.",
+      "compare": {"average_rating": ["highest"], "review_count": ["highest"], "average_price": ["lowest", "highest"], "distance_m": ["lowest"]},
+      "retries": 1,
+      "retry_min_seconds": 5
     },
     "price_matching": {
       "default_currency": "MYR",

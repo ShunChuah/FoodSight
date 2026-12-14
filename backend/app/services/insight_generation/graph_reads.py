@@ -8,7 +8,6 @@ from typing import Any
 
 from . import opening_hours
 from ...contracts import QueryPlan
-from ..query_generation.coverage import area_choices, coverage_reply, named_outside_place, outside_coverage
 from ..query_generation.cypher_generation import check_cypher, relaxed_parameters, translate_cuisines
 from ..shared.config import policy
 from ..shared.diagnostics import kg_debug
@@ -71,18 +70,6 @@ def _relax(plan: QueryPlan, deadline: float | None,
     return None
 
 
-ANCHOR_PLACES = """
-UNWIND $ids AS id
-MATCH (r:Restaurant) WHERE r.restaurant_id = id
-OPTIONAL MATCH (r)-[:LOCATED_IN]->(:Location)-[:IN_AREA]->(a:Area)
-OPTIONAL MATCH (r)-[:HAS_RATING]->(rt:Rating)
-RETURN r.name AS name, a.name AS area
-ORDER BY coalesce(rt.total_reviews, 0) DESC
-""".strip()
-AREA_BY_PATTERN = "MATCH (a:Area) WHERE a.name =~ $value RETURN count(a) AS areas"
-AREA_BY_TEXT = "MATCH (a:Area) WHERE toLower(a.name) CONTAINS toLower($value) RETURN count(a) AS areas"
-
-
 DISH_PLACES = """
 MATCH (r:Restaurant {counted_as_open: true})
 OPTIONAL MATCH (r)-[:LOCATED_IN]->(l:Location)
@@ -119,22 +106,6 @@ def _dish_places(dish: str, cuisine: str | None, area: str | None, budget: bool,
     return found.records if found.status == "success" else []
 
 
-def _anchor_question(rows: list[dict[str, Any]], deadline: float | None) -> tuple[str, list[str]] | None:
-    anchors = list(dict.fromkeys(row["anchor_id"] for row in rows if row.get("anchor_id") is not None))
-    if len(anchors) < 2:
-        return None
-    places = execute_cypher(ANCHOR_PLACES, {"ids": anchors}, timeout_seconds=_query_time(deadline),
-                            purpose="named places").records
-    if len(places) < 2:
-        return None
-    names = [place["name"] for place in places]
-    options = [
-        f"{place['name']} in {place['area']}" if names.count(place["name"]) > 1 and place.get("area") else place["name"]
-        for place in places
-    ]
-    return "I found a few places with that name. Which one do you mean?", list(dict.fromkeys(options))[:4]
-
-
 # The area values a query filters by: (parameter, value, how it is compared: pattern, contains or equals).
 def _area_parameters(plan: QueryPlan) -> list[tuple[str, str, str]]:
     found = []
@@ -143,31 +114,15 @@ def _area_parameters(plan: QueryPlan) -> list[tuple[str, str, str]]:
         pattern = re.search(rf"\b{v}\.name\s*=~\s*\$(\w+)", plan.cypher)
         text = re.search(rf"toLower\(\s*{v}\.name\s*\)\s*(CONTAINS|=|STARTS\s+WITH)\s*toLower\(\s*\$(\w+)\s*\)"
                          rf"|\b{v}\.name\s*(=|CONTAINS)\s*\$(\w+)", plan.cypher, flags=re.IGNORECASE)
+        inline = re.search(rf"\(\s*{v}\s*:\s*Area\s*\{{\s*name\s*:\s*\$(\w+)\s*\}}", plan.cypher)
         if pattern:
             found.append((pattern.group(1), "pattern"))
+        elif inline:
+            found.append((inline.group(1), "equals"))
         elif text:
             operator = (text.group(1) or text.group(3)).upper()
             found.append((text.group(2) or text.group(4), "equals" if operator == "=" else "contains"))
     return [(name, plan.parameters[name], how) for name, how in found if isinstance(plan.parameters.get(name), str)]
-
-
-def _unknown_area_question(plan: QueryPlan, deadline: float | None, question: str = "",
-                           conversation_context: str = "") -> tuple[str, list[str]] | None:
-    for _, value, how in _area_parameters(plan):
-        label = None if how == "pattern" else value
-        outside = named_outside_place(label) if label else None
-        if outside:
-            coverage = (outside_coverage(question, conversation_context, anywhere=True)
-                        or coverage_reply(question, outside, conversation_context))
-            return coverage.message, list(coverage.suggestions)
-        check = AREA_BY_PATTERN if how == "pattern" else AREA_BY_TEXT
-        found = execute_cypher(check, {"value": value}, timeout_seconds=_query_time(deadline))
-        if found.status != "success" or (found.records and found.records[0].get("areas")):
-            continue
-        place = f"an area called “{label}”" if label else "that area"
-        return (f"I couldn't find {place} in Petaling Jaya, which is the area I cover. Which area should I look in?",
-                list(area_choices()))
-    return None
 
 
 NAMED_PLACE = """
@@ -187,6 +142,38 @@ def _named_place_id(words: list[str], deadline: float | None) -> Any:
     compact = [word.lower().replace("'", "").replace("’", "").replace(" ", "") for word in words]
     found = execute_cypher(NAMED_PLACE, {"words": compact}, timeout_seconds=_query_time(deadline), purpose="named place")
     return found.records[0]["restaurant_id"] if found.status == "success" and found.records else None
+
+
+BRANCHES = """
+MATCH (r:Restaurant {counted_as_open: true})
+WITH r, replace(replace(replace(toLower(r.name), "'", ''), '’', ''), ' ', '') AS label
+WHERE all(word IN $words WHERE label CONTAINS word)
+OPTIONAL MATCH (r)-[:LOCATED_IN]->(l:Location)-[:IN_AREA]->(a:Area)
+OPTIONAL MATCH (r)-[:HAS_RATING]->(rt:Rating)
+RETURN r.restaurant_id AS restaurant_id, coalesce(r.brand, r.name) AS brand, a.name AS area,
+       l.latitude AS latitude, l.longitude AS longitude
+ORDER BY coalesce(rt.total_reviews, 0) DESC
+""".strip()
+AREA_CENTRE = """
+MATCH (:Restaurant)-[:LOCATED_IN]->(l:Location)-[:IN_AREA]->(a:Area)
+WHERE replace(toLower(a.name), ' ', '') CONTAINS $value
+RETURN avg(l.latitude) AS latitude, avg(l.longitude) AS longitude
+""".strip()
+
+
+def branches(words: list[str], deadline: float | None) -> list[dict[str, Any]]:
+    compact = [word.lower().replace("'", "").replace("’", "").replace(" ", "") for word in words]
+    if not compact:
+        return []
+    found = execute_cypher(BRANCHES, {"words": compact}, timeout_seconds=_query_time(deadline), purpose="branches")
+    return [row for row in found.records if row.get("restaurant_id") is not None] if found.status == "success" else []
+
+
+def area_centre(name: str, deadline: float | None) -> tuple[float, float] | None:
+    value = re.sub(r"\s+", "", str(name or "").casefold())
+    found = execute_cypher(AREA_CENTRE, {"value": value}, timeout_seconds=_query_time(deadline), purpose="area centre")
+    row = found.records[0] if found.status == "success" and found.records else {}
+    return (row["latitude"], row["longitude"]) if isinstance(row.get("latitude"), (int, float)) else None
 
 
 # Whether the query finds anything once its area filter is lifted; None when that cannot be tried.

@@ -1,29 +1,17 @@
-"""FR-50: check whether a question has missing, ambiguous or unclear information before answering it.
-
-Each check returns a Clarification or None. It reads what the query model extracted from the question (intent
-areas, places and near) or the knowledge graph, never the text of the generated Cypher, so a new way of writing a
-query cannot fool it.
-
-- missing: something the answer needs is not known. A named restaurant that is not in the graph (missing_place),
-  an area that does not exist (graph_reads._unknown_area_question), the user's position for "near me", or an
-  area when they refused to share it (pipeline).
-- ambiguous: what the user named fits several things in the graph. Several branches with one name
-  (graph_reads._anchor_question), an area name that covers several neighbourhoods (broad_area), a landmark the
-  user means but does not name (unnamed_landmark).
-- unclear: the request itself can mean different things, or asks for things no one place can be. The query model
-  reports it in its ambiguity field and the app decides (cypher_generation._read_reply).
-"""
+"""FR-50: every check that decides to ask the user instead of answering (missing, ambiguous, unclear)."""
 
 import re
 from dataclasses import dataclass
 from typing import Any
 
 from ...contracts import QueryPlan
+from ..shared.config import policy
 from ..shared.messages import response
 from ..shared.neo4j import execute_cypher
-from ..query_generation.coverage import short_area
+from ..query_generation.coverage import area_choices, coverage_reply, short_area
 from ..query_generation.cypher_generation import whole_city
-from .graph_reads import _anchor_question, _query_time, _unknown_area_question
+from ..query_generation.gazetteer import known_area, outside_place
+from .graph_reads import _area_parameters, _query_time
 
 MISSING, AMBIGUOUS, UNCLEAR = "missing", "ambiguous", "unclear"
 MAX_CHOICES = 4
@@ -44,22 +32,111 @@ def before_search(plan: QueryPlan, has_position: bool, deadline: float | None,
 
 
 def after_search(rows: list[dict[str, Any]], deadline: float | None) -> Clarification | None:
-    asked = _anchor_question(rows, deadline)
-    return Clarification(AMBIGUOUS, "several branches", asked[0], tuple(asked[1])) if asked else None
+    return several_branches(rows, deadline)
 
 
-# The checks that only make sense once the search found nothing: the data decides, so a name the model wrote with
-# extra words ("village park nasi lemak") is never questioned while the search itself finds the place.
+# Why a search found nothing, surest first: area outside the city, unknown restaurant, unknown area name.
 def after_empty(plan: QueryPlan, question: str, conversation_context: str,
                 deadline: float | None) -> Clarification | None:
-    asked = _unknown_area_question(plan, deadline, question, conversation_context)
-    if asked:
-        return Clarification(MISSING, "unknown area", asked[0], tuple(asked[1]))
-    return missing_place(plan, False, deadline)
+    return unknown_area(plan, question, conversation_context, deadline, outside_only=True) \
+        or missing_place(plan, False, deadline) or unknown_area(plan, question, conversation_context, deadline)
 
 
 def from_model(question: str, options: tuple[str, ...]) -> Clarification:
     return Clarification(UNCLEAR, "query model", question, tuple(options))
+
+
+def area_instead_of_position() -> Clarification:
+    return Clarification(MISSING, "area instead of position", response("location.area_instead"), area_choices())
+
+
+def which_place(name: str, reply: str | None, options: tuple[str, ...], is_real) -> Clarification | None:
+    real = tuple(option for option in options if is_real(option))
+    if len(real) < 2:
+        return None
+    return Clarification(AMBIGUOUS, "gazetteer place", reply or response("clarify.which_place", place=name), real)
+
+
+ANCHOR_PLACES = """
+UNWIND $ids AS id
+MATCH (r:Restaurant) WHERE r.restaurant_id = id
+OPTIONAL MATCH (r)-[:LOCATED_IN]->(:Location)-[:IN_AREA]->(a:Area)
+OPTIONAL MATCH (r)-[:HAS_RATING]->(rt:Rating)
+RETURN r.name AS name, a.name AS area
+ORDER BY coalesce(rt.total_reviews, 0) DESC
+""".strip()
+
+
+def several_branches(rows: list[dict[str, Any]], deadline: float | None) -> Clarification | None:
+    anchors = list(dict.fromkeys(row["anchor_id"] for row in rows if row.get("anchor_id") is not None))
+    if len(anchors) < 2:
+        return None
+    places = execute_cypher(ANCHOR_PLACES, {"ids": anchors}, timeout_seconds=_query_time(deadline),
+                            purpose="named places").records
+    if len(places) < 2:
+        return None
+    names = [place["name"] for place in places]
+    options = [
+        f"{place['name']} in {place['area']}" if names.count(place["name"]) > 1 and place.get("area") else place["name"]
+        for place in places
+    ]
+    return Clarification(AMBIGUOUS, "several branches", response("clarify.several_branches"),
+                         tuple(dict.fromkeys(options))[:MAX_CHOICES])
+
+
+AREA_BY_PATTERN = "MATCH (a:Area) WHERE a.name =~ $value RETURN count(a) AS areas"
+
+
+def _has_area(value: str, how: str, deadline: float | None) -> bool | None:
+    if how != "pattern":
+        return known_area(value, _query_time(deadline))
+    found = execute_cypher(AREA_BY_PATTERN, {"value": value}, timeout_seconds=_query_time(deadline))
+    return bool(found.records and found.records[0].get("areas")) if found.status == "success" else None
+
+
+def unknown_area(plan: QueryPlan, question: str, conversation_context: str, deadline: float | None,
+                 outside_only: bool = False) -> Clarification | None:
+    for _, value, how in _area_parameters(plan):
+        label = None if how == "pattern" else value
+        outside = outside_place(label, _query_time(deadline)) if label else None
+        if outside:
+            coverage = coverage_reply(question, outside, conversation_context)
+            return Clarification(MISSING, "unknown area", coverage.message, tuple(coverage.suggestions))
+        if outside_only or _has_area(value, how, deadline) is not False:
+            continue
+        city = policy("coverage")["city"]
+        message = response("clarify.unknown_area", place=label, city=city) if label \
+            else response("clarify.unknown_area_unnamed", city=city)
+        return Clarification(MISSING, "unknown area", message, area_choices())
+    return None
+
+
+FILLER_WORDS = {"the", "a", "an", "one", "branch", "outlet", "in", "at", "yes", "no", "please", "that"}
+
+
+def already_said(question: str, options: tuple[str, ...] | list[str]) -> bool:
+    asked = re.sub(r"[^a-z0-9]", "", question.lower())
+    named = 0
+    for option in options or ():
+        words = [word for word in re.findall(r"[a-z0-9]+", option.lower()) if word not in FILLER_WORDS]
+        named += len(words) >= 2 and all(word in asked for word in words)
+    # Several options named in the question are the ambiguity itself ("Japanese Chinese food").
+    return named == 1
+
+
+OPTION_WORDS = {"i", "mean", "want", "option", "options", "place", "places", "restaurant", "restaurants", "one",
+                "each", "a", "an", "the", "and", "or", "for", "of", "to", "with", "food", "please", "just", "both"}
+SAME_MEANING = {"budget": "cheap", "affordable": "cheap", "inexpensive": "cheap", "cheaper": "cheap",
+                "premium": "expensive", "pricey": "expensive", "luxury": "expensive", "upscale": "expensive",
+                "fine": "expensive", "dining": "", "high": "expensive", "end": ""}
+
+
+def same_options(options: tuple[str, ...] | list[str]) -> bool:
+    keys = []
+    for option in options or ():
+        words = {SAME_MEANING.get(word, word) for word in re.findall(r"[a-z]+", option.lower())}
+        keys.append(frozenset(words - OPTION_WORDS - {""}))
+    return any(keys[i] and keys[i] == keys[j] for i in range(len(keys)) for j in range(i + 1, len(keys)))
 
 
 NAMED_PLACES = """
@@ -123,7 +200,9 @@ def missing_place(plan: QueryPlan, has_position: bool, deadline: float | None) -
     choices = names_like(places[0], deadline) if len(places) == 1 else ()
     if choices:
         return Clarification(MISSING, "unknown place: did you mean", response("clarify.did_you_mean"), choices)
-    return Clarification(MISSING, "unknown place", response("clarify.unknown_place"))
+    place = " ".join(str(word).capitalize() for word in places[0])
+    return Clarification(MISSING, "unknown place", response("clarify.unknown_place", place=place,
+                                                            city=policy("coverage")["city"]))
 
 
 NEARBY_BY_RESTAURANTS = """
@@ -169,6 +248,9 @@ RETURN a.name AS area, count(r) AS restaurants
 # ambiguous: an area name that covers several neighbourhoods ("Damansara": Damansara Utama, Kota Damansara...).
 # The neighbourhoods are the names in brackets of each graph Area; a section code ("SS 2") is always one area.
 def broad_area(plan: QueryPlan, has_position: bool, deadline: float | None) -> Clarification | None:
+    # A named restaurant's own branches settle the area (after_search asks if several match), so never ask first.
+    if (plan.intent or {}).get("places"):
+        return None
     for value in (plan.intent or {}).get("areas") or []:
         wanted = str(value).strip().lower()
         if not wanted or whole_city(wanted):

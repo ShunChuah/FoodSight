@@ -395,7 +395,9 @@ def _one_per_brand(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 # Best matches first, then up to max_alternatives related places, each labelled; unrelated kinds are dropped
 # unless nothing else is left. An explicit ranking (most popular, cheapest) orders by its metric instead of the score.
-def rank_for_intent(rows: list[dict[str, Any]], intent: Intent) -> list[dict[str, Any]]:
+def rank_for_intent(rows: list[dict[str, Any]], intent: Intent, branches: bool = False) -> list[dict[str, Any]]:
+    # branches: the user named the restaurant, so each of its branches is an answer, not a repeat.
+    one_each = (lambda found: found) if branches else _one_per_brand
     scored = []
     for index, row in enumerate(rows):
         kind = _kind(row, intent) if intent.types else "exact"
@@ -413,9 +415,9 @@ def rank_for_intent(rows: list[dict[str, Any]], intent: Intent) -> list[dict[str
         scored.append((kind, order, index, {**row, "why_it_matches": reasons, "alternative": alternative,
                                             "fit_tier": fit_tier(fit)}))
     scored.sort(key=lambda item: item[1:3])
-    exact = _one_per_brand([row for kind, _, _, row in scored if kind == "exact"])
-    related = _one_per_brand([row for kind, _, _, row in scored if kind == "related"])
-    other = _one_per_brand([row for kind, _, _, row in scored if kind == "other"])
+    exact = one_each([row for kind, _, _, row in scored if kind == "exact"])
+    related = one_each([row for kind, _, _, row in scored if kind == "related"])
+    other = one_each([row for kind, _, _, row in scored if kind == "other"])
     if not exact:
         return related + other
     return exact + related[:_policy()["max_alternatives"]]

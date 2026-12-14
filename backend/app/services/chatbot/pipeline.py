@@ -7,11 +7,12 @@ from time import perf_counter
 from typing import Callable
 
 from ...contracts import FailureReason, GuardrailDecision
+from ..insight_generation import clarification
 from ..insight_generation.answer_writer import generate_answer
 from ..insight_generation.graph_evidence import build_graph_evidence
 from ..insight_generation.graph_query import query_graph
 from ..maps.photos import with_photos
-from ..query_generation.coverage import area_choices, coverage_reply
+from ..query_generation.coverage import coverage_reply
 from ..query_generation.location import resolve_location
 from ..query_generation.scope import classify_query_scope
 from ..shared import progress
@@ -93,8 +94,9 @@ def _respond(user_query, messages, location_context, location_permission_denied,
     if decision.location_required and location_context == NO_LOCATION:
         # FR-50 (missing): with the position refused, "near me" has no place to search, so ask for an area,
         # offering the areas with the most places to eat in the graph.
-        note_turn(outcome="location_request", clarification="missing: area instead of position")
-        return AssistantTurn(response("location.area_instead"), quick_replies=list(area_choices()))
+        asked = clarification.area_instead_of_position()
+        note_turn(outcome="location_request", clarification=f"{asked.kind}: {asked.check}")
+        return AssistantTurn(asked.question, quick_replies=list(asked.options))
 
     progress.set_place(decision.detected_location if decision.location_kind == "named" else None)
     if title_needed is None:
@@ -105,7 +107,8 @@ def _respond(user_query, messages, location_context, location_permission_denied,
     replies: dict = {}
     result = query_graph(user_query, conversation_context, location_context, deadline=deadline,
                          replies=replies, want_title=title_needed, may_clarify=may_clarify,
-                         chat_state=state_text, shown=shown_places(chat_state) if state_text else ())
+                         chat_state=state_text, shown=shown_places(chat_state) if state_text else (),
+                         named_place=decision.detected_location if decision.location_kind == "named" else None)
     answer = generate_answer(user_query, result, conversation_context=conversation_context, deadline=deadline,
                              on_answer=on_answer)
     note_turn(result=result.status, answer=answer.status, used_llm=answer.used_llm)
