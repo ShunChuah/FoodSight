@@ -153,7 +153,7 @@ def render_area_analysis(rows: list[dict[str, Any]], payload: dict | None = None
         lines += ["", f"**{'' if single else f'{index}. '}{area_label(row['area_name'])} — {row['role']}**"]
         if _text_of(note.get("summary")):
             lines.append(_sentence(_text_of(note["summary"])))
-        lines += [f"- **{name}:** {value}." for name, value in _study_bullets(row, in_table=len(rows) > 1)]
+        lines += [f"- **{name}:** {value}." for name, value in _study_bullets(row)]
         if _text_of(note.get("closing")):
             lines += ["", _sentence(_text_of(note["closing"]))]
         missing = _missing_concepts(row)
@@ -166,10 +166,8 @@ def render_area_analysis(rows: list[dict[str, Any]], payload: dict | None = None
     # One area's figures are already in its bullets; a table only adds a comparison.
     if done and len(rows) > 1:
         lines += ["", "**Overall comparison**", "", *_study_table(rows)]
-    others = _others(rows[0]) if done and rows else []
-    if others:
-        lines += ["", f"**{response('analyst.landscape_others')}**", "", *others]
-    most_in = rows[0]["pj"].get("competitors_most_in") if done and rows else None
+    # Where competitors cluster across PJ matters for one area; a comparison already ranks the areas.
+    most_in = rows[0]["pj"].get("competitors_most_in") if done and len(rows) == 1 else None
     if most_in:
         lines += ["", response("analyst.competitors_across_pj", count=f"{rows[0]['pj']['competitors']:,}",
                                names=_and([f"{count} in {area_label(area)}" for area, count in most_in]))]
@@ -236,15 +234,11 @@ def _area_place(name: str) -> str | None:
     return match[2].split(",")[0].strip() if match else None
 
 
-# Which facts lead depends on what the user is after; at most STUDY_FACTS of them, the main competitors last.
-STUDY_FACTS = 5
-FACT_ORDER = {
-    "balanced": ("market", "competition", "competitor_price", "hotspots", "rating"),
-    "exposure": ("market", "hotspots", "competition", "competitor_price", "rating"),
-    "low_competition": ("competition", "market", "competitor_price", "hotspots", "rating"),
-    "price": ("area_price", "competitor_prices", "competition", "market", "hotspots"),
-    "strongest_market": ("competition", "competitor_reviews", "rating", "market", "hotspots"),
-}
+def _key_facts(row: dict[str, Any]) -> list[str]:
+    keys = market_settings()["key_facts"]
+    goal = "price" if row.get("price_position") in ("premium", "budget") or row.get("target_price") \
+        else row.get("objective")
+    return (["nearby"] if row.get("customer_focus") else []) + list(keys.get(goal, keys["balanced"]))
 
 
 # "49 places in 3 food clusters at about 140 restaurants per km²".
@@ -269,11 +263,8 @@ def _among(row: dict[str, Any]) -> str:
     return f" among {row['concept_kind']}" if row.get("concept_kind") else ""
 
 
-# Facts the comparison table already shows are left out of each area's bullets when areas are compared.
-IN_TABLE = ("market", "competition", "area_price")
-
-
-def _study_bullets(row: dict[str, Any], in_table: bool = False) -> list[tuple[str, str]]:
+# Only what decides a site (competition, demand, residents, price); ratings and hotspots stay in the table.
+def _study_bullets(row: dict[str, Any]) -> list[tuple[str, str]]:
     pj, competitors = row["pj"], row["competitors"]
     facts: dict[str, tuple[str, str] | None] = {
         "market": ("Market size", f"{row['restaurants']} restaurants and {row['reviews']:,} Google reviews"),
@@ -293,22 +284,18 @@ def _study_bullets(row: dict[str, Any], in_table: bool = False) -> list[tuple[st
             f"{_money(row['competitor_price'])} on average (estimated)"
             if row["competitor_price_low"] != row["competitor_price_high"]
             else f"around {_money(row['competitor_price'])} (estimated)")) if row["competitor_price"] is not None else None,
-        "rating": (("Average rating", f"{row['competitor_rating']:.1f} among {row['rated_competitors']} competitors "
-                                      "with rating data") if row["rated_competitors"] != 1
-                   else ("Competitor rating", f"{row['competitor_rating']:.1f}"))
-        if row["competitor_rating"] is not None else None,
         "competitor_reviews": ("Competitor reviews", f"{row['competitor_reviews']:,} in total")
         if row["competitor_reviews"] is not None else None,
         "nearby": ("Nearby", _nearby_customers(row["nearby_places"]))
         if row.get("customer_focus") and row["nearby_places"] else None,
-        # The comparison table carries the density, so a compared area's bullet leaves it out.
-        "hotspots": ("Food hotspots", _hotspot_text(row["clusters"], density=not in_table))
-        if row.get("clusters") else None,
+        "residents": (response("analyst.residents_label"), response(
+            "analyst.residents_fact", count=f"{row['residents']:,}", per=f"{row['residents_per_restaurant']:,.0f}",
+            pj=f"{pj['residents_per_restaurant']:,.0f}" if pj.get("residents_per_restaurant") else "N/A"))
+        if row.get("residents") and row.get("residents_per_restaurant") else None,
+        "demand": (response("analyst.demand_label"), response("analyst.demand_fact", level=_demand_word(row)))
+        if _demand_word(row) else None,
     }
-    goal = "price" if row["price_position"] in ("premium", "budget") or row["target_price"] else row["objective"]
-    order = ("nearby", *FACT_ORDER.get(goal, FACT_ORDER["balanced"])) if row.get("customer_focus") \
-        else FACT_ORDER.get(goal, FACT_ORDER["balanced"])
-    shown = [facts[key] for key in order if facts.get(key) and not (in_table and key in IN_TABLE)][:STUDY_FACTS - 1]
+    shown = [facts[key] for key in _key_facts(row) if facts.get(key)]
     # Branches of one name read as one competitor with a count ("Mixue (2 branches)"), never "Mixue and Mixue".
     branches = Counter(place["restaurant_name"] for place in row["main_competitors"])
     rivals = [f"{name} ({count} branches)" if count > 1 else name for name, count in branches.items()]
@@ -322,19 +309,23 @@ def _study_table(rows: list[dict[str, Any]]) -> list[str]:
         return text(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else "N/A"
 
     measures = [
-        ("Restaurants", lambda row: cell(row.get("restaurants"), lambda value: f"{value:,}")),
-        ("Direct competitors", lambda row: cell(row.get("competitors"), lambda value: f"{value:,}")),
-        ("Competitor share", lambda row: cell(row.get("competitor_share"), lambda value: f"{value:g}%")),
-        ("Total Google reviews", lambda row: cell(row.get("reviews"), lambda value: f"{value:,}")),
-        ("Average area price", lambda row: cell(row.get("area_price"), _money)),
-        ("Hotspot density (per km²)", lambda row: cell(row.get("hotspot_density"), lambda value: f"{value:,.0f}")),
+        ("market", "Restaurants", lambda row: cell(row.get("restaurants"), lambda value: f"{value:,}")),
+        ("competition", "Direct competitors", lambda row: cell(row.get("competitors"), lambda value: f"{value:,}")),
+        ("competition", "Competitor share", lambda row: cell(row.get("competitor_share"), lambda value: f"{value:g}%")),
+        ("market", "Total Google reviews", lambda row: cell(row.get("reviews"), lambda value: f"{value:,}")),
+        ("area_price", "Average area price", lambda row: cell(row.get("area_price"), _money)),
+        ("residents", response("analyst.residents_row"),
+         lambda row: cell(row.get("residents_per_restaurant"), lambda value: f"{value:,.0f}")),
+        ("hotspots", "Hotspot density (per km²)",
+         lambda row: cell(row.get("hotspot_density"), lambda value: f"{value:,.0f}")),
         *_landscape_measures(),
     ]
+    shown = set(_key_facts(rows[0]))
     # The same name as each area's card above, so the reader can match them.
     names = [area_label(row["area_name"]) for row in rows]
     table = ["| Criteria | " + " | ".join(names) + " |", "|---|" + "---:|" * len(rows)]
-    return table + ["| " + name + " | " + " | ".join(value(row) for row in rows) + " |" for name, value in measures
-                    if any(value(row) != "N/A" for row in rows)]
+    return table + ["| " + name + " | " + " | ".join(value(row) for row in rows) + " |" for fact, name, value in measures
+                    if fact not in shown and any(value(row) != "N/A" for row in rows)]
 
 
 PLURALS = {"university": "universities"}
@@ -375,9 +366,8 @@ def _landscape_table(row: dict[str, Any]) -> list[str]:
     measures = [
         (words["measures"]["reviews_per_restaurant"], count(facts["reviews_per_restaurant"]),
          count(pj["reviews_per_restaurant"])),
-        (words["measures"]["residents_per_restaurant"], count(facts.get("residents_per_restaurant")),
-         count(pj.get("residents_per_restaurant"))),
-        (words["measures"]["demand_ratio"], _demand_word(row, capital=True), None),
+        (words["measures"]["demand_ratio"], None if "demand" in _key_facts(row) else _demand_word(row, capital=True),
+         None),
         (words["measures"]["late_share"].format(time=late), _pct(facts["late_share"]), _pct(pj["late_share"])),
         (words["measures"]["lunch_share"].format(time=lunch), _pct(facts["lunch_share"]), _pct(pj["lunch_share"])),
         (words["measures"]["parking_share"], _pct(facts["parking_share"]), _pct(pj["parking_share"])),
@@ -397,28 +387,14 @@ def _stands(row: dict[str, Any]) -> str:
                     meaning=_demand_word(row) or "")
 
 
-# Other areas worth a look (the best groups, most demand first), in one short table.
-def _others(row: dict[str, Any]) -> list[str]:
-    found = (row.get("pj_landscape") or {}).get("others") or []
-    if not found:
-        return []
-    words = wording("landscape")
-    columns = words["columns"]
-    # Every suggested area is busy (policy suggested_groups), so the verdict says it and demand needs no column.
-    lines = [f"| {columns['area']} | {columns['competitors']} | {columns['verdict']} |", "|---|---:|---|"]
-    for area in found:
-        group = words["groups"][area["group"]]
-        lines.append(f"| {area_label(area['area_name'])} | {area['competitors']} | {group['label']}: {group['meaning']} |")
-    return lines
 
-
-def _landscape_measures() -> list[tuple[str, Callable[[dict[str, Any]], str]]]:
+def _landscape_measures() -> list[tuple[str, str, Callable[[dict[str, Any]], str]]]:
     words, values = wording("landscape")["measures"], landscape_settings()
     pick = lambda key: lambda row: _pct((row.get("landscape") or {}).get(key)) or "N/A"  # noqa: E731
-    return [(words["competition"], lambda row: _level(row) or "N/A"),
-            (words["demand_ratio"], lambda row: _demand_word(row, capital=True) or "N/A"),
-            (words["late_share"].format(time=_clock(values["late_time"])), pick("late_share")),
-            (words["parking_share"], pick("parking_share"))]
+    return [("competition", words["competition"], lambda row: _level(row) or "N/A"),
+            ("demand", words["demand_ratio"], lambda row: _demand_word(row, capital=True) or "N/A"),
+            ("late", words["late_share"].format(time=_clock(values["late_time"])), pick("late_share")),
+            ("parking", words["parking_share"], pick("parking_share"))]
 
 
 def _landscape_evidence(row: dict[str, Any]) -> dict[str, Any]:
@@ -428,7 +404,6 @@ def _landscape_evidence(row: dict[str, Any]) -> dict[str, Any]:
     pj, values, group = row["pj_landscape"]["pj"], landscape_settings(), _group(row)
     late, lunch = _clock(values["late_time"]), _clock(values["lunch_time"])
     both = lambda here, whole: f"{here} (all of PJ: {whole})" if here and whole else here  # noqa: E731
-    others = (row["pj_landscape"].get("others") or [])
     return {
         "verdict on competition and demand": f"{group['label']}: {group['meaning']}" if group else None,
         "demand (reviews per place, nearby places and residents per place)": _demand_word(row),
@@ -438,7 +413,4 @@ def _landscape_evidence(row: dict[str, Any]) -> dict[str, Any]:
         "places listing parking on Google": both(_pct(facts["parking_share"]), _pct(pj["parking_share"])),
         f"direct competitors open after {late}": f"{facts['competitors_late']} of {facts['competitors']}"
         if facts["competitors"] else None,
-        "other areas worth a look": [f"{area_label(area['area_name'])} "
-                                     f"({wording('landscape')['groups'][area['group']]['label']})" for area in others]
-        or None,
     }

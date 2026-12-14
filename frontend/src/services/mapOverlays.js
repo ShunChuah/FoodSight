@@ -27,7 +27,33 @@ const FACTS = {
   share_pct: ["Share of places", (value) => `${value}%`],
   verdict: ["Verdict", (value) => value],
   demand: ["Demand", (value) => value.charAt(0).toUpperCase() + value.slice(1)],
+  residents: ["Residents", (value) => value.toLocaleString()],
+  residents_per_restaurant: ["Residents per restaurant", (value) => value.toLocaleString()],
 };
+
+// Figures an answer ranks areas on; its areas are shaded by the first one they all carry, light (low) to dark (high).
+const SHADED_FIGURES = ["residents_per_restaurant"];
+const SHADE_ALPHA = [0.12, 0.68];
+const [AREA_RED, AREA_GREEN, AREA_BLUE] = [1, 3, 5].map((start) => parseInt(AREA_COLOR.slice(start, start + 2), 16));
+
+function areaShade(alpha) {
+  return `rgba(${AREA_RED}, ${AREA_GREEN}, ${AREA_BLUE}, ${alpha})`;
+}
+
+export function areaShading(overlays) {
+  const areas = overlays.filter((overlay) => overlay.kind === "area" && overlay.properties?.named);
+  const field = SHADED_FIGURES.find((name) => areas.length > 1 && areas.every((overlay) => typeof overlay.properties[name] === "number"));
+  if (!field) return null;
+  const values = areas.map((overlay) => overlay.properties[field]);
+  return { field, label: FACTS[field][0], low: Math.min(...values), high: Math.max(...values) };
+}
+
+export function areaShadeColor(overlay, shading) {
+  const value = shading && overlay.properties?.[shading.field];
+  if (typeof value !== "number") return null;
+  const ratio = shading.high > shading.low ? (value - shading.low) / (shading.high - shading.low) : 0.5;
+  return areaShade(+(SHADE_ALPHA[0] + ratio * (SHADE_ALPHA[1] - SHADE_ALPHA[0])).toFixed(3));
+}
 // The role ("Area Assessment", "Best Fit") is the answer's own label; the card shows the figures only.
 const HIDDEN_FACTS = new Set(["role", "rank", "named", "alternative", "whole"]);
 
@@ -88,7 +114,9 @@ export function legendEntries(mapData) {
     if (overlay.kind === "radius") entries.push({ id: overlay.id, color: RADIUS_COLOR, label: overlay.properties?.radius_m ? `${overlay.label} (${FACTS.radius_m[1](overlay.properties.radius_m)})` : overlay.label });
     if (overlay.kind === "clusters") entries.push({ id: overlay.id, color: CLUSTER_COLOR, label: overlay.label });
   }
-  // The studied areas need no row: their names and ranks are on the map.
+  const shading = areaShading(overlays);
+  if (shading) entries.push({ id: "areas:shade", area: true, color: `linear-gradient(90deg, ${areaShade(SHADE_ALPHA[0])}, ${areaShade(SHADE_ALPHA[1])})`,
+    label: `${shading.label} (darker = more)` });
   // One row per kind of area the answer suggests ("Underserved areas"), each with its own line style.
   alternativeVerdicts(overlays).forEach((verdict, index) => entries.push({ id: `areas:alternatives:${index}`, color: AREA_COLOR,
     dashed: true, line: ALTERNATIVE_LINES[index % ALTERNATIVE_LINES.length], label: `${verdict} areas` }));

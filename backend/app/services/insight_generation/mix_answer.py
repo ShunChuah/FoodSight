@@ -1,6 +1,4 @@
-# Mix, what-to-open, pricing, compare-areas and density answers, laid out as one analyst briefing: the answer, a few
-# labelled facts against PJ, one focused table, then the recommendation. The app writes every figure; the model
-# writes only the answer and the recommendation.
+# Analyst answers (mix, what to open, pricing, compare, density); the app writes every figure.
 
 import json
 import math
@@ -129,6 +127,20 @@ def most_over_represented(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
                 and "more common" in (row.get("compared_with_pj") or "")), key=_ratio, default=None)
 
 
+def residents_fact(row: dict[str, Any]) -> tuple[str, str] | None:
+    if not row.get("area_name") or not row.get("area_residents"):
+        return None
+    pj = row.get("pj_residents_per_restaurant")
+    return response("analyst.residents_label"), response(
+        "analyst.residents_fact", count=f"{row['area_residents']:,}", per=f"{row['area_residents_per_restaurant']:,}",
+        pj=f"{pj:,}" if pj else "N/A")
+
+
+def _with_residents(facts: list[tuple[str, str]], row: dict[str, Any]) -> list[tuple[str, str]]:
+    fact = residents_fact(row)
+    return facts + [fact] if fact else facts
+
+
 def mix_glance(rows: list[dict[str, Any]]) -> list[str]:
     area = bool(rows[0].get("area_name"))
     present = [row for row in rows if row["places"] and row["group"] != NOT_KNOWN]
@@ -152,21 +164,15 @@ def mix_glance(rows: list[dict[str, Any]]) -> list[str]:
             if (less.get("average_rating") or 0) > (less.get("pj_average_rating") or 5):
                 text += f", yet rated {less['average_rating']:.1f} against {less['pj_average_rating']:.1f}"
             facts.append(("Most under-represented", text))
+    # Diner interest shows where demand is proven; ratings and the dearest group do not change what to open.
     enough = [row for row in present if row["places"] >= 3]
-    best = max((row for row in enough if row.get("average_rating") is not None), key=lambda row: row["average_rating"],
-               default=None)
-    if best and best is not largest:
-        facts.append(("Highest rated", f"{best['group']}, {best['average_rating']:.1f} on average"))
     reviewed = max((row for row in enough if row.get("median_reviews")), key=lambda row: row["median_reviews"],
                    default=None)
     if reviewed:
         facts.append(("Most reviewed", f"{reviewed['group']}, a typical one has {reviewed['median_reviews']:,} "
                                        "Google reviews"))
-    dearest = max((row for row in enough if row.get("average_price") is not None), key=lambda row: row["average_price"],
-                  default=None)
-    if dearest:
-        facts.append(("Highest price", f"{dearest['group']}, around {_money(dearest['average_price'])} per person"))
-    return _facts(facts)
+    order = {"Most under-represented": 0, "Most over-represented": 1, "Largest group": 2, "Most reviewed": 3}
+    return _facts(sorted(facts, key=lambda fact: order[fact[0]]))
 
 
 # The groups that differ most from PJ, biggest difference first; every other group is summed up in one line.
@@ -228,25 +234,23 @@ def focus_glance(rows: list[dict[str, Any]]) -> list[str]:
         return []
     row, area = rows[0], bool(rows[0].get("area_name"))
     total = row["area_restaurants"]
-    facts = [("Places", f"{row['places']:,} of {total:,} open places ({_pct(row['share_pct'])})")]
+    against = f", against {_pct(row['pj_share_pct'])} across PJ" if area and row.get("pj_share_pct") is not None else ""
+    facts = _with_residents([("Places", f"{row['places']:,} of {total:,} open places ({_pct(row['share_pct'])})"
+                                        f"{against}")], row)
+    if row.get("median_reviews") and row.get("all_median_reviews"):
+        facts.append(("Interest", f"a typical one has {row['median_reviews']:,} Google reviews, against "
+                                  f"{row['all_median_reviews']:,} for all places"))
+    if row.get("existing"):
+        facts.append(("Most reviewed", _and(row["existing"])))
+    if row.get("average_price") is not None:
+        facts.append(("Average price", f"around {_money(row['average_price'])} per person"))
+    # Where else the group gathers is only worth saying when no area was asked.
+    if row.get("most_in") and not area:
+        facts.append(("Most in", _and(row["most_in"])))
     known = row.get("known_places")
     if isinstance(known, int) and known < total:
         facts.append(("Recorded", f"{known:,} of {total:,} places have their "
                                   f"{DIMENSIONS.get(row.get('mix_by'), DIMENSIONS['type'])[1].lower()} recorded"))
-    if area and row.get("pj_share_pct") is not None:
-        facts.append(("Across PJ", f"{_pct(row['pj_share_pct'])} of places"))
-    if row.get("average_rating") is not None:
-        facts.append(("Average rating", f"{row['average_rating']:.1f}" + (
-            f", against {row['pj_average_rating']:.1f} across PJ" if area and row.get("pj_average_rating") else "")))
-    if row.get("average_price") is not None:
-        facts.append(("Average price", f"around {_money(row['average_price'])} per person"))
-    if row.get("median_reviews") and row.get("all_median_reviews"):
-        facts.append(("Interest", f"a typical one has {row['median_reviews']:,} Google reviews, against "
-                                  f"{row['all_median_reviews']:,} for all places"))
-    if row.get("most_in"):
-        facts.append(("Most in", _and(row["most_in"])))
-    if row.get("existing"):
-        facts.append(("Most reviewed", _and(row["existing"])))
     return _facts(facts)
 
 
@@ -286,15 +290,11 @@ def _concept_bullets(row: dict[str, Any]) -> list[str]:
     if row.get("pj_median_reviews") and row.get("all_median_reviews"):
         facts.append(("Interest", f"a typical {row['group']} place across PJ has {row['pj_median_reviews']:,} Google "
                                   f"reviews, against {row['all_median_reviews']:,} for all places"))
-    local = []
-    if row.get("average_rating") is not None:
-        local.append(f"rated {row['average_rating']:.1f} on average")
-    price = _money(row.get("average_price") if row["places"] else row.get("pj_average_price"))
-    if price:
-        local.append(f"around {price} per person" + ("" if row["places"] else " across PJ"))
-    facts.append(("Benchmark", ", ".join(local)))
     if row.get("existing"):
         facts.append(("Existing competitors", " and ".join(row["existing"])))
+    price = _money(row.get("average_price") if row["places"] else row.get("pj_average_price"))
+    if price:
+        facts.append(("Price benchmark", f"around {price} per person" + ("" if row["places"] else " across PJ")))
     return _facts(facts)
 
 
@@ -368,14 +368,6 @@ def pricing_points(rows: list[dict[str, Any]]) -> list[str]:
     if local and first.get("pj_price_typical") is not None:
         facts.append(("Across PJ", f"typically around {_money(first['pj_price_typical'])} among "
                                    f"{first['competitors_pj']:,} competitors"))
-    named = set()
-    for label, key in (("Best rated", "best_rated"), ("Cheapest", "cheapest"), ("Top end", "dearest")):
-        place = first.get(key) if key == "best_rated" or spread else None
-        if place and place["restaurant_name"] not in named:
-            named.add(place["restaurant_name"])
-            facts.append((label, _place_text(place)))
-    if local and first.get("area_average_price") is not None:
-        facts.append(("All places here", f"an average meal is about {_money(first['area_average_price'])}"))
     count = (lambda row: row["places"]) if local else (lambda row: row["pj_places"])  # noqa: E731
     known = [row for row in rows if row["group"] != NOT_KNOWN]
     filled = [index for index, row in enumerate(known) if count(row)]
@@ -383,6 +375,11 @@ def pricing_points(rows: list[dict[str, Any]]) -> list[str]:
     empty = [row["group"] for index, row in enumerate(known) if not count(row) and filled and index > filled[0]]
     if empty:
         facts.append(("Empty tier", response("analyst.empty_tier", tiers=" or ".join(empty)).rstrip(".")))
+    # The best-rated rival shows the price that wins; the cheapest and dearest only restate the range above.
+    if first.get("best_rated") and spread:
+        facts.append(("Best rated", _place_text(first["best_rated"])))
+    if local and first.get("area_average_price") is not None:
+        facts.append(("All places here", f"an average meal is about {_money(first['area_average_price'])}"))
     return _facts(facts)
 
 
@@ -439,10 +436,10 @@ def _compare_table(rows: list[dict[str, Any]]) -> list[str]:
                   f"{row['residents_per_restaurant']:,} |" for row in rows)]
     if rows[0]["mix_by"] == "nearby":
         kinds = rows[0]["focus"]
-        head = "| Area | Restaurants | " + " | ".join(NEARBY_NAMES.get(kind, kind) for kind in kinds) + " |"
-        return [head, "|---|---:|" + "---:|" * len(kinds),
-                *(f"| {area_label(row['group'])} | {row['restaurants']} | "
-                  + " | ".join(str(row["nearby"].get(kind, 0)) for kind in kinds) + " |" for row in rows)]
+        return _table(["Area", "Restaurants", *(NEARBY_NAMES.get(kind, kind) for kind in kinds)],
+                      [False, True, *(True for _ in kinds)],
+                      [[area_label(row["group"]), str(row["restaurants"]),
+                        *(str(row["nearby"].get(kind, 0)) for kind in kinds)] for row in rows])
     matched = "For " + " or ".join(rows[0]["focus"]) if rows[0]["mix_by"] == "target_segment" else "Matching"
     shown = len([row for row in rows if not row.get("named")]) + 1
 
@@ -451,9 +448,9 @@ def _compare_table(rows: list[dict[str, Any]]) -> list[str]:
             return area_label(row["group"])
         return f"**{area_label(row['group'])}**" + (f" (ranked {row['rank']})" if row["rank"] > shown else "")
 
-    return [f"| Area | Restaurants | {matched} | Share | Average rating |", "|---|---:|---:|---:|---:|",
-            *(f"| {name(row)} | {row['restaurants']} | {row['places']} | {_pct(row['share_pct'])} | "
-              f"{_rating(row.get('average_rating'))} |" for row in rows)]
+    return _table(["Area", "Restaurants", matched, "Share", "Average rating"], [False, True, True, True, True],
+                  [[name(row), str(row["restaurants"]), str(row["places"]), _pct(row["share_pct"]),
+                    _rating(row.get("average_rating"))] for row in rows])
 
 
 # Worked out in code: the share across PJ to read the table against, and the area with the most in number when
@@ -517,6 +514,7 @@ def render_mix(rows: list[dict[str, Any]], payload: dict | None = None, business
     if payload is not None and not _text_of(payload.get("answer")):
         raise ValueError("invalid_response_json")
     payload = payload or {}
+    rows = _for_reader(rows, business)
     answer = _opening(payload, rows)
     where, kind = _where(rows), rows[0]["analysis"]
     if _focused(rows):
@@ -525,6 +523,7 @@ def render_mix(rows: list[dict[str, Any]], payload: dict | None = None, business
         lines = [answer]
     if kind == "what_to_open":
         lines += ["", response("analyst.sample", count=rows[0]["area_restaurants"], kind=_kind_plural(rows), where=where),
+                  *_facts(_with_residents([], rows[0])),
                   "", f"**{response('analyst.scorecard')}**", "", *_concept_table(rows)]
         top = next((row for row in rows if row.get("role") == "Top opportunity"), None)
         if top:
@@ -557,10 +556,22 @@ def render_mix(rows: list[dict[str, Any]], payload: dict | None = None, business
     return "\n".join(lines)
 
 
+AREA_PEOPLE = {"area_residents": "estimated residents in the area",
+               "area_residents_per_restaurant": "estimated residents per restaurant in the area",
+               "pj_residents_per_restaurant": "estimated residents per restaurant across PJ"}
+
+
+def _for_reader(rows: list[dict[str, Any]], business: bool) -> list[dict[str, Any]]:
+    kind = "focus" if _focused(rows) else rows[0]["analysis"]
+    if rows[0].get("mix_by") == "residents" or business and kind in policy("market_mix")["residents_for"]:
+        return rows
+    return [{key: value for key, value in row.items() if key not in AREA_PEOPLE} for row in rows]
+
+
 def _evidence(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     hidden = {"analysis", "area_name", "area_names", "areas_left_out", "area_restaurants", "pj_restaurants", "score",
               "all_median_reviews", "mix_by", "category", "cuisines", "focus", "most_places", "min_restaurants",
-              *PRICING_SUMMARY}
+              *PRICING_SUMMARY, *AREA_PEOPLE}
     # Plain names, so the model's words never echo field names such as pj_median_reviews.
     plain = {"pj_median_reviews": "typical Google reviews per place across PJ",
              "pj_places": "places across PJ",
@@ -574,7 +585,6 @@ def _evidence(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
              "in_hotspots": "places in hotspots", "ranked_areas": "areas ranked", "most_in": "areas with the most of them (count)",
              "median_reviews": "Google reviews of a typical one",
              "residents": "estimated residents", "residents_per_restaurant": "estimated residents per restaurant",
-             "pj_residents_per_restaurant": "estimated residents per restaurant across PJ",
              "all_median_reviews": "Google reviews of a typical place of any kind"}
     # The densest single hotspot is a fact about the area asked about; for the others it competes with the ranking.
     return [{plain.get(key, key): value for key, value in row.items() if key not in hidden
@@ -587,6 +597,7 @@ def _summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
               else density_glance(rows) if kind == "density" else [])
     return {"area": _where(rows), "open_restaurants_in_area": first["area_restaurants"],
             "open_restaurants_in_pj": first["pj_restaurants"],
+            **{name: first.get(key) for key, name in AREA_PEOPLE.items()},
             "typical Google reviews per place, all of PJ": first.get("all_median_reviews"),
             "split_by": _dimension_title(rows) if kind == "mix" else None,
             "groups_asked_about": first.get("focus") if _focused(rows) else None,
@@ -604,6 +615,7 @@ def _summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
 def mix_answer(user_query: str, rows: list[dict[str, Any]], note: str | None, conversation_context: str,
                deadline: float | None, on_answer: Callable[[str], None] | None, business: bool) -> AnswerResult:
     business = business or rows[0]["analysis"] in ("what_to_open", "pricing")
+    rows = _for_reader(rows, business)
     fallback = render_mix(rows, business=business)
     if note:
         fallback = f"{note}\n\n{fallback}"

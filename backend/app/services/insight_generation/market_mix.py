@@ -1,6 +1,4 @@
-# What kinds of places an area has, which concepts it lacks and how competitors price (policy "market_mix" in
-# query_assumptions.json). One query reads every open restaurant in PJ; the app computes each share, benchmark and
-# signal, and the answer model only explains them.
+# An area's mix of places, missing concepts and competitor prices; the app computes, the model explains.
 
 import math
 import re
@@ -230,9 +228,7 @@ def _score(parts: dict[str, float | None]) -> float:
     return round(100 * sum(weight * value for weight, value in used) / total, 1) if total else 0.0
 
 
-# Concepts (cuisines) ranked by three signals: fewer here than across PJ (gap), many reviews per place across PJ
-# (demand), and local places rated low enough to beat (room). A concept with no place here is a possible gap,
-# not proven demand, so its gap is capped.
+# Concepts ranked by gap, demand and room to beat local ratings; a concept absent here has its gap capped.
 def _concepts(scope: list[dict[str, Any]], everyone: list[dict[str, Any]], area: str | None,
               ratings: tuple[float, float] | None = None) -> list[dict[str, Any]]:
     values = settings()
@@ -346,6 +342,9 @@ def analyse(analysis: str, areas: list[str], timeout_seconds: float | None = Non
                                  and not _inside(named_areas([name], every_area), covered)],
               "category": category if category in RECOMMENDATION["categories"] else None, "mix_by": mix_by,
               "cuisines": cuisines}
+    if analysis in ("mix", "what_to_open") and covered:
+        totals.update(_people(covered, _residents(timeout_seconds) or {},
+                              Counter(place["area_name"] for place in found.records)))
     if analysis == "pricing":
         rows, places = _pricing(scope, everyone, set(competitor_ids or []))
         return [{**totals, **row} for row in rows], places
@@ -396,6 +395,22 @@ def _focused(rows: list[dict[str, Any]], scope: list[dict[str, Any]], everyone: 
 
 # Areas ranked by how packed their food hotspots are (restaurants per km2), among areas where most places sit in
 # hotspots; a named area is always kept, with its rank when it qualifies.
+def _residents(timeout_seconds: float | None) -> dict[str, int] | None:
+    found = execute_cypher(AREA_RESIDENTS, {}, timeout_seconds=timeout_seconds, purpose="residents by area")
+    return {row["area_name"]: row["residents"] for row in found.records if row.get("residents")} \
+        if found.status == "success" else None
+
+
+def _people(covered: list[str], people: dict[str, int], counts: Counter) -> dict[str, Any]:
+    housed = [area for area in people if counts.get(area)]
+    pj = round(sum(people[area] for area in housed) / sum(counts[area] for area in housed)) if housed else None
+    if not covered or any(area not in people for area in covered) or not sum(counts.get(area, 0) for area in covered):
+        return {"pj_residents_per_restaurant": pj} if pj else {}
+    residents = sum(people[area] for area in covered)
+    return {"area_residents": residents, "pj_residents_per_restaurant": pj,
+            "area_residents_per_restaurant": round(residents / sum(counts.get(area, 0) for area in covered))}
+
+
 def _density(everyone: list[dict[str, Any]], covered: list[str], timeout_seconds: float | None
              ) -> list[dict[str, Any]] | None:
     facts = area_density(timeout_seconds=timeout_seconds)
@@ -489,9 +504,6 @@ def _focus_labels(mix_by: str, focus: list[str]) -> set[str]:
     return {_same(label) for label in labels if label}
 
 
-# One spelling for a value: "non-halal" is "non halal", "Desserts" is "dessert".
-# The cuisine values a word means and the names to show for them: the value itself, a family ("Chinese" is every
-# "Chinese (...)" value, shown as "Chinese"), or the value whose "includes" lists it ("Dim Sum").
 def _cuisine_match(word: str) -> tuple[set[str], set[str]]:
     values = load_vocabulary()["columns"][MIX_COLUMNS["cuisine"]]["values"]
     wanted = _same(word)

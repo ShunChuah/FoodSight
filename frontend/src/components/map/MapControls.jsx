@@ -48,9 +48,11 @@ export function MapControls({ state, groups, legend, locating, onZoom, onLocate,
         {legend.map((entry) => entry.heading
           ? <p key={entry.id} className="map-legend-heading">{entry.label}</p>
           : <p key={entry.id} className="map-legend-row">
-            {entry.icon ? <img className="map-legend-icon" src={entry.icon} alt="" />
-              : entry.dashed ? <i className="is-dashed" style={{ borderTopColor: entry.color, borderTopStyle: entry.line === "dot" ? "dotted" : "dashed" }} />
-              : <i className={entry.area ? "is-area" : undefined} style={{ background: entry.color }} />}
+            <span className="map-legend-mark">
+              {entry.icon ? <img className="map-legend-icon" src={entry.icon} alt="" />
+                : entry.dashed ? <i className="is-dashed" style={{ borderTopColor: entry.color, borderTopStyle: entry.line === "dot" ? "dotted" : "dashed" }} />
+                : <i className={entry.area ? "is-area" : undefined} style={{ background: entry.color }} />}
+            </span>
             {entry.label}</p>)}
       </div>}
     </div>}

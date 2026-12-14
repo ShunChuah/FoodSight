@@ -59,9 +59,7 @@ def landmark(near: dict[str, Any] | None, ids: list[Any] | None = None,
     return row if row and isinstance(row.get("latitude"), (int, float)) else None
 
 
-# Each area's food clusters (DBSCAN hotspots, from the clusters that reach into it): how many, how many of its places
-# sit in them, the largest, and their density. Cluster.density_score is restaurants per km2 inside the cluster's outline;
-# an area's density weights each cluster by how many of the area's places it holds (FR-35).
+# Each area's DBSCAN food clusters and their density, weighted by the area's places in each (FR-35).
 AREA_DENSITY = """
 MATCH (c:Cluster)-[s:SPANS]->(a:Area)
 RETURN a.name AS area_name, count(c) AS clusters, sum(s.restaurant_count) AS clustered,

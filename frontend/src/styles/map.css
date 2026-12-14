@@ -24,6 +24,7 @@
 .map-layer-toggle[aria-pressed="false"] { color: #a1a1aa; }
 .map-layer-toggle:hover { background: #f4f4f5; }
 .map-legend-row { display: flex; align-items: center; gap: 8px; margin: 2px 0; font-size: 13px; color: #344054; }
+.map-legend-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; }
 .map-legend-row i { flex: none; width: 10px; height: 10px; border-radius: 50%; }
 .map-legend-icon { flex: none; width: 18px; height: 18px; }
 .map-legend-heading { margin: 2px 0 0; max-width: 240px; font-size: 13px; font-weight: 600; color: #344054; }

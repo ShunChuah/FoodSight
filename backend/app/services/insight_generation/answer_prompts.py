@@ -189,7 +189,7 @@ Return JSON only with exactly this shape:
 """.strip()
 
 MIX_FORMAT = """
-The app shows every figure under your answer: the facts at a glance, the table, the price points and the top pick.
+The app shows every figure under your answer: the key facts, the table, the price points and the top pick.
 Your text sits around them, so never list figures row by row and never repeat a fact the summary's at_a_glance or
 price_points already state. Keep the whole reply under 110 words.
 Return JSON only with exactly this shape:

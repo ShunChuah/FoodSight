@@ -18,7 +18,7 @@ import MapView from "@arcgis/core/views/MapView.js";
 import * as reactiveUtils from "@arcgis/core/core/reactiveUtils.js";
 import AttributionViewModel from "@arcgis/core/widgets/Attribution/AttributionViewModel.js";
 import { basemapSpec } from "../../services/mapBasemaps";
-import { AREA_COLOR, CLUSTER_STOPS, MARKED_OUTLINE, RADIUS_COLOR, alternativeLine, legendEntries, mapOverlays, siteLabel, overlayFacts, overlayGroups, polygonRings } from "../../services/mapOverlays";
+import { AREA_COLOR, CLUSTER_STOPS, MARKED_OUTLINE, RADIUS_COLOR, alternativeLine, areaShadeColor, areaShading, legendEntries, mapOverlays, siteLabel, overlayFacts, overlayGroups, polygonRings } from "../../services/mapOverlays";
 import { mapPlaces } from "../../services/mapPlaces";
 import { markerImage, symbolKey, symbolLegend } from "../../services/mapSymbols";
 import { CONTEXT, CONTEXT_LAYERS, contextLegend, contextRenderer, contextUrl, contextWhere } from "../../services/mapContext";
@@ -91,7 +91,8 @@ function markerLayer(places) {
 function areaSymbol(overlay, overlays) {
   if (overlay.properties?.alternative) return { type: "simple-fill", color: `${AREA_COLOR}14`,
     outline: { color: AREA_COLOR, width: AREA_LINE_WIDTH, style: alternativeLine(overlay, overlays) } };
-  return { type: "simple-fill", color: `${AREA_COLOR}1a`, outline: { color: AREA_COLOR, width: AREA_LINE_WIDTH } };
+  const fill = areaShadeColor(overlay, areaShading(overlays)) ?? `${AREA_COLOR}1a`;
+  return { type: "simple-fill", color: fill, outline: { color: AREA_COLOR, width: AREA_LINE_WIDTH } };
 }
 
 // One polygon from all of a shape's parts, with the shared borders dissolved.

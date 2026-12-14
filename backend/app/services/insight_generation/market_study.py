@@ -1,6 +1,4 @@
-# Where to open an F&B outlet (policy "market_study" in query_assumptions.json). One aggregate query gives every
-# area's market and the concept's direct competitors there; the app computes each figure and ranks the areas, and
-# the answer model only explains them.
+# Where to open an F&B outlet: the app ranks the areas, the model explains them.
 
 import math
 import re

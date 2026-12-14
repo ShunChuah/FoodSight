@@ -1,6 +1,4 @@
-# How direct competition and demand compare across every PJ area (policy "competition_landscape" in
-# query_assumptions.json). The app computes each figure and each area's group from the graph; the answer model only
-# explains them.
+# Competition and demand across every PJ area; the app computes the figures, the model explains them.
 
 from datetime import datetime, timedelta
 from functools import lru_cache

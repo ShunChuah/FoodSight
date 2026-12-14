@@ -25,6 +25,8 @@ def search_state(plan: QueryPlan, rows: list[dict[str, Any]], place: str | None 
         "places_named": [" ".join(words) for words in named_places(plan)],
         "shown": places[:MAX_SHOWN],
         "areas_shown": [row["area_name"] for row in rows if row.get("area_name") and not places][:MAX_SHOWN],
+        "areas_next": [area["area_name"] for area in ((rows[0].get("pj_landscape") or {}).get("others") or [])]
+        if rows and not places else [],
     }
     return {key: value for key, value in state.items() if value not in (None, [], {})}
 
@@ -68,6 +70,9 @@ def state_prompt(state: dict | None) -> str:
     if state.get("areas_shown"):
         lines.append("- Areas shown last, in order: " + "; ".join(
             f"{index}. {area}" for index, area in enumerate(state["areas_shown"], 1)))
+    if state.get("areas_next"):
+        lines.append("- Next areas to study, best first, when the user asks for more or other areas (set them as intent "
+                     "areas): " + "; ".join(state["areas_next"]))
     return "\n".join(lines)
 
 

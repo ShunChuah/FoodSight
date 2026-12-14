@@ -21,9 +21,7 @@ def _numbers(text: str) -> list[float]:
     return found
 
 
-# A figure is supported when the prompt holds it, allowing rounding ("about 1,500" for 1,503, "RM36" for RM36.80),
-# but not for small decimals such as ratings (4.9 is not 4.8). Small whole numbers ("three places", "PJU 5") pass.
-# "RM" with no figure ("around RM where available") reads as broken.
+# "RM" with no figure after it reads as broken.
 EMPTY_PRICE = re.compile(r"\bRM\b(?!\s*\d)", re.IGNORECASE)
 
 

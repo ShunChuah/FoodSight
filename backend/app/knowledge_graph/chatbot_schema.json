@@ -221,7 +221,7 @@
         },
         "residents_500m": {
           "type": "INTEGER",
-          "description": "Estimated number of people living within 500 m."
+          "description": "Estimated number of people living within 500 m; return it for demand or business questions about a spot."
         }
       }
     },
