@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Eye, EyeOff, House, Info, Layers, List, LocateFixed, Map as MapIcon, Maximize2, Minimize2, Minus, Plus, Satellite, X } from "lucide-react";
+import { Eye, EyeOff, House, Info, Layers, List, LocateFixed, MapPinned, Maximize2, Minimize2, Minus, Plus, Satellite, X } from "lucide-react";
 import { SYMBOL_CREDIT } from "../../services/mapSymbols";
 
 function ControlButton({ label, pressed, onClick, children, busy = false }) {
@@ -26,7 +26,7 @@ export function MapControls({ state, groups, legend, locating, onZoom, onLocate,
         {state.expanded ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
       </ControlButton>
       <ControlButton label={satellite ? "Show map" : "Show satellite"} pressed={satellite} onClick={() => dispatch({ type: "toggle_basemap" })}>
-        {satellite ? <MapIcon aria-hidden="true" /> : <Satellite aria-hidden="true" />}
+        {satellite ? <MapPinned aria-hidden="true" /> : <Satellite aria-hidden="true" />}
       </ControlButton>
       {groups.length > 0 && <ControlButton label="Map layers" pressed={panel === "layers"} onClick={() => toggle("layers")}><Layers aria-hidden="true" /></ControlButton>}
       {panel === "layers" && <div className="map-popover" role="group" aria-label="Map layers">

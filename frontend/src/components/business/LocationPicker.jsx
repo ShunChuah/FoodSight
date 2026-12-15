@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { LoaderCircle, LocateFixed, Map as MapIcon, Minus, Plus, Satellite, Search, X } from "lucide-react";
+import { LoaderCircle, LocateFixed, MapPinned, Minus, Plus, Satellite, Search, X } from "lucide-react";
 import esriConfig from "@arcgis/core/config.js";
 import ArcGISMap from "@arcgis/core/Map.js";
 import Basemap from "@arcgis/core/Basemap.js";
@@ -384,7 +384,7 @@ function LocationPicker({ id, value, onChange, darkMode = false, error, pinned =
           </div>
           <div className="map-controls is-right business-map-controls">
             <ControlButton label={satellite ? "Show map" : "Show satellite"} pressed={satellite} onClick={() => setSatellite((previous) => !previous)}>
-              {satellite ? <MapIcon aria-hidden="true" /> : <Satellite aria-hidden="true" />}
+              {satellite ? <MapPinned aria-hidden="true" /> : <Satellite aria-hidden="true" />}
             </ControlButton>
           </div>
 
@@ -477,7 +477,7 @@ export function LocationPreview({ location, darkMode = false, className = "" }) 
           </div>
           <div className="map-controls is-right business-map-controls">
             <ControlButton label={satellite ? "Show map" : "Show satellite"} pressed={satellite} onClick={() => setSatellite((previous) => !previous)}>
-              {satellite ? <MapIcon aria-hidden="true" /> : <Satellite aria-hidden="true" />}
+              {satellite ? <MapPinned aria-hidden="true" /> : <Satellite aria-hidden="true" />}
             </ControlButton>
           </div>
           <span className="business-map-coords">{latitude.toFixed(4)}, {longitude.toFixed(4)}</span>
