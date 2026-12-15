@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 
 from dotenv import load_dotenv
 
@@ -16,7 +17,7 @@ BACKEND_URL = os.getenv("BACKEND_URL") or "http://localhost:8000"
 CORS_ORIGINS = (os.getenv("CORS_ORIGINS") or FRONTEND_URL).split(",")
 
 AUTH_SECRET = os.environ["AUTH_SECRET"]
-SESSION_LIFETIME_SECONDS = 60 * 60
+SESSION_LIFETIME_SECONDS = 60 * 60 * 4
 EMAIL_LINK_LIFETIME_SECONDS = 15 * 60
 COOKIE_NAME = "foodsight_session"
 COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").lower() == "true"
@@ -36,3 +37,10 @@ MAIL_FROM = os.getenv("MAIL_FROM") or SMTP_USER
 
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
 GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
+
+# The admin review page reads the pipeline's data/ folder and writes the decision files in
+# src/reference/. Docker Compose mounts both into the backend container and sets these; the
+# defaults fit a backend started from backend/ on the host.
+_REPO = Path(__file__).resolve().parents[2]
+PIPELINE_DATA_DIR = Path(os.getenv("PIPELINE_DATA_DIR") or _REPO / "data")
+PIPELINE_REFERENCE_DIR = Path(os.getenv("PIPELINE_REFERENCE_DIR") or _REPO / "src" / "reference")

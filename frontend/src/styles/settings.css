@@ -17,11 +17,14 @@
 }
 
 .settings-content {
+  position: relative;
   padding: 22px 20px 24px;
 }
 
 .settings-content h2 {
   margin: 0 0 8px;
+  /* Room for the back arrow and the X beside the title. */
+  padding: 0 44px;
   font-size: 28px;
   line-height: 1.3;
   font-weight: 700;
@@ -30,6 +33,47 @@
 
 .settings-content h2:focus {
   outline: none;
+}
+
+/* The X (top right) on Settings, Profile and Change Password, and the back arrow
+   (top left) on Profile and Change Password. */
+.dialog-corner-button {
+  position: absolute;
+  top: 22px;
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.dialog-back {
+  left: 14px;
+}
+
+.dialog-close {
+  right: 14px;
+}
+
+.dialog-corner-button svg {
+  width: 24px;
+  height: 24px;
+  stroke-width: 2.5;
+}
+
+.dialog-corner-button:hover {
+  color: #ff6129;
+}
+
+.dialog-corner-button:focus-visible {
+  outline: 2px solid #ff6129;
+  outline-offset: 2px;
 }
 
 .settings-menu {
@@ -150,6 +194,15 @@
 
 [data-theme="dark"] .settings-menu-item:not(:disabled):hover {
   background: var(--dark-hover);
+}
+
+[data-theme="dark"] .dialog-corner-button {
+  color: var(--dark-muted);
+}
+
+[data-theme="dark"] .dialog-corner-button:hover {
+  background: var(--dark-hover);
+  color: #ff6129;
 }
 
 [data-theme="dark"] .settings-menu-item.settings-logout:hover {

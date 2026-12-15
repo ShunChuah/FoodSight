@@ -41,8 +41,8 @@
       "properties": [
         "name",
         "type",
-        "population_density",
         "residents",
+        "population_density",
         "boundary_geojson"
       ],
       "required": [

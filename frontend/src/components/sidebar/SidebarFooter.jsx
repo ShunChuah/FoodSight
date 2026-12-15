@@ -1,12 +1,13 @@
 import { FileCheck2, Settings, Moon, Store } from "lucide-react";
-import { mockUser } from "../../../data/mockUser";
-import defaultProfile from "../../assets/defaultProfile.jpg";
+import { useAuth } from "../../context/AuthContext.jsx";
+import ProfilePicture from "./ProfilePicture";
 import "../../styles/sidebar.css";
 
 function SidebarFooter({
-  darkMode, setDarkMode, onSettingsOpen, onRegisterBusiness, registerBusinessActive = false, onSubmissions, submissionsActive = false,
+  darkMode, setDarkMode, onSettingsOpen, onProfileOpen,
+  onRegisterBusiness, registerBusinessActive = false, onSubmissions, submissionsActive = false,
 }) {
-  const profileImage = mockUser.profileImage || defaultProfile;
+  const { user } = useAuth();
 
   return (
     <div className="sidebar-footer">
@@ -56,13 +57,15 @@ function SidebarFooter({
         </label>
       </div>
 
-      <button className="user-footer-card" type="button">
-        <img
-          className="user-footer-card-profile"
-          src={profileImage}
-          alt="Profile"
-        />
-        <span>{mockUser.username}</span>
+      <button
+        className="user-footer-card"
+        type="button"
+        title="Profile"
+        aria-haspopup="dialog"
+        onClick={onProfileOpen}
+      >
+        <ProfilePicture className="user-footer-card-profile" />
+        <span>{user?.username}</span>
       </button>
     </div>
   );

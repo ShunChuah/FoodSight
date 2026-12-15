@@ -938,15 +938,19 @@ def _vocabulary_word(value: str) -> str:
     return value.strip().lower().replace("_", " ").replace("-", " ")
 
 
-# The column whose values hold it ("desserts" is a cuisine); MIX_COLUMNS runs from most to least recorded.
+# The column whose values, or their other names (includes), hold it; MIX_COLUMNS runs from most to least recorded.
 def mix_column(value: str) -> str | None:
     columns = load_vocabulary()["columns"]
 
     def singular(name: str) -> str:
         return _vocabulary_word(name).removesuffix("s")
 
-    return next((mix_by for mix_by in MIX_COLUMNS
-                 if singular(value) in {singular(name) for name in columns[MIX_COLUMNS[mix_by]]["values"]}), None)
+    def names(column: str) -> set[str]:
+        values = columns[column]["values"]
+        return {singular(name) for value_name, spec in values.items()
+                for name in [value_name, *((spec or {}).get("includes") or [] if isinstance(spec, dict) else [])]}
+
+    return next((mix_by for mix_by in MIX_COLUMNS if singular(value) in names(MIX_COLUMNS[mix_by])), None)
 
 
 # The covered city itself ("Petaling Jaya", "PJ") is the whole coverage, not an area to narrow down.

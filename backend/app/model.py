@@ -10,7 +10,7 @@ class ChatHistory(Base):
     __tablename__ = "chat_histories"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    # The foreign key is added by db/migrations/002_chat_owner.sql (the auth tables use another Base).
+    # The foreign key is added by db/migrations/024_chat_tables.sql (the auth tables use another Base).
     user_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
     title: Mapped[str] = mapped_column(String(160), nullable=False)
     pinned: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
@@ -151,7 +151,7 @@ class ChatMessageGraphJob(Base):
 class UserPreference(Base):
     __tablename__ = "user_preferences"
 
-    # auth.users.user_id; the foreign key is added by db/migrations/003_user_preferences.sql.
+    # auth.users.user_id; the foreign key is added by db/migrations/024_chat_tables.sql.
     user_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     theme: Mapped[str] = mapped_column(String(10), nullable=False, default="light")
     updated_at: Mapped[datetime] = mapped_column(

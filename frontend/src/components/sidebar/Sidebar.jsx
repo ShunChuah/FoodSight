@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { PanelLeft, Plus, Search } from "lucide-react";
-import Logo from "../../assets/foodsightLogo.png";
-import DarkModeLogo from "../../assets/foodsightLogoDarkMode.png";
+import Logo from "../../assets/logo.svg";
+import DarkModeLogo from "../../assets/logo-dark.svg";
 import ChatHistoryItem from "./ChatHistoryItem";
 import ChatHistoryItemSkeleton from "./ChatHistoryItemSkeleton";
 import GeneralDialog from "../modals/GeneralDialog";
@@ -21,6 +21,7 @@ function Sidebar({
   onDeleteChat,
   onCloseSidebar,
   onSettingsOpen,
+  onProfileOpen,
   onRegisterBusiness,
   registerBusinessActive = false,
   onSubmissions,
@@ -155,6 +156,7 @@ function Sidebar({
         darkMode={darkMode}
         setDarkMode={setDarkMode}
         onSettingsOpen={onSettingsOpen}
+        onProfileOpen={onProfileOpen}
         onRegisterBusiness={onRegisterBusiness}
         registerBusinessActive={registerBusinessActive}
         onSubmissions={onSubmissions}

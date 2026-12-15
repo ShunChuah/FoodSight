@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Eraser, LockKeyhole, LogOut, Moon, Pencil, GraphStar } from "lucide-react";
+import { Eraser, LockKeyhole, LogOut, Moon, Pencil, GraphStar, X } from "lucide-react";
+import { useAuth } from "../../context/AuthContext.jsx";
 import GeneralDialog from "./GeneralDialog";
 import "../../styles/settings.css";
 
@@ -9,12 +10,15 @@ function Settings({
   showGraphEvidence = true,
   onToggleGraphEvidence,
   onClose,
+  onEditProfile,
+  onChangePassword,
   onClearHistory,
   hasChats,
   historyLoading = false,
   chatBusy = false,
   showChatOptions = true,
 }) {
+  const { logout } = useAuth();
   const dialogRef = useRef(null);
   const headingRef = useRef(null);
   const clearButtonRef = useRef(null);
@@ -91,14 +95,23 @@ function Settings({
       }}
     >
       <div className="settings-content" inert={confirmingClear}>
+        <button
+          className="dialog-corner-button dialog-close"
+          type="button"
+          title="Close"
+          aria-label="Close"
+          onClick={dismiss}
+        >
+          <X aria-hidden="true" />
+        </button>
         <h2 ref={headingRef} id={titleId} tabIndex={-1}>Settings</h2>
 
         <div className="settings-menu">
-          <button className="settings-menu-item" type="button">
+          <button className="settings-menu-item" type="button" aria-haspopup="dialog" onClick={onEditProfile}>
             <Pencil aria-hidden="true" />
             <span>Edit Profile</span>
           </button>
-          <button className="settings-menu-item" type="button">
+          <button className="settings-menu-item" type="button" aria-haspopup="dialog" onClick={onChangePassword}>
             <span className="settings-password-icon" aria-hidden="true"><LockKeyhole /></span>
             <span>Change Password</span>
           </button>
@@ -144,7 +157,7 @@ function Settings({
               </span>
             </button>
           )}
-          <button className="settings-menu-item settings-logout" type="button">
+          <button className="settings-menu-item settings-logout" type="button" onClick={logout}>
             <LogOut aria-hidden="true" />
             <span>Log Out</span>
           </button>

@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { Accessibility, BadgeCheck, Banknote, CalendarCheck, Car, ChevronDown, ChevronLeft, ChevronRight, Clock, Globe, Leaf, MapPin, Navigation, Phone, Route,
   ShoppingBag, Star, Users, UtensilsCrossed, Wallet, X } from "lucide-react";
-import chatApi from "../../api/client";
+import { api } from "../../api/client";
 import { directionsUrl, distanceLabel, openStatus, phoneUrl, placeHighlights, placeKind, placePhotos, priceLabel, shortPrice, websiteUrl, weekLines } from "../../services/mapPlaces";
 import { cuisineText } from "../../services/mapPresentation";
 
 const HIGHLIGHT_ICONS = { halal: BadgeCheck, services: ShoppingBag, reservations: CalendarCheck, parking: Car, groups: Users,
   vegetarian: Leaf, accessible: Accessibility, cash: Banknote };
 
-const API_BASE = chatApi.defaults.baseURL ?? "";
+const API_BASE = api.defaults.baseURL ?? "";
 
 // The first photo, or the food tile when there is none or it fails to load.
 function PlaceTile({ place }) {

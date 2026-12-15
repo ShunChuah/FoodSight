@@ -2,8 +2,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi_users import exceptions
 
 from app import config
-from app.auth.backend import auth_backend, current_user, fastapi_users, oauth_backend
+from app.auth.backend import auth_backend, fastapi_users, oauth_backend
 from app.auth.manager import GoogleClient, get_user_manager
+from app.auth.profile import router as profile_router
 from app.auth.schemas import ForgotPasswordRequest, ResetPasswordRequest, UserCreate, UserRead
 
 router = APIRouter()
@@ -74,6 +75,5 @@ else:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "GOOGLE_NOT_CONFIGURED")
 
 
-@router.get("/users/me", response_model=UserRead, tags=["users"])
-async def read_current_user(user=Depends(current_user)):
-    return user
+# /users/me: view the profile, change the username and password, upload a picture.
+router.include_router(profile_router)

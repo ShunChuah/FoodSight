@@ -1,4 +1,4 @@
-import api from "./client";
+import { api } from "./client";
 
 export async function fetchThemePreference() {
   const response = await api.get("/preferences");

@@ -245,6 +245,7 @@
 }
 
 @keyframes chat-title-scroll {
+
   0%,
   15% {
     transform: translateX(0);
@@ -506,7 +507,7 @@
   transition: transform 0.25s ease;
 }
 
-.dark-toggle input:checked + .dark-toggle-slider {
+.dark-toggle input:checked+.dark-toggle-slider {
   transform: translateX(18px);
 }
 
@@ -657,12 +658,10 @@
 
 [data-theme="dark"] .history-skeleton-line,
 [data-theme="dark"] .history-skeleton-action {
-  background: linear-gradient(
-    90deg,
-    var(--dark-skeleton-start) 25%,
-    var(--dark-skeleton-mid) 50%,
-    var(--dark-skeleton-start) 75%
-  );
+  background: linear-gradient(90deg,
+      var(--dark-skeleton-start) 25%,
+      var(--dark-skeleton-mid) 50%,
+      var(--dark-skeleton-start) 75%);
   background-size: 200% 100%;
 }
 
@@ -708,6 +707,16 @@
   background: var(--dark-card);
   border-color: var(--dark-border);
   color: var(--dark-text);
+}
+
+/* The default avatar (assets/avatar.svg) draws its own grey-edged circle with a margin
+   around it (51 of 66 units), so it is scaled up until that circle fills the same
+   40px as a real profile picture. */
+.user-footer-card-profile.default-avatar,
+[data-theme="dark"] .user-footer-card-profile.default-avatar {
+  background: transparent;
+  border: none;
+  transform: scale(1.294);
 }
 
 /* REGISTER BUSINESS */

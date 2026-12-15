@@ -1,4 +1,4 @@
-import api, { notifyUnauthorized } from "./client";
+import { api, notifyUnauthorized } from "./client";
 import { readAnswerStream, streamError } from "../services/answerStream";
 
 export async function fetchChatHistories() {

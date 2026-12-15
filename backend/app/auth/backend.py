@@ -41,3 +41,6 @@ oauth_backend = AuthenticationBackend(
 
 fastapi_users = FastAPIUsers[User, int](get_user_manager, [auth_backend])
 current_user = fastapi_users.current_user(active=True, verified=True)
+# Admin pages (the review page): also auth.users.is_superuser, set by hand in pgAdmin.
+# Not logged in gives 401, logged in but not an admin 403.
+current_admin = fastapi_users.current_user(active=True, verified=True, superuser=True)

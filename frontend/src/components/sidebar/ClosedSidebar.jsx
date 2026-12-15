@@ -7,21 +7,19 @@ import {
   Store,
 } from "lucide-react";
 import "../../styles/sidebar.css";
-import { mockUser } from "../../../data/mockUser";
-import defaultProfile from "../../assets/defaultProfile.jpg";
+import ProfilePicture from "./ProfilePicture";
 
 function ClosedSidebar({
   onOpenSidebar,
   onNewChat,
   onSearchOpen,
   onSettingsOpen,
+  onProfileOpen,
   onRegisterBusiness,
   registerBusinessActive = false,
   onSubmissions,
   submissionsActive = false,
 }) {
-  const profileImage = mockUser.profileImage || defaultProfile;
-
   return (
     <aside className="closed-sidebar">
       <div className="closed-sidebar-top">
@@ -86,12 +84,15 @@ function ClosedSidebar({
         </button>
       </div>
 
-      <button className="closed-sidebar-user" type="button" title="Profile">
-        <img
-          className="user-footer-card-profile"
-          src={profileImage}
-          alt="Profile"
-        />
+      <button
+        className="closed-sidebar-user"
+        type="button"
+        title="Profile"
+        aria-label="Profile"
+        aria-haspopup="dialog"
+        onClick={onProfileOpen}
+      >
+        <ProfilePicture className="user-footer-card-profile" />
       </button>
     </aside>
   );

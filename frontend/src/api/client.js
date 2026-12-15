@@ -1,14 +1,8 @@
 import axios from "axios";
 
-const chatApi = axios.create({
-  baseURL: import.meta.env.VITE_API_URL ?? "http://localhost:8000",
-  withCredentials: true,
-});
-
-export default chatApi;
-
+// The one client for every backend call (auth, chats, preferences); all live under /api/v1.
 export const api = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL,
+  baseURL: import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000/api/v1",
   withCredentials: true,
 });
 
@@ -22,15 +16,13 @@ export function notifyUnauthorized() {
   onUnauthorized();
 }
 
-for (const client of [chatApi, api]) {
-  client.interceptors.response.use(
-    (response) => response,
-    (error) => {
-      if (error.response?.status === 401) onUnauthorized();
-      return Promise.reject(error);
-    },
-  );
-}
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error.response?.status === 401) onUnauthorized();
+    return Promise.reject(error);
+  },
+);
 
 export function errorCode(error) {
   const detail = error.response?.data?.detail;

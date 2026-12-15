@@ -1,5 +1,5 @@
-import Logo from "../../assets/foodsightLogo.png";
-import DarkModeLogo from "../../assets/foodsightLogoDarkMode.png";
+import Logo from "../../assets/logo.svg";
+import DarkModeLogo from "../../assets/logo-dark.svg";
 import "../../styles/chat.css";
 
 const ROLES = [

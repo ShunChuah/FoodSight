@@ -65,8 +65,12 @@ export function AuthProvider({ children }) {
 
   const clearNotice = useCallback(() => setNotice(null), [])
 
+  // The account as a profile endpoint just returned it (new name or picture), so the
+  // sidebar and top bar change at once without asking /users/me again.
+  const updateUser = useCallback((data) => setUser(data), [])
+
   return (
-    <AuthContext.Provider value={{ user, loading, notice, clearNotice, refresh, logout }}>
+    <AuthContext.Provider value={{ user, loading, notice, clearNotice, refresh, logout, updateUser }}>
       {children}
     </AuthContext.Provider>
   )
