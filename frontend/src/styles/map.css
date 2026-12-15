@@ -117,6 +117,11 @@
 .map-place-card.is-inline::after { display: none; }
 .map-place-card.is-inline:hover { border-color: #ff6129; }
 .map-place-card-main { display: flex; align-items: center; gap: 12px; padding: 0; border: none; background: none; color: inherit; cursor: pointer; text-align: left; }
+.map-tip { position: absolute; z-index: 5; margin: 0; padding: 4px 10px; transform: translate(-50%, calc(-100% - 14px)); pointer-events: none;
+  white-space: nowrap; font-size: 13px; font-weight: 500; color: #09090b; background: #ffffff; border: 1px solid #e4e4e7; border-radius: 8px;
+  box-shadow: 0 4px 12px rgba(9, 9, 11, 0.12); }
+.map-tip::after { content: ""; position: absolute; left: 50%; bottom: -5px; width: 8px; height: 8px;
+  background: inherit; border: inherit; border-top: none; border-left: none; transform: translateX(-50%) rotate(45deg); }
 .map-info-card { width: 260px; gap: 4px; }
 .map-info-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .map-info-head strong { font-size: 14px; font-weight: 600; }
@@ -152,7 +157,7 @@
 [data-theme="dark"] .map-note, [data-theme="dark"] .map-error, [data-theme="dark"] .map-place-muted, [data-theme="dark"] .map-info-card p span { color: var(--dark-muted); }
 [data-theme="dark"] .interactive-map.is-expanded { background-color: var(--dark-bg); background-image: url("../assets/backgroundDarkMode.png"); }
 [data-theme="dark"] .map-control, [data-theme="dark"] .map-popover, [data-theme="dark"] .map-credits-pill, [data-theme="dark"] .map-panel,
-[data-theme="dark"] .map-place-card, [data-theme="dark"] .map-info-card, [data-theme="dark"] .interactive-map.is-expanded .map-note { background: var(--dark-card); border-color: var(--dark-border); color: var(--dark-text); }
+[data-theme="dark"] .map-place-card, [data-theme="dark"] .map-info-card, [data-theme="dark"] .map-tip, [data-theme="dark"] .interactive-map.is-expanded .map-note { background: var(--dark-card); border-color: var(--dark-border); color: var(--dark-text); }
 [data-theme="dark"] .map-control:hover, [data-theme="dark"] .map-control[aria-pressed="true"] { border-color: #ff6129; color: #ff6129; }
 [data-theme="dark"] .map-close, [data-theme="dark"] .map-place-facts li, [data-theme="dark"] .map-place-summary, [data-theme="dark"] .map-info-card p { color: var(--dark-text); }
 [data-theme="dark"] .map-legend-heading,

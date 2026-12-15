@@ -1,4 +1,5 @@
-import { CONTEXT_GROUPS } from "./mapContext.js";
+import { contextGroups } from "./mapContext.js";
+import { pointFeatures } from "./mapGeometry.js";
 
 const GEOMETRY_TYPES = { area: ["Polygon", "MultiPolygon"], radius: ["Point"], clusters: ["MultiPoint"] };
 
@@ -83,11 +84,10 @@ export function mapOverlays(mapData) {
     .filter((overlay) => typeof overlay?.id === "string" && validGeometry(overlay));
 }
 
-// Maps about areas also offer the stakeholder's context layers (land use, car parks, stations, bus stops), off at first.
 export function overlayGroups(mapData) {
   const kinds = new Set(mapOverlays(mapData).map((overlay) => overlay.kind));
   const groups = OVERLAY_GROUPS.filter((group) => kinds.has(group.kind));
-  return kinds.has("area") ? [...groups, ...CONTEXT_GROUPS] : groups;
+  return [...groups, ...contextGroups({ areas: kinds.has("area"), places: pointFeatures(mapData).length > 0 })];
 }
 
 function humanise(key) {

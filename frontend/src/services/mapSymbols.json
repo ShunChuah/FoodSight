@@ -5,7 +5,7 @@
     "source": "https://wiki.openstreetmap.org/wiki/OpenStreetMap_Carto/Symbols",
     "revision": 3077058
   },
-  "credit": "Map icons: OpenStreetMap Carto (CC0)",
+  "credit": "Map icons: OpenStreetMap Carto (CC0), Lucide (ISC)",
   "symbols": {
     "restaurant": {
       "label": "Restaurant",
@@ -103,5 +103,57 @@
     "bar": "alcohol policy",
     "pub": "alcohol policy",
     "canteen": "no OSM Carto icon for its tags"
+  },
+  "context": {
+    "car_parks:parking": {
+      "label": "Car parks",
+      "symbol_id": "osm-carto:transportation:parking-16",
+      "osm_tag": "amenity=parking",
+      "viewBox": "0 0 9 12",
+      "body": "<path style=\"fill:#0092da;fill-opacity:1;stroke:none\" fill-rule=\"evenodd\" d=\"M 0,0 L 0,12 1.75,12 1.75,7 6,7 A 3.0,3.5 0 0,0 6,0 Z M 1.75,1.75 L 1.75,5.25 5.5,5.25 A 1.58,1.75 0 0,0 5.5,1.75 Z\"/>",
+      "source": {
+        "file": "Parking-16.svg",
+        "page": "https://wiki.openstreetmap.org/wiki/File:Parking-16.svg",
+        "licence": "CC0-1.0",
+        "sha256": "256da2314d9e64a1c1f5b9319af2edec0a803dd3135b0109a57af8d4ed412a43"
+      }
+    },
+    "rail:railway_station": {
+      "label": "Train stations",
+      "symbol_id": "lucide:train-front",
+      "viewBox": "0 0 24 24",
+      "body": "<g fill=\"none\" stroke=\"#000\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M8 3.1V7a4 4 0 0 0 8 0V3.1\"/><path d=\"m9 15-1-1\"/><path d=\"m15 15 1-1\"/><path d=\"M9 19c-2.8 0-5-2.2-5-5v-4a8 8 0 0 1 16 0v4c0 2.8-2.2 5-5 5Z\"/><path d=\"m8 19-2 3\"/><path d=\"m16 19 2 3\"/></g>",
+      "source": {
+        "package": "lucide-react",
+        "icon": "train-front",
+        "licence": "ISC"
+      }
+    },
+    "bus_stops:bus_stop": {
+      "label": "Bus stops",
+      "symbol_id": "osm-carto:transportation:bus-stop-12",
+      "osm_tag": "highway=bus_stop",
+      "viewBox": "0 0 12 12",
+      "body": "<path d=\"M 2,0 1,1 1,9 1.65625,9 c 0,0 0.1011489,1 0.81275,1 C 3.1581295,10 3.25,9 3.25,9 l 3.5,0 c 0,0 0.1143421,1 0.781,1 0.8164686,0 0.81275,-1 0.81275,-1 L 9,9 9,1 8,0 z M 3,1 7,1 7,2 3,2 z M 2,3 8,3 8,6 2,6 z M 2,7 3,7 3,8 2,8 z M 7,7 8,7 8,8 7,8 z\" id=\"bus-stop\" style=\"fill:#0092da;fill-opacity:1\" transform=\"translate(1,1)\"/>",
+      "source": {
+        "file": "Bus-stop-12.svg",
+        "page": "https://wiki.openstreetmap.org/wiki/File:Bus-stop-12.svg",
+        "licence": "CC0-1.0",
+        "sha256": "7b963b0a3978d48ae81f564202f22c7d8f682ea2bb19ccf8ec1acf7223bb8c76"
+      }
+    },
+    "bus_stops:bus_station": {
+      "label": "Bus stations",
+      "symbol_id": "osm-carto:transportation:bus-stop-12",
+      "osm_tag": "highway=bus_stop",
+      "viewBox": "0 0 12 12",
+      "body": "<path d=\"M 2,0 1,1 1,9 1.65625,9 c 0,0 0.1011489,1 0.81275,1 C 3.1581295,10 3.25,9 3.25,9 l 3.5,0 c 0,0 0.1143421,1 0.781,1 0.8164686,0 0.81275,-1 0.81275,-1 L 9,9 9,1 8,0 z M 3,1 7,1 7,2 3,2 z M 2,3 8,3 8,6 2,6 z M 2,7 3,7 3,8 2,8 z M 7,7 8,7 8,8 7,8 z\" id=\"bus-stop\" style=\"fill:#0092da;fill-opacity:1\" transform=\"translate(1,1)\"/>",
+      "source": {
+        "file": "Bus-stop-12.svg",
+        "page": "https://wiki.openstreetmap.org/wiki/File:Bus-stop-12.svg",
+        "licence": "CC0-1.0",
+        "sha256": "7b963b0a3978d48ae81f564202f22c7d8f682ea2bb19ccf8ec1acf7223bb8c76"
+      }
+    }
   }
 }

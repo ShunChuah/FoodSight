@@ -26,7 +26,14 @@ const SYMBOLS = symbolsById();
 
 // A round marker: the glyph in white on a coloured disc with a white rim.
 export function markerImage(key, color) {
-  const entry = SYMBOLS.get(key);
+  return disc(SYMBOLS.get(key), color);
+}
+
+export function contextImage(layerId, value, color) {
+  return disc(manifest.context?.[`${layerId}:${value}`], color);
+}
+
+function disc(entry, color) {
   if (!entry) return null;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">`
     + `<defs><filter id="w"><feFlood flood-color="#fff"/><feComposite in2="SourceAlpha" operator="in"/></filter></defs>`

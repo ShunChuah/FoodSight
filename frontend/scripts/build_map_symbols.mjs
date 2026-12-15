@@ -1,4 +1,4 @@
-// Builds src/services/mapSymbols.json: one OpenStreetMap Carto icon per venue type, for the map markers.
+// Builds src/services/mapSymbols.json: one OpenStreetMap Carto icon per venue type, and the context layers' icons.
 // Usage: node scripts/build_map_symbols.mjs <Smart_Cartography_Symbol_Repository folder>
 // Run the repository's tools/sync_assets.py first so the icons are downloaded.
 //
@@ -31,7 +31,8 @@ const alcohol = new Set(find(readJson(join(knowledge, "query_assumptions.json"))
 
 // The icon's drawing only: the XML header, metadata and the hidden 'canvas' frame are dropped.
 function glyph(svg) {
-  const viewBox = /viewBox="([^"]+)"/.exec(svg)?.[1];
+  const size = (name) => /^\d+(\.\d+)?$/.exec(new RegExp(`\\s${name}="([^"]+)"`).exec(/<svg[^>]*>/.exec(svg)?.[0] ?? "")?.[1])?.[0];
+  const viewBox = /viewBox="([^"]+)"/.exec(svg)?.[1] ?? (size("width") && size("height") ? `0 0 ${size("width")} ${size("height")}` : undefined);
   const inner = /<svg[^>]*>([\s\S]*)<\/svg>/.exec(svg)?.[1];
   if (!viewBox || !inner) throw new Error("Unreadable SVG");
   const body = inner.replace(/<metadata[\s\S]*?<\/metadata>/g, "").replace(/<defs[^>]*\/>|<defs[\s\S]*?<\/defs>/g, "")
@@ -49,29 +50,60 @@ async function licence(fileTitle) {
   return "CC0-1.0";
 }
 
+// The first tag the matcher resolves to an SVG icon wins, in the order given.
+async function osmIcon(tags) {
+  const match = tags.map((tag) => ({ ...matchSymbols(repository, Object.fromEntries([tag.split("=")])), tag }))
+    .find((result) => result.selected && assetOf(result.selected).local_path.endsWith(".svg"));
+  if (!match) return null;
+  const asset = assetOf(match.selected);
+  if (!asset.bundled) throw new Error(`${asset.id} is not downloaded; run tools/sync_assets.py.`);
+  const svg = readFileSync(join(repoDir, asset.local_path));
+  if (createHash("sha256").update(svg).digest("hex") !== asset.content_sha256) throw new Error(`${asset.id} does not match its checksum.`);
+  return {
+    symbol_id: match.selected, osm_tag: match.tag, ...glyph(svg.toString("utf8")),
+    source: { file: asset.wiki_filename_source, page: asset.file_page_url, licence: await licence(asset.wiki_title_normalized), sha256: asset.content_sha256 },
+  };
+}
+
+function assetOf(symbolId) {
+  const symbol = repository.symbols.find((item) => item.id === symbolId);
+  return repository.assets.find((item) => item.id === symbol.asset_ids[0]);
+}
+
+// Lucide icons are outlines, so they are drawn as strokes.
+async function lucideIcon(name) {
+  const { __iconData } = await import(pathToFileURL(join(here, `../node_modules/lucide-react/dist/esm/icons/${name}.mjs`)).href);
+  const shapes = __iconData.node.map(([tag, attributes]) => `<${tag} ${Object.entries(attributes)
+    .filter(([key]) => key !== "key").map(([key, value]) => `${key}="${value}"`).join(" ")}/>`).join("");
+  return {
+    symbol_id: `lucide:${name}`, viewBox: "0 0 24 24",
+    body: `<g fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${shapes}</g>`,
+    source: { package: "lucide-react", icon: name, licence: "ISC" },
+  };
+}
+
 const symbols = {};
 const skipped = {};
 for (const [venue, { osm }] of Object.entries(venues)) {
   if (alcohol.has(venue)) { skipped[venue] = "alcohol policy"; continue; }
-  // The first tag the matcher resolves wins, in the order categories.json lists them.
-  const match = osm.map((tag) => matchSymbols(repository, Object.fromEntries([tag.split("=")])))
-    .map((result, index) => ({ ...result, tag: osm[index] })).find((result) => result.selected);
-  if (!match) { skipped[venue] = "no OSM Carto icon for its tags"; continue; }
-  const symbol = repository.symbols.find((item) => item.id === match.selected);
-  const asset = repository.assets.find((item) => item.id === symbol.asset_ids[0]);
-  if (!asset?.bundled) throw new Error(`${asset?.id ?? symbol.id} is not downloaded; run tools/sync_assets.py.`);
-  const svg = readFileSync(join(repoDir, asset.local_path));
-  if (createHash("sha256").update(svg).digest("hex") !== asset.content_sha256) throw new Error(`${asset.id} does not match its checksum.`);
-  symbols[venue] = {
-    label: venue.charAt(0).toUpperCase() + venue.slice(1).replace(/_/g, " "),
-    symbol_id: symbol.id, osm_tag: match.tag, ...glyph(svg.toString("utf8")),
-    source: { file: asset.wiki_filename_source, page: asset.file_page_url, licence: await licence(asset.wiki_title_normalized), sha256: asset.content_sha256 },
-  };
+  const icon = await osmIcon(osm);
+  if (!icon) { skipped[venue] = "no OSM Carto icon for its tags"; continue; }
+  symbols[venue] = { label: venue.charAt(0).toUpperCase() + venue.slice(1).replace(/_/g, " "), ...icon };
+}
+
+const context = {};
+for (const layer of readJson(join(here, "../src/services/mapContext.json")).layers) {
+  for (const { value, label, icon } of layer.classes) {
+    if (!icon) continue;
+    const found = icon.osm ? await osmIcon([icon.osm]) : await lucideIcon(icon.lucide);
+    if (!found) throw new Error(`No icon for ${layer.id}:${value} (${JSON.stringify(icon)}).`);
+    context[`${layer.id}:${value}`] = { label, ...found };
+  }
 }
 
 writeFileSync(output, `${JSON.stringify({
   generated_by: "scripts/build_map_symbols.mjs",
   repository: { id: repository.repository_id, source: repository.sources?.[0]?.url ?? null, revision: repository.sources?.[0]?.revision_id ?? null },
-  credit: "Map icons: OpenStreetMap Carto (CC0)", symbols, skipped,
+  credit: "Map icons: OpenStreetMap Carto (CC0), Lucide (ISC)", symbols, skipped, context,
 }, null, 2)}\n`);
-console.log(`${Object.keys(symbols).length} venue types with icons; skipped:`, skipped);
+console.log(`${Object.keys(symbols).length} venue types and ${Object.keys(context).length} context classes with icons; skipped:`, skipped);

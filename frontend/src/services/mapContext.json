@@ -1,31 +1,32 @@
 {
-  "description": "Context layers from the stakeholder's (Kleos/AFED) OpenStreetMap service, for maps about areas. Values are Geofabrik fclass values (OSM GIS standard 0.7). Each layer starts off so the answer reads first.",
+  "description": "Context layers from the stakeholder's (Kleos/AFED) OpenStreetMap service. Values are Geofabrik fclass values (OSM GIS standard 0.7). Each layer starts off so the answer reads first. maps: \"all\" offers the layer on any map with places or areas, \"areas\" only on maps that draw areas. minScale: the layer draws only when zoomed in past this scale. icon: the class's map icon, an OSM tag matched to an OpenStreetMap Carto icon or a Lucide icon name; scripts/build_map_symbols.mjs builds them. name_field: shown when hovering a feature; item names one feature of the class; a feature with no name shows it instead.",
   "service": "https://gis.afedholdings.com/server/rest/services/OSM/MapServer",
   "field": "fclass",
+  "name_field": "name",
   "copyright": "OpenStreetMap contributors (AFED)",
   "layers": [
     {
-      "id": "land_use", "title": "Land use", "layer": 19, "geometry": "polygon", "opacity": 0.6,
+      "id": "land_use", "title": "Land use", "layer": 19, "maps": "areas", "geometry": "polygon", "opacity": 0.6,
       "classes": [
-        { "value": "residential", "label": "Homes", "color": "#93c5fd" },
-        { "value": "commercial", "label": "Offices and businesses", "color": "#a78bfa" },
-        { "value": "retail", "label": "Shops", "color": "#2dd4bf" },
-        { "value": "industrial", "label": "Industry", "color": "#94a3b8" }
+        { "value": "residential", "label": "Homes", "item": "Housing area", "color": "#93c5fd" },
+        { "value": "commercial", "label": "Offices and businesses", "item": "Business area", "color": "#a78bfa" },
+        { "value": "retail", "label": "Shops", "item": "Shopping area", "color": "#2dd4bf" },
+        { "value": "industrial", "label": "Industry", "item": "Industrial area", "color": "#94a3b8" }
       ]
     },
     {
-      "id": "car_parks", "title": "Car parks", "layer": 13, "geometry": "polygon", "opacity": 0.8,
-      "classes": [{ "value": "parking", "label": "Car parks", "color": "#0ea5e9" }]
+      "id": "car_parks", "title": "Car parks", "layer": 13, "maps": "all", "minScale": 25000, "geometry": "polygon", "opacity": 0.8,
+      "classes": [{ "value": "parking", "label": "Car parks", "item": "Car park", "color": "#0ea5e9", "icon": { "osm": "amenity=parking" } }]
     },
     {
-      "id": "rail", "title": "Train stations", "layer": 12, "geometry": "polygon", "opacity": 0.9,
-      "classes": [{ "value": "railway_station", "label": "Train stations", "color": "#0f766e" }]
+      "id": "rail", "title": "Train stations", "layer": 12, "maps": "all", "geometry": "polygon", "opacity": 0.9,
+      "classes": [{ "value": "railway_station", "label": "Train stations", "item": "Train station", "color": "#0f766e", "icon": { "lucide": "train-front" } }]
     },
     {
-      "id": "bus_stops", "title": "Bus stops", "layer": 1, "geometry": "point", "opacity": 0.9,
+      "id": "bus_stops", "title": "Bus stops", "layer": 1, "maps": "all", "minScale": 25000, "geometry": "point", "opacity": 0.9,
       "classes": [
-        { "value": "bus_stop", "label": "Bus stops", "color": "#78716c" },
-        { "value": "bus_station", "label": "Bus stations", "color": "#44403c" }
+        { "value": "bus_stop", "label": "Bus stops", "item": "Bus stop", "color": "#78716c", "icon": { "osm": "highway=bus_stop" } },
+        { "value": "bus_station", "label": "Bus stations", "item": "Bus station", "color": "#44403c", "icon": { "osm": "highway=bus_stop" } }
       ]
     }
   ]

@@ -21,7 +21,7 @@ import { basemapSpec } from "../../services/mapBasemaps";
 import { AREA_COLOR, CLUSTER_STOPS, MARKED_OUTLINE, RADIUS_COLOR, alternativeLine, areaShadeColor, areaShading, legendEntries, mapOverlays, siteLabel, overlayFacts, overlayGroups, polygonRings } from "../../services/mapOverlays";
 import { mapPlaces } from "../../services/mapPlaces";
 import { markerImage, symbolKey, symbolLegend } from "../../services/mapSymbols";
-import { CONTEXT, CONTEXT_LAYERS, contextLegend, contextRenderer, contextUrl, contextWhere } from "../../services/mapContext";
+import { CONTEXT, CONTEXT_LAYERS, contextLegend, contextName, contextRenderer, contextUrl, contextWhere } from "../../services/mapContext";
 import { SCENE_MS, applyTourScript, cinematicScenes, shortOpening } from "../../services/cinematicScript";
 import { saveVoicePreference, voicePreference } from "../../services/tourVoice";
 import { tourVoice } from "../../services/narrator";
@@ -159,7 +159,7 @@ function declutterNames(view, names) {
 
 function contextLayer(layer) {
   return new FeatureLayer({ url: contextUrl(layer), title: layer.title, definitionExpression: contextWhere(layer), renderer: contextRenderer(layer),
-    opacity: layer.opacity, copyright: CONTEXT.copyright, outFields: [CONTEXT.field], popupEnabled: false, visible: false });
+    opacity: layer.opacity, minScale: layer.minScale ?? 0, copyright: CONTEXT.copyright, outFields: [CONTEXT.field, CONTEXT.name_field], popupEnabled: false, visible: false });
 }
 
 function radiusGraphics(overlays) {
@@ -237,7 +237,7 @@ function prefersStillMotion() {
 // A hit test that has not answered within HIT_TEST_MS counts as a miss, so a slow frame never freezes the hover.
 async function hitAt(view, layer, event, key) {
   const late = new Promise((resolve) => setTimeout(() => resolve(null), HIT_TEST_MS));
-  const hit = await Promise.race([view.hitTest(event, { include: [layer] }).catch(() => null), late]);
+  const hit = await Promise.race([view.hitTest(event, { include: [].concat(layer) }).catch(() => null), late]);
   return hit?.results.find((result) => result.graphic?.attributes?.[key])?.graphic ?? null;
 }
 
@@ -249,6 +249,7 @@ function MapPreview({ mapData, darkMode = false, playRequest = 0, script = null,
   const [state, dispatch] = useReducer(applyMapCommand, mapData, initialMapState);
   const [failure, setFailure] = useState(null);
   const [hover, setHover] = useState(null);
+  const [tip, setTip] = useState(null);
   const [info, setInfo] = useState(null);
   const [credits, setCredits] = useState("");
   const [locating, setLocating] = useState(false);
@@ -299,8 +300,8 @@ function MapPreview({ mapData, darkMode = false, playRequest = 0, script = null,
     };
     try {
       const areas = areaGraphics(overlays);
-      const onAreas = groups.some((group) => group.id === CONTEXT_LAYERS[0]?.id);
-      const context = onAreas ? CONTEXT_LAYERS.map((layer) => [layer.id, contextLayer(layer)]) : [];
+      const context = CONTEXT_LAYERS.filter((layer) => groups.some((group) => group.id === layer.id))
+        .map((layer) => [layer.id, contextLayer(layer)]);
       const layers = {
         mask: new GraphicsLayer({ title: "Around the area", graphics: [maskGraphic(overlays, false)].filter(Boolean) }),
         areas: new GraphicsLayer({ title: "Area boundaries", graphics: areas.shapes }),
@@ -330,7 +331,12 @@ function MapPreview({ mapData, darkMode = false, playRequest = 0, script = null,
           const event = latest;
           latest = null;
           const graphic = await hitAt(view, layers.markers, event, "placeId");
+          const shown = context.filter(([, layer]) => layer.visible);
+          const feature = !graphic && shown.length ? await hitAt(view, shown.map(([, layer]) => layer), event, CONTEXT.field) : null;
           if (latest) continue;
+          const source = feature && CONTEXT_LAYERS.find((layer) => layers[layer.id] === feature.layer);
+          const name = source && contextName(source, feature.attributes);
+          setTip(name ? { text: name, x: event.x, y: event.y } : null);
           if (!graphic) {
             dropCard();
           } else {
@@ -350,9 +356,13 @@ function MapPreview({ mapData, darkMode = false, playRequest = 0, script = null,
       view.on(["drag", "mouse-wheel"], () => {
         dispatch({ type: "pause_tour" });
         setHover(null);
+        setTip(null);
         setInfo(null);
       });
-      view.on("pointer-leave", dropCard);
+      view.on("pointer-leave", () => {
+        dropCard();
+        setTip(null);
+      });
       view.on("click", async (event) => {
         const place = await hitAt(view, layers.markers, event, "placeId");
         if (place) {
@@ -544,6 +554,7 @@ function MapPreview({ mapData, darkMode = false, playRequest = 0, script = null,
         onEnter={() => clearTimeout(hideTimer.current)} onLeave={() => setHover(null)}
         onOpen={() => { setHover(null); dispatch({ type: "select_place", id: hovered.id }); }} />}
       {info && <InfoCard info={info} onClose={() => setInfo(null)} />}
+      {tip && !hovered && <p className="map-tip" style={{ left: tip.x, top: tip.y }}>{tip.text}</p>}
       {locateError && <p className="map-toast" role="status">{locateError}
         <button type="button" className="map-close" onClick={() => setLocateError(null)} aria-label="Dismiss"><X aria-hidden="true" /></button></p>}
       {!error && <MapCredits credits={credits} />}
