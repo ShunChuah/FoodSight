@@ -11,6 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app import config
 from app.admin.routes import router as admin_router
+from app.admin.users import router as admin_users_router
 from app.auth.cleanup import run_token_cleanup
 from app.auth.routes import router as auth_router
 from app.business.admin_routes import router as business_admin_router
@@ -75,6 +76,7 @@ router.include_router(chat_router)
 router.include_router(narration_router)
 router.include_router(preferences_router)
 router.include_router(admin_router)
+router.include_router(admin_users_router)
 router.include_router(business_router)
 router.include_router(business_admin_router)
 app.include_router(router)

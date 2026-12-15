@@ -15,6 +15,11 @@ const MESSAGES = {
   EXCLUSION_REASON_EMPTY: "Write why this place should not be counted.",
   REPORT_NOT_FOUND: "This change report no longer exists.",
   LOG_NOT_FOUND: "This day's log no longer exists.",
+  USER_NOT_FOUND: "This account no longer exists. Reload the page.",
+  USER_NOT_VERIFIED: "This account has not verified its email yet, so it cannot log in or be made an admin.",
+  CANNOT_REMOVE_YOURSELF: "You cannot remove your own admin rights. Ask another admin to do it.",
+  REDRAW_NOT_ANSWERED: "First answer whether the new OpenStreetMap restaurant is the same shop.",
+  REDRAW_SAME_SHOP: "This restaurant moves to its new OpenStreetMap ID tonight, so it needs no other decision. Undo Same shop first.",
 };
 
 export function adminErrorMessage(error) {
@@ -28,6 +33,26 @@ export function formatDateTime(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+// A date without its time: "28 Oct 2026"
+export function formatDate(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+
+// How long ago: "today", "3 days ago", "5 weeks ago", "4 months ago", "1 year ago"
+export function timeAgo(value) {
+  const date = new Date(value);
+  if (!value || Number.isNaN(date.getTime())) return "";
+  const days = Math.floor((Date.now() - date.getTime()) / 86400000);
+  if (days < 1) return "today";
+  if (days < 14) return `${plural(days, "day")} ago`;
+  if (days < 60) return `${plural(Math.round(days / 7), "week")} ago`;
+  if (days < 365) return `${plural(Math.round(days / 30.4), "month")} ago`;
+  return `${plural(Math.floor(days / 365), "year")} ago`;
 }
 
 // A start and end time: "17 Nov, 13:19–13:31" on one day, "17 Nov, 23:50 – 18 Nov, 00:10" across midnight.
@@ -77,10 +102,11 @@ export const REASON_LABELS = {
   replaces_removed: "Replaces a removed restaurant",
 };
 
+// What each does to the restaurant, with its own figures: removedChoiceText() in adminRedraw.js
 export const REMOVED_DECISIONS = {
-  closed: { label: "Closed", text: "Keep it as permanently closed: its history stays, and it no longer counts as open." },
-  delete: { label: "Delete", text: "Remove it from the database, with its reviews and links, and from the graph. This cannot be undone after the update." },
-  keep: { label: "Keep", text: "Leave it as it is (OpenStreetMap deleted it by mistake)." },
+  closed: { label: "Closed" },
+  delete: { label: "Delete" },
+  keep: { label: "Keep" },
 };
 
 // The two sources' colours on the Google matches pages: titles, pins and table headings
@@ -102,13 +128,6 @@ export function formatNumber(value) {
   return value == null ? "—" : value.toLocaleString("en-GB");
 }
 
-export function formatSize(bytes) {
-  if (bytes == null) return "";
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
-
 export const STAGE_LABELS = {
   "run_1_extraction.py": "1 Extraction",
   "run_2_preprocessing.py": "2 Cleaning",
@@ -128,4 +147,61 @@ export function runLabel(run) {
   }
   const stage = STAGE_LABELS[run.script] || run.script;
   return `${stage}${run.args ? ` ${run.args}` : ""}`;
+}
+
+export const ALL_STAGES_DONE = "all stages done";
+
+// Whether the stages of a failed update already show every reason in its result, so the Logs
+// card leaves its "Result:" line out (the log file, the days list and the Overview keep it):
+// "OSM not extracted" by stage 1's "was due but nothing was extracted" warning, "stage 8
+// failed" and "stopped at stage 4" by a red line under that stage. A stage 4 that ran out of
+// AI quota writes none (it only prints a message), so that Result is kept
+export function resultShownBelow(run) {
+  const result = run.result || "";
+  const notExtracted = result.includes(" not extracted (");
+  if (notExtracted && !run.stages.some((stage) => stage.script.startsWith("run_1_")
+      && stage.problems.some((problem) => problem.text.includes("was due but nothing was extracted")))) {
+    return false;
+  }
+  const failed = result.match(/stage (\d) failed|stopped at stage (\d)/);
+  if (failed) {
+    const number = failed[1] || failed[2];
+    const stage = run.stages.filter((item) => item.script.startsWith(`run_${number}_`)).at(-1);
+    return Boolean(stage && stage.errors > 0);
+  }
+  return notExtracted;
+}
+
+// The runner's "why" without the files it names in brackets:
+// "2 restaurants and 44 reviews with no AI answer yet (data\review\ai_failed.json)" -> "... yet"
+export function withoutPaths(text) {
+  return (text || "").replace(/\s*\((?:see )?data[\\/][^)]*\)/g, "");
+}
+
+// The days list's line for a day, from its first update (logs.py): "Update done · 8 min 32 s",
+// "Nothing to do", "Stopped at stage 4", "OSM not extracted" (a due source the night did not
+// extract, named before anything else in the result), or "No update · 15 runs by hand"
+export function daySummary(day) {
+  const update = day.update;
+  let text;
+  if (!update) text = `No update · ${plural(day.runs, "run")} by hand`;
+  else if (update.open) text = "Update running, or cut off";
+  else if (update.result === ALL_STAGES_DONE) text = `Update done · ${update.duration}`;
+  else if (update.result) text = capitalise(update.result.split(/ \(|[:;,]/)[0]);
+  else text = "Nothing to do";
+  return day.more_updates ? `${text} · ${plural(day.more_updates, "more update")}` : text;
+}
+
+// Lines the full text hides until "Show every line": one per restaurant ("[12/939] KFC -> CACHE",
+// "[3/641] Subway → NOT FOUND"), HTTP requests and progress counters. A line saying FAILED stays.
+const PROGRESS_LINES = [
+  /^\s*\[\d+\/\d+\] .*(?:->|→)/,
+  / - INFO - HTTP Request: /,
+  /^\s*Compared \d+\/\d+ restaurants/,
+  /^\s*Processing element \d+\/\d+/,
+  /^\s*\d+ places done, \d+ photos downloaded/,
+];
+
+export function isProgressLine(line) {
+  return !line.includes("FAILED") && PROGRESS_LINES.some((pattern) => pattern.test(line));
 }

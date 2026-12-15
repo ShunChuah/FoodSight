@@ -125,11 +125,13 @@ change the database with a file in `db/migrations/`, then regenerate this file.
 | `boundary_geojson` | text | no |  |
 | `population_density` | double precision | no |  |
 | `osm_id` | bigint | yes |  |
+| `residents` | integer | no |  |
 
 - PRIMARY KEY (area_id)
 - UNIQUE (city_id, name)
 - UNIQUE (osm_id)
 - FOREIGN KEY (city_id) REFERENCES city(city_id)
+- CHECK ((residents >= 0))
 
 ## public.business_profile
 
@@ -484,6 +486,7 @@ change the database with a file in `db/migrations/`, then regenerate this file.
 | `station_type` | character varying(20) | no |  |
 | `station_distance_m` | integer | no |  |
 | `osm_fetched_at` | timestamp with time zone | yes |  |
+| `residents_500m` | integer | no |  |
 
 - PRIMARY KEY (nearby_context_id)
 - UNIQUE (restaurant_id)
@@ -492,6 +495,7 @@ change the database with a file in `db/migrations/`, then regenerate this file.
 - CHECK ((hotels_500m >= 0))
 - CHECK ((malls_500m >= 0))
 - CHECK ((offices_500m >= 0))
+- CHECK ((residents_500m >= 0))
 - CHECK ((schools_500m >= 0))
 - CHECK ((station_distance_m >= 0))
 - CHECK ((universities_1km >= 0))

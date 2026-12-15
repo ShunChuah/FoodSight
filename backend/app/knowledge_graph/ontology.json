@@ -42,6 +42,7 @@
         "osm_id",
         "name",
         "type",
+        "residents",
         "population_density",
         "boundary_geojson"
       ],
@@ -251,6 +252,7 @@
         "hospitals_1km",
         "malls_500m",
         "hotels_500m",
+        "residents_500m",
         "osm_fetched_at"
       ],
       "required": [
@@ -445,7 +447,7 @@
       "rule": "competes_with",
       "rebuild": true,
       "undirected": true,
-      "description": "Two restaurants that may still be trading (business_status OPERATIONAL or UNKNOWN) in the same food cluster that share at least one cuisine and have the same price tier. A restaurant in no cluster has no competitors. Not from a column: worked out by the competes_with rule in extract_relationships.py. Deleted and made again on every run (\"rebuild\"), because the clusters are numbered again on every load and a pair that no longer shares a cluster must not stay. Stored once per pair, so query it without a direction: (a)-[:COMPETES_WITH]-(b)."
+      "description": "Two restaurants that may still be trading (business_status OPERATIONAL or UNKNOWN) in the same food cluster that share at least one cuisine and have the same price tier. Sharing only Other or Unknown does not count (not_for_competitors in categories.json): they say nothing about the food two places have in common. A restaurant in no cluster has no competitors. Not from a column: worked out by the competes_with rule in extract_relationships.py. Deleted and made again on every run (\"rebuild\"), because the clusters are numbered again on every load and a pair that no longer shares a cluster must not stay. Stored once per pair, so query it without a direction: (a)-[:COMPETES_WITH]-(b)."
     }
   },
   "fulltext_indexes": {

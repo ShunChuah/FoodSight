@@ -9,8 +9,9 @@ source's next extraction date. OSM and Google each have their own schedule.
       → the default interval (DEFAULT_DAYS: OSM 7, Google 14), no AI
         (UC9's exception flow: no change summary yet)
   every later extraction
-      → the AI (the same Gemma model as stage 4) reads the last few
-        extractions and the rule: a change share of THRESHOLD (3%) or more
+      → the AI (the same OpenAI model as stage 4) reads the last few
+        extractions and the rule: a change share of its THRESHOLDS value
+        (OSM 3%, Google 7%) or more
         means extract MORE often (fewer days), under it LESS often (more
         days), between MIN_DAYS and MAX_DAYS. It answers
         {"interval_days": ..., "reason": ...}.
@@ -18,9 +19,9 @@ source's next extraction date. OSM and Google each have their own schedule.
       → Google's schedule does not move; only a refresh counts.
 
 The code checks the AI's answer: a number outside 1-60 is limited to it; an
-answer that goes the wrong way (longer when the share is 3% or more, shorter
+answer that goes the wrong way (longer when the share is at its threshold or more, shorter
 when it is under) is not used, and neither is a failed call (an error, no
-GEMINI_API_KEY, the daily quota used up): the interval then stays as it was.
+LLM_API_KEY, the OpenAI account out of credit): the interval then stays as it was.
 The same number of days is allowed (the interval stays).
 
 When a source was extracted but its date did not move (the change check or
@@ -45,8 +46,9 @@ STATE_FILE = os.path.join("data", "state", "schedule.json")
 REPORTS_DIR = os.path.join("data", "reports")
 DEFAULT_DAYS = {"osm": 7, "google": 14}
 MIN_DAYS, MAX_DAYS = 1, 60
-THRESHOLD = 0.03      # change share at or above which a source is extracted more often
-                      # (also CHANGE_THRESHOLD in backend/app/admin/history.py, for the admin chart: change both together)
+# Change share at or above which a source is extracted more often
+# (also CHANGE_THRESHOLDS in backend/app/admin/history.py, for the admin chart: change both together)
+THRESHOLDS = {"osm": 0.03, "google": 0.07}
 HISTORY_SHOWN = 5     # earlier extractions shown to the AI
 NAMES = {"osm": "OpenStreetMap (OSM)", "google": "Google Places"}
 
@@ -69,8 +71,9 @@ def _file_counts(report):
     out = {}
     for info in (report.get("files") or {}).values():
         c = info.get("counts") or {}
-        if c.get("new") or c.get("changed") or c.get("removed"):
-            out[info.get("what")] = f"{c['new']} new, {c['changed']} changed, {c['removed']} removed"
+        changed = (c.get("changed") or 0) - (c.get("not_counted") or 0)  # as counted in the share
+        if c.get("new") or changed or c.get("removed"):
+            out[info.get("what")] = f"{c['new']} new, {changed} changed, {c['removed']} removed"
     return out
 
 
@@ -78,15 +81,17 @@ def build_prompt(source, report, entry):
     """The prompt for the AI: the rule, the current interval, and the last
     extractions with their change shares."""
     current = entry["interval_days"]
+    threshold = THRESHOLDS[source]
     lines = [
         f"You set how often FoodSight extracts {NAMES[source]} data for the restaurants of "
         "Petaling Jaya, Malaysia. Extracting costs API calls and time; waiting too long leaves "
         "the data out of date.",
-        f"Rule: if the latest change share is {THRESHOLD:.0%} or more, extract MORE often "
-        f"(fewer days than now); if it is under {THRESHOLD:.0%}, extract LESS often (more days "
+        f"Rule: if the latest change share is {threshold:.0%} or more, extract MORE often "
+        f"(fewer days than now); if it is under {threshold:.0%}, extract LESS often (more days "
         f"than now). The answer must be a whole number of days from {MIN_DAYS} to {MAX_DAYS}.",
         "The change share is (new + changed + removed records) divided by all records of the "
-        "extraction. Ratings, review counts and reviews never count as changes.",
+        "extraction. Ratings, review counts, reviews, facilities and Google's price band and "
+        "label never count as changes.",
         f"Current interval: {current} days.",
         "",
         "Extractions, oldest first:",
@@ -128,10 +133,10 @@ def ask_ai(prompt):
     """The AI's answer {"interval_days", "reason"}, through stage 4's AI call
     (the same model, retries and speed limit). Raises when there is no usable
     answer."""
-    from src.s4_profilers.profile_data import GEMINI_API_KEY, UnusableAnswer, call_ai
+    from src.s4_profilers.profile_data import AI_API_KEY, UnusableAnswer, call_ai
 
-    if not GEMINI_API_KEY:
-        raise RuntimeError("GEMINI_API_KEY not found in .env")
+    if not AI_API_KEY:
+        raise RuntimeError("LLM_API_KEY (the OpenAI key) not found in .env")
 
     def check(answer):
         try:
@@ -147,7 +152,8 @@ def decide(source, report, entry):
     """(interval_days, decided_by, reason) for an extraction after the first."""
     current = entry["interval_days"]
     share = report.get("change_share") or 0.0
-    more_often = share >= THRESHOLD
+    threshold = THRESHOLDS[source]
+    more_often = share >= threshold
     try:
         answer = ask_ai(build_prompt(source, report, entry))
     except BaseException as exc:  # noqa: BLE001 - any failure keeps the interval
@@ -158,7 +164,7 @@ def decide(source, report, entry):
     reason = str(answer.get("reason") or "").strip() or "no reason given"
     if (more_often and days > current) or (not more_often and days < current):
         return current, "kept", (f"the AI answered {days} days, the wrong way for a {share:.1%} change "
-                                 f"share ({f'{THRESHOLD:.0%} or more: fewer days' if more_often else f'under {THRESHOLD:.0%}: more days'}); "
+                                 f"share ({f'{threshold:.0%} or more: fewer days' if more_often else f'under {threshold:.0%}: more days'}); "
                                  f"interval kept. Its reason: {reason}")
     limited = min(max(days, MIN_DAYS), MAX_DAYS)
     if limited != days:

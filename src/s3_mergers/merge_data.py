@@ -25,6 +25,10 @@ only (stage 3). No AI is used here.
     finds the nearest train station (osm_nearby_cleaned.csv; plain distance
     math). Each restaurant's nearby_places lists the exact places counted,
     with their distance; the top-level nearby_places lists every place once
+  - Residents (population.py): about how many people live within 500 m of
+    each restaurant's pin (nearby_context.residents_500m), and in each
+    section (residents, population_density), worked out from the population
+    polygons downloaded once by hand (population_cleaned.csv); empty without them
   - Attaches reviews and facilities. Every choice and its reason goes to
     merge_log.
   - Adds the restaurants registered by their business and approved by an
@@ -890,6 +894,17 @@ def main():
         print(f"  [submitted] {record['name'][:28]:30} -> business submission {record['submission_id']}"
               + ("" if has_area else " (WARNING: its pin is in no section)"))
 
+    # Residents around every restaurant (extracted and submitted) and in every
+    # section, from the saved population polygons
+    from src.s3_mergers.population import (POPULATION_CSV, RESIDENTS_COLUMN, WELL_COVERED,
+                                           add_residents, load_population, section_residents)
+    population = load_population()
+    if population is None:
+        print(f"WARNING: {POPULATION_CSV} not found, so residents are left empty. Download the "
+              "population polygons once (python run_1_extraction.py --population), then run "
+              "run_2_preprocessing.py and this stage again.")
+    poorly_covered = add_residents(restaurants, population)
+
     # Build areas reference block
     areas_out = [
         {
@@ -897,9 +912,13 @@ def main():
             "name": _s(a.get("name")),
             "type": _s(a.get("type")),
             "boundary_geojson": _s(a.get("boundary_geojson")),
+            **section_residents(a, population),
         }
         for a in area_rows if _s(a.get("name"))
     ]
+    with_residents = [r["nearby_context"][RESIDENTS_COLUMN] for r in restaurants
+                      if (r.get("nearby_context") or {}).get(RESIDENTS_COLUMN) is not None]
+    section_counts = [a["residents"] for a in areas_out if a["residents"] is not None]
 
     output = {
         "city": city,
@@ -924,6 +943,9 @@ def main():
             "nearby_places_loaded": len(nearby or []),
             "restaurants_with_nearby_context": stats["with_nearby"],
             "nearby_place_links": stats["nearby_links"],
+            "population_polygons": len(population) if population else 0,
+            "restaurants_with_residents": len(with_residents),
+            "residents_in_sections": sum(section_counts),
             "total_reviews_attached": stats["reviews_attached"],
             "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         },
@@ -956,6 +978,18 @@ def main():
     print(f"  Nearby context:           {m['restaurants_with_nearby_context']} "
           f"(from {m['nearby_places_loaded']} nearby places; "
           f"{m['nearby_place_links']} restaurant-place links)")
+    if population is None:
+        print("  Residents:                not worked out (no population polygons)")
+    else:
+        middle = sorted(with_residents)[len(with_residents) // 2] if with_residents else 0
+        print(f"  Residents:                {len(with_residents)} restaurants (middle value "
+              f"{middle:,} within 500 m); {len(section_counts)} sections, {sum(section_counts):,} "
+              f"people in all (from {len(population):,} population polygons)")
+        if poorly_covered:
+            names = ", ".join(f"{name[:25]} {100 * covered:.0f}%" for covered, name in poorly_covered[:3])
+            print(f"    {len(poorly_covered)} restaurants' 500 m circles are less than "
+                  f"{100 * WELL_COVERED:.0f}% covered by population polygons (land with no polygon "
+                  f"counts as nobody), the least: {names}")
     print(f"  Reviews attached:         {m['total_reviews_attached']}")
     print(f"  Output: {OUTPUT_FILE}")
     print(f"  Address lookups failed:   {m['address_lookups_failed']:>4} -> "

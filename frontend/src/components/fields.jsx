@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import { EyeIcon, EyeOffIcon } from './icons.jsx'
 
 const inputClass = (error) =>
-  `h-12 w-full rounded-[0.625rem] border bg-white px-4 text-[0.875rem] text-ink outline-none placeholder:text-gray-500 focus:ring-2 dark:bg-page-dark dark:text-white dark:placeholder:text-muted-dark ${
+  `h-12 w-full rounded-[0.625rem] border bg-white px-4 text-[0.9375rem] text-ink outline-none placeholder:text-gray-500 focus:ring-2 dark:bg-page-dark dark:text-white dark:placeholder:text-muted-dark ${
     error
       ? 'border-red-500 focus:ring-red-500/20'
       : 'border-gray-200 focus:border-brand/40 focus:ring-brand/15 dark:border-line-dark dark:focus:border-brand/60 dark:focus:ring-brand/20'
@@ -11,15 +11,15 @@ const inputClass = (error) =>
 function Field({ id, label, labelAction, error, children }) {
   return (
     <div>
-      <div className="mb-2 flex items-center justify-between">
-        <label htmlFor={id} className="text-[0.875rem] text-ink dark:text-white">
+      <div className="mb-2 flex items-center justify-between text-[1.0625rem]">
+        <label htmlFor={id} className="text-[0.9375rem] text-ink dark:text-white">
           {label}
         </label>
         {labelAction}
       </div>
       {children}
       {error && (
-        <p id={`${id}-error`} role="alert" className="mt-1.5 text-[0.8125rem] text-red-500">
+        <p id={`${id}-error`} role="alert" className="mt-1.5 text-[0.875rem] text-red-500">
           {error}
         </p>
       )}

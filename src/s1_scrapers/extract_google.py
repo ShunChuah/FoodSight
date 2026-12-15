@@ -64,7 +64,7 @@ that no longer fits is searched again. Each entry keeps fetched_at, the exact
 time Google sent it (UTC), which becomes restaurant.google_fetched_at and
 rating.scraped_at. An entry saved by the older Places API is refreshed once:
 its place ID is reused (IDs are the same in both APIs), so only Place Details
-is called again, not the search. HTTP errors use exponential backoff.
+is called again, not the search. A failed HTTP call is tried again (BACKOFF_WAITS: 10, 20, 40, 80 s).
 
 REFRESH (run(refresh=True), python run_1_extraction.py --skip-osm
 --refresh-google): a saved match (and a hand-checked one in the override
@@ -305,7 +305,9 @@ FACILITIES_COLUMNS = [
     "extracted_at",
 ]
 
-BACKOFF_WAITS = [2, 4, 8, 16, 32]
+# Seconds to wait before try 2, 3, 4 and 5 of a failed request (5 tries in all):
+# a short outage of the server can pass in the meantime
+BACKOFF_WAITS = [10, 20, 40, 80]
 
 
 # ---------------------------------------------------------------------------
@@ -324,8 +326,8 @@ class PlacesAPIError(RuntimeError):
 def _request(method, url, field_mask, body=None):
     """Call Places API (New) and return the JSON answer.
 
-    Network errors, rate limits (429) and server errors (5xx) are retried with
-    exponential backoff. Other API errors (bad key, API not enabled, invalid
+    Network errors, rate limits (429) and server errors (5xx) are tried again
+    after BACKOFF_WAITS (10, 20, 40, 80 s). Other API errors (bad key, API not enabled, invalid
     request) are raised immediately as PlacesAPIError.
     """
     headers = {
@@ -333,7 +335,7 @@ def _request(method, url, field_mask, body=None):
         "X-Goog-FieldMask": field_mask,
     }
     last_exc = None
-    for attempt, wait in enumerate(BACKOFF_WAITS, start=1):
+    for attempt, wait in enumerate(BACKOFF_WAITS + [None], start=1):
         try:
             resp = requests.request(method, url, headers=headers, json=body, timeout=30)
         except requests.RequestException as exc:
@@ -348,10 +350,10 @@ def _request(method, url, field_mask, body=None):
             last_exc = PlacesAPIError(resp.status_code, message)
             if resp.status_code != 429 and resp.status_code < 500:
                 raise last_exc  # API-level errors — no point retrying
-        if attempt < len(BACKOFF_WAITS):
+        if wait is not None:
             print(f"  Attempt {attempt} failed ({last_exc}), retrying in {wait}s...")
             time.sleep(wait)
-    raise RuntimeError(f"All {len(BACKOFF_WAITS)} attempts failed. Last: {last_exc}")
+    raise RuntimeError(f"All {len(BACKOFF_WAITS) + 1} attempts failed. Last: {last_exc}")
 
 
 # ---------------------------------------------------------------------------
@@ -492,8 +494,7 @@ def review_reason(osm_name, osm_lat, osm_lon, place):
         return None
     if strength == "close":
         return "name_partly_alike", (
-            f"Names only partly alike (at least half the words shared), pins "
-            f"{distance:.0f} m apart. Such names are never matched automatically."
+            f"Names partly alike, pins {distance:.0f} m apart (never matched automatically)."
         )
     limit = MAX_DISTANCE_BY_STRENGTH[strength]
     if distance > limit:

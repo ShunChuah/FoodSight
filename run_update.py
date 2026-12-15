@@ -31,7 +31,8 @@ Each run does the first of these that applies:
                                            approved restaurants are paid),
                                            then 2-8
         nearby_exclusions.json             stages 2-8 (no AI)
-        removed_restaurant_decisions.json  stages 7-8
+        removed_restaurant_decisions.json  stages 6-8 (a kept restaurant
+                                           still counts in the clusters)
      The fingerprint of each file as last applied is kept in decisions_applied
      in data/state/run_state.json.
      An admin approving a business submission (business_submission.status
@@ -56,13 +57,14 @@ happened after it. When something fails:
   - stage 1, nothing extracted: the source stays due and the next run tries
     again (a warning says so). New decisions, an unfinished run, AI failures
     or a waiting graph to-do list are still dealt with tonight (as in cases 2
-    to 5).
+    to 5). The result line names it first ("OSM not extracted (it stays due);
+    all other stages done"), so the night never reads as "all stages done".
   - the decision step (stage 1 --skip-osm) did not rewrite google_raw.csv:
     a warning, the Google match decisions stay waiting for the next run, and
     the run goes on.
   - stage 1, one source extracted and the other not (OSM worked, the Google
     refresh did not): stages 2-8 still run; a warning names the one not
-    extracted.
+    extracted, and so does the result line, as above.
   - stage 1, extracted but its date did not move (the change check or the
     scheduler failed after the extraction): stages 2-8 run, the interval is
     kept and the next date moves on from this extraction
@@ -72,7 +74,7 @@ happened after it. When something fails:
   - stage 4 finished, but some restaurants or reviews still have no AI
     answer: the run goes on (they are left out for now) with a warning, and
     the next run asks them again (case 1 or 4).
-  - stages 2-7 (stage 4 out of AI quota, for example): the bookmark in
+  - stages 2-7 (stage 4 out of AI credit, for example): the bookmark in
     data/state/run_state.json remembers the stage; the next run continues
     from it (case 3), unless an extraction is due (case 1 does it all). A
     decision counts as applied only once the stage that reads it succeeded.
@@ -93,8 +95,8 @@ after the user signs in. It does nothing when an update has finished since
 midnight (last_finished in data/state/run_state.json, written at the end of
 every run, a night with nothing to do too), and otherwise does the night's
 update as usual. A run cut off halfway never finished, so the catch-up
-continues it; a run that stopped on the AI quota did finish, so it waits
-for the next midnight instead of hitting the same quota again.
+continues it; a run that stopped with the AI out of credit did finish, so
+it waits for the next midnight instead of hitting the same wall again.
 
 Usage:
   python run_update.py                          # the daily job
@@ -137,7 +139,7 @@ STAGES = {
     7: "run_7_loading.py",
     8: "run_8_graph.py",
 }
-QUOTA_EXIT = 2   # run_4_profiling.py stops with this when the AI's daily quota is used up
+QUOTA_EXIT = 2   # run_4_profiling.py stops with this when the OpenAI account is out of credit
 # The decision files (written by the admin review page, or by hand) and the
 # first stage that reads each one (case 2)
 REFERENCE_DIR = os.path.join("src", "reference")
@@ -145,7 +147,7 @@ OVERRIDES = "google_match_overrides.json"   # extract_google.py, in stage 1
 DECISION_FILES = {
     OVERRIDES: 1,
     "nearby_exclusions.json": 2,              # clean_osm_nearby.py
-    "removed_restaurant_decisions.json": 7,   # load_data.py
+    "removed_restaurant_decisions.json": 6,   # cluster_restaurants.py, then load_data.py
 }
 # Business submissions an admin approved (business_submission.status, in
 # PostgreSQL): stage 3 reads them (src/s3_mergers/submissions.py), stage 7 sets live
@@ -250,6 +252,12 @@ def _stages_text(first):
     if first == 1:
         return "python run_1_extraction.py --skip-osm (the decision step), then stages 2-8"
     return "stage 8 only" if first == 8 else f"stages {first}-8"
+
+
+def _not_extracted_text(titles):
+    """The start of the result when due sources were not extracted: "OSM not
+    extracted (it stays due)", or "OSM and Google not extracted (both stay due)"."""
+    return f"{' and '.join(titles)} not extracted ({'both stay' if len(titles) > 1 else 'it stays'} due)"
 
 
 def decision_fingerprint(name):
@@ -440,6 +448,7 @@ def daily(today=None, force=None, runner=run_stage):
     started = _now()
     result = None
     warnings = []
+    missed = []   # the due sources stage 1 did not extract (TITLES)
 
     def warn(text):
         warnings.append(text)
@@ -466,6 +475,7 @@ def daily(today=None, force=None, runner=run_stage):
         for source in todo["sources"]:
             title = TITLES[source]
             if source not in written:
+                missed.append(title)
                 warn(f"{title} was due but nothing was extracted (stage 1 exit code {code}; see the "
                      "error above): it stays due, and the next run tries again")
             elif ((schedule_after.get(source) or {}).get("last_extraction")
@@ -483,7 +493,7 @@ def daily(today=None, force=None, runner=run_stage):
             first = later["from_stage"]
             print(f"Nothing extracted; {later['why']}: {_stages_text(first)} run now")
         else:
-            result = "nothing extracted, and nothing else to do"
+            result = "nothing else to do"
 
     if result is None and first == 1:
         # Case 2 (or a night whose extraction failed): new Google match
@@ -524,13 +534,21 @@ def daily(today=None, force=None, runner=run_stage):
                           "and the next run updates it")
                 state.pop("unfinished", None)   # stages 2-7 are done
                 break
-            error = "the AI's daily quota is used up" if (stage == 4 and code == QUOTA_EXIT) else f"exit code {code}"
+            error = "the OpenAI account is out of credit" if (stage == 4 and code == QUOTA_EXIT) else f"exit code {code}"
             state["unfinished"] = {"stage": stage, "since": _now(), "error": error}
             result = f"stopped at stage {stage} ({error}); the next run continues from it"
             break
         else:
             state.pop("unfinished", None)
             result = "all stages done"
+
+    if missed:
+        # A source not extracted fails no stage (the run goes on, and the next run
+        # tries it again), so without this a night that lost its extraction would end
+        # "all stages done": the Overview's Last run and the Logs page would show it
+        # as fine while that source's data is out of date
+        rest = "all other stages done" if result == "all stages done" else result
+        result = f"{_not_extracted_text(missed)}; {rest}"
 
     finished = _now()
     state["last_run"] = {"started": started, "finished": finished, "did": todo["why"], "result": result}

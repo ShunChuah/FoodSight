@@ -33,13 +33,13 @@ function ExclusionPanel({ exclusion, busy, onExclude, onRemove, waiting }) {
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone="red"><Ban className="size-[0.75rem]" /> Excluded</Badge>
-            <span className="text-[0.8125rem] text-gray-500 dark:text-muted-dark">
+            <span className="text-[0.9375rem] text-gray-500 dark:text-muted-dark">
               by {exclusion.decided_by || "hand"}{exclusion.decided_at && ` on ${formatDateTime(exclusion.decided_at)}`}
             </span>
           </div>
-          <p className="text-[0.875rem]">Reason: {exclusion.reason}</p>
+          <p className="text-[1rem]">Reason: {exclusion.reason}</p>
           {waiting && (
-            <p className="inline-flex items-center gap-1.5 text-[0.8125rem] text-amber-700 dark:text-amber-300">
+            <p className="inline-flex items-center gap-1.5 text-[0.9375rem] text-amber-700 dark:text-amber-300">
               <Clock className="size-[0.875rem]" /> Still counted until tonight's update.
             </p>
           )}
@@ -58,7 +58,7 @@ function ExclusionPanel({ exclusion, busy, onExclude, onRemove, waiting }) {
         <div>
           <ActionButton type="submit" tone="primary" disabled={busy || !reason.trim()}><Ban /> Exclude from the counts</ActionButton>
         </div>
-        <p className="text-[0.75rem] text-gray-500 dark:text-muted-dark">
+        <p className="text-[0.875rem] text-gray-500 dark:text-muted-dark">
           The place stays in OpenStreetMap, but the pipeline no longer counts it around any restaurant.
         </p>
       </form>
@@ -82,21 +82,21 @@ function PlaceDetail({ place, entry, busy, error, notice, onExclude, onRemove })
     <div className="flex flex-col gap-4 p-6">
       <div>
         <Badge tone="brand">{capitalise(place.kind)}{place.station_type && ` · ${place.station_type}`}</Badge>
-        <h2 className="mt-3 text-[1.375rem] font-bold">{place.name}</h2>
+        <h2 className="mt-3 text-[1.5rem] font-bold">{place.name}</h2>
         <div className="mt-1"><ExternalLinkText href={place.map}>Open in OpenStreetMap ({keyOf(place)})</ExternalLinkText></div>
       </div>
       <Notice>{notice}</Notice>
       <ErrorBox error={error} />
       <ExclusionPanel key={keyOf(place)} exclusion={exclusion} waiting busy={busy} onExclude={onExclude} onRemove={onRemove} />
-      <AdminMap {...map} fitLabel="Show all" className="h-[20rem]" />
-      <p className="-mt-2 text-[0.75rem] text-gray-500 dark:text-muted-dark">
+      <AdminMap {...map} fitLabel="Show all" className="h-[22rem]" />
+      <p className="-mt-2 text-[0.875rem] text-gray-500 dark:text-muted-dark">
         <span style={{ color: RESTAURANT_COLOR }}>●</span> {place.kind === "station" ? "restaurants with this as their nearest station" : "restaurants that count it"}
         {place.radius_m ? ` · dashed circle: the ${place.radius_m.toLocaleString("en-GB")} m radius` : ""}
       </p>
       <Section title={countText({ ...place, restaurants: restaurants.length })}>
-        {!restaurants.length && <p className="text-[0.8125rem] text-gray-500 dark:text-muted-dark">No restaurant counts it.</p>}
+        {!restaurants.length && <p className="text-[0.9375rem] text-gray-500 dark:text-muted-dark">No restaurant counts it.</p>}
         {restaurants.length > 0 && (
-          <ul className="grid grid-cols-2 gap-x-6 gap-y-1 text-[0.8125rem]">
+          <ul className="grid grid-cols-2 gap-x-6 gap-y-1 text-[0.9375rem]">
             {(showAll ? restaurants : restaurants.slice(0, SHOWN_RESTAURANTS)).map((r) => (
               <li key={r.restaurant_id} className="flex justify-between gap-3">
                 <span className="truncate">{r.name}</span>
@@ -106,7 +106,7 @@ function PlaceDetail({ place, entry, busy, error, notice, onExclude, onRemove })
           </ul>
         )}
         {restaurants.length > SHOWN_RESTAURANTS && (
-          <button type="button" onClick={() => setShowAll((on) => !on)} className="mt-2 cursor-pointer text-[0.8125rem] font-semibold text-brand hover:underline">
+          <button type="button" onClick={() => setShowAll((on) => !on)} className="mt-2 cursor-pointer text-[0.9375rem] font-semibold text-brand hover:underline">
             {showAll ? "Show fewer" : `Show all ${restaurants.length}`}
           </button>
         )}
@@ -120,9 +120,9 @@ function GoneDetail({ entry, busy, error, notice, onRemove }) {
     <div className="flex flex-col gap-4 p-6">
       <div>
         <Badge tone="brand">{capitalise(entry.kind)}</Badge>
-        <h2 className="mt-3 text-[1.375rem] font-bold">{entry.name}</h2>
+        <h2 className="mt-3 text-[1.5rem] font-bold">{entry.name}</h2>
         <div className="mt-1"><ExternalLinkText href={entry.map}>Open in OpenStreetMap ({entry.key})</ExternalLinkText></div>
-        <p className="mt-2 text-[0.875rem] text-gray-600 dark:text-muted-dark">
+        <p className="mt-2 text-[1rem] text-gray-600 dark:text-muted-dark">
           Not in the nearby places table: the exclusion works (or OpenStreetMap no longer has the place).
         </p>
       </div>
@@ -242,10 +242,10 @@ export default function NearbyTab({ onChanged }) {
 
   return (
     <>
-      <Tabs label="Places" tabs={modeTabs} active={mode} onChange={(id) => { setMode(id); setSelected(null); }} />
       <SplitView
         list={(
           <>
+            <Tabs label="Places" tabs={modeTabs} active={mode} onChange={(id) => { setMode(id); setSelected(null); }} inList />
             {mode === "places" && (
               <div className="admin-split-tools">
                 <SearchBox value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search names, e.g. clinic, tuition" />
@@ -262,7 +262,7 @@ export default function NearbyTab({ onChanged }) {
                   <ListButton key={key} selected={key === current} onClick={() => select(key)}>
                     <div className="flex items-start justify-between gap-2">
                       <p className="admin-row-title truncate">{item.name}</p>
-                      {mode === "places" && <span className="shrink-0 text-[0.8125rem] text-gray-500 dark:text-muted-dark">{item.restaurants}</span>}
+                      {mode === "places" && <span className="shrink-0 text-[0.9375rem] text-gray-500 dark:text-muted-dark">{item.restaurants}</span>}
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5">
                       <Badge>{capitalise(item.kind)}</Badge>

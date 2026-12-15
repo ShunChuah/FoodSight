@@ -14,9 +14,9 @@ from app.admin import files
 REPORTS = "reports"
 DUPLICATES = "reports/google_duplicates.json"
 REPORT_NAME = re.compile(r"^changes_(osm|google)_\d{4}-\d{2}-\d{2}_\d{4}\.json$")
-# The scheduler's rule (THRESHOLD in src/s1_scrapers/update_schedule.py; change both
-# together): a change share at or above it means extract more often. Shown on the chart.
-CHANGE_THRESHOLD = 0.03
+# The scheduler's rule per source (THRESHOLDS in src/s1_scrapers/update_schedule.py; change
+# both together): a change share at or above it means extract more often. Shown on the chart.
+CHANGE_THRESHOLDS = {"osm": 0.03, "google": 0.07}
 # For a first report, whose files carry only their record count
 FILE_LABELS = {
     "osm_raw.csv": "restaurants",
@@ -48,15 +48,17 @@ def _file_summaries(report):
 def _decision(entry):
     if not entry:
         return None
-    return {key: entry.get(key) for key in ("interval_before", "interval_after", "decided_by", "reason")}
+    return {key: entry.get(key) for key in ("interval_before", "interval_after", "decided_by", "note", "reason")}
 
 
-def history():
+def history(osm_types=None):
     """Per source: the current schedule, and every extraction newest first, each with
     its report's figures and the scheduling decision made from it (matched by
     extracted_at). A decision with no report (the runner's, when the change check
     failed) is listed too; a Google OSM-day report has no decision (only a refresh moves
-    Google's date)."""
+    Google's date). Each dropped duplicate gets kept_osm_map, the kept pin's
+    OpenStreetMap link, when osm_types(ids) ({osm_id: osm_type}, from the database)
+    knows its type."""
     schedule = files.read_data(files.SCHEDULE, {}) or {}
     reports = {"osm": {}, "google": {}}
     for name in _report_names():
@@ -103,10 +105,17 @@ def history():
     duplicates = files.read_data(DUPLICATES, {}) or {}
     written = (datetime.fromtimestamp(duplicates_path.stat().st_mtime, timezone.utc).isoformat(timespec="seconds")
                if duplicates_path.exists() else None)
+    dropped = duplicates.get("dropped") or []
+    # The report keeps only the kept pin's ID; its type (node or way) comes from the database
+    kept_ids = sorted({str(item["kept_osm_id"]) for item in dropped if item.get("kept_osm_id")})
+    types = osm_types(kept_ids) if osm_types and kept_ids else {}
+    for item in dropped:
+        kept = str(item.get("kept_osm_id") or "")
+        item["kept_osm_map"] = f"https://www.openstreetmap.org/{types[kept]}/{kept}" if types.get(kept) else None
     return {
-        "change_threshold": CHANGE_THRESHOLD,
+        "change_thresholds": CHANGE_THRESHOLDS,
         "sources": sources,
-        "duplicates": {"file_written": written, "dropped": duplicates.get("dropped") or []},
+        "duplicates": {"file_written": written, "dropped": dropped},
     }
 
 

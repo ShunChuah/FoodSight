@@ -141,7 +141,7 @@
   border-radius: 0.625rem;
   background: transparent;
   font: inherit;
-  font-size: 0.875rem;
+  font-size: 1rem;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
@@ -195,7 +195,7 @@
 .admin-btn-small {
   height: 2rem;
   padding: 0 0.75rem;
-  font-size: 0.8125rem;
+  font-size: 0.9375rem;
 }
 
 .admin-btn-approve {
@@ -218,6 +218,16 @@
   background: #fee2e2;
 }
 
+.admin-btn-amber {
+  border-color: #f59e0b;
+  background: #fffbeb;
+  color: #b45309;
+}
+
+.admin-btn-amber:hover {
+  background: #fef3c7;
+}
+
 /* PILLS */
 .admin-pill {
   display: inline-flex;
@@ -225,7 +235,7 @@
   height: 1.625rem;
   padding: 0 0.625rem;
   border-radius: 999px;
-  font-size: 0.75rem;
+  font-size: 0.875rem;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -314,7 +324,7 @@
 
 .admin-stat-label {
   margin: 0 0 0.25rem;
-  font-size: 0.8125rem;
+  font-size: 0.9375rem;
   font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -323,14 +333,14 @@
 
 .admin-stat-value {
   margin: 0;
-  font-size: 1.875rem;
+  font-size: 2rem;
   font-weight: 700;
   line-height: 1.15;
 }
 
 /* The pipeline overview's update tiles: a date, or the last run's result with its icon */
 .admin-stat-value.is-date {
-  font-size: 1.375rem;
+  font-size: 1.5rem;
   line-height: 1.3;
 }
 
@@ -338,7 +348,7 @@
   display: flex;
   align-items: flex-start;
   gap: 0.375rem;
-  font-size: 1.125rem;
+  font-size: 1.25rem;
   line-height: 1.35;
 }
 
@@ -358,14 +368,14 @@
 
 .admin-stat-value small {
   margin-left: 0.375rem;
-  font-size: 0.875rem;
+  font-size: 1rem;
   font-weight: 500;
   color: #344054;
 }
 
 .admin-stat-note {
   margin: 0.25rem 0 0;
-  font-size: 0.8125rem;
+  font-size: 0.9375rem;
   color: #71717a;
 }
 
@@ -378,7 +388,7 @@
   border-radius: 999px;
   background: #f0fdf4;
   color: #15803d;
-  font-size: 0.8125rem;
+  font-size: 0.9375rem;
   font-weight: 600;
 }
 
@@ -396,7 +406,7 @@
 
 .admin-chart h2 {
   margin: 0 0 1.25rem;
-  font-size: 1rem;
+  font-size: 1.125rem;
   font-weight: 700;
 }
 
@@ -427,7 +437,7 @@
   position: absolute;
   left: -1.75rem;
   top: -0.5rem;
-  font-size: 0.75rem;
+  font-size: 0.875rem;
   color: #71717a;
 }
 
@@ -470,7 +480,7 @@
   bottom: calc(100% + 0.375rem);
   left: 50%;
   transform: translateX(-50%);
-  font-size: 0.75rem;
+  font-size: 0.875rem;
   font-weight: 700;
 }
 
@@ -487,21 +497,21 @@
   border-radius: 0.625rem;
   background: #ffffff;
   box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.14), 0 0 2px rgba(0, 0, 0, 0.12);
-  font-size: 0.75rem;
+  font-size: 0.875rem;
   color: #344054;
   white-space: nowrap;
   pointer-events: none;
 }
 
 .admin-chart-tip strong {
-  font-size: 0.8125rem;
+  font-size: 0.9375rem;
   color: #09090b;
 }
 
 .admin-chart-week {
   position: absolute;
   top: calc(100% + 0.75rem);
-  font-size: 0.75rem;
+  font-size: 0.875rem;
   color: #71717a;
   white-space: nowrap;
 }
@@ -524,7 +534,7 @@
   border-bottom: 2px solid transparent;
   background: transparent;
   font: inherit;
-  font-size: 0.9375rem;
+  font-size: 1.0625rem;
   font-weight: 500;
   color: #344054;
   cursor: pointer;
@@ -548,7 +558,7 @@
   place-items: center;
   border-radius: 999px;
   background: #f4f4f5;
-  font-size: 0.75rem;
+  font-size: 0.875rem;
   font-weight: 600;
   color: #344054;
 }
@@ -556,6 +566,23 @@
 .admin-tab.is-active .admin-tab-count {
   background: #ff6129;
   color: #ffffff;
+}
+
+/* At the top of a split view's list (Google matches, Nearby places): the tabs share its width */
+.admin-tabs.is-in-list {
+  flex-shrink: 0;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0.25rem 0.75rem 0;
+  border-bottom-color: #f0f0f1;
+}
+
+.admin-tabs.is-in-list .admin-tab {
+  flex: 1;
+  justify-content: center;
+  padding: 0.75rem 0.375rem;
+  font-size: 1rem;
+  white-space: nowrap;
 }
 
 /* FILTERS */
@@ -595,14 +622,14 @@
   width: 100%;
   min-width: 51.25rem;
   border-collapse: collapse;
-  font-size: 0.875rem;
+  font-size: 1rem;
 }
 
 .admin-table th {
   padding: 0.875rem 1.5rem;
   background: #ff6129;
   color: #ffffff;
-  font-size: 0.8125rem;
+  font-size: 0.9375rem;
   font-weight: 600;
   text-align: left;
 }
@@ -629,10 +656,16 @@ a.admin-row-title:hover {
   color: #ff6129;
 }
 
+/* A link shown like a row title (ExternalLinkText plain): the dropped duplicates table's names */
+.admin-link-plain {
+  font-weight: 600;
+  color: #09090b;
+}
+
 .admin-row-sub {
   display: block;
   margin-top: 2px;
-  font-size: 0.8125rem;
+  font-size: 0.9375rem;
   color: #71717a;
 }
 
@@ -645,7 +678,8 @@ a.admin-row-title:hover {
   text-align: right;
 }
 
-.admin-table tbody tr:hover .admin-row-action .admin-btn {
+/* A red button (Remove admin) stays red, and a disabled one stays as it is */
+.admin-table tbody tr:hover .admin-row-action .admin-btn:not(.admin-btn-reject):not(:disabled) {
   border-color: #ff6129;
   background: #ff6129;
   color: #ffffff;
@@ -656,6 +690,49 @@ a.admin-row-title:hover {
   padding: 2rem;
   text-align: center;
   color: #71717a;
+}
+
+/* ADMINS (Accounts -> Admins) */
+.admin-page-intro {
+  max-width: 50rem;
+  margin: 0.5rem 0 0;
+  font-size: 1rem;
+  color: #71717a;
+}
+
+.admin-user {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.admin-user-picture {
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #dedede;
+  border: 1px solid #e4e4e7;
+  flex-shrink: 0;
+}
+
+/* The default avatar draws its own circle with a margin, so it is scaled up to fill the same size
+   (as .user-footer-card-profile.default-avatar in sidebar.css) */
+.admin-user-picture.default-avatar {
+  background: transparent;
+  border: none;
+  transform: scale(1.294);
+}
+
+.admin-user-you {
+  margin-left: 0.5rem;
+  padding: 0.0625rem 0.5rem;
+  border-radius: 999px;
+  background: #fff3ed;
+  color: #c2410c;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  vertical-align: middle;
 }
 
 /* REVIEW */
@@ -674,7 +751,7 @@ a.admin-row-title:hover {
   display: flex;
   align-items: center;
   gap: 0.625rem;
-  font-size: 0.875rem;
+  font-size: 1rem;
   color: #344054;
 }
 
@@ -695,7 +772,7 @@ a.admin-row-title:hover {
 
 .admin-review-head p {
   margin: 0.5rem 0 0;
-  font-size: 0.875rem;
+  font-size: 1rem;
   color: #344054;
 }
 
@@ -717,7 +794,7 @@ a.admin-row-title:hover {
   margin: 0;
   padding: 1rem 1.125rem;
   border-bottom: 1px solid #f0f0f1;
-  font-size: 1.125rem;
+  font-size: 1.25rem;
   font-weight: 700;
 }
 
@@ -762,7 +839,7 @@ a.admin-row-title:hover {
 .admin-item-label,
 .admin-item-group {
   margin: 0 0 0.25rem;
-  font-size: 0.875rem;
+  font-size: 1rem;
   font-weight: 600;
 }
 
@@ -775,20 +852,20 @@ a.admin-row-title:hover {
 /* On a resubmission: the user changed this field (and what was flagged last time) */
 .admin-item-changed {
   margin: 0 0 0.25rem;
-  font-size: 0.8125rem;
+  font-size: 0.9375rem;
   font-weight: 600;
   color: #dc2626;
 }
 
 .admin-item-value {
   margin: 0;
-  font-size: 0.875rem;
+  font-size: 1rem;
   color: #344054;
   overflow-wrap: anywhere;
 }
 
 .admin-link {
-  font-size: 0.875rem;
+  font-size: 1rem;
   color: #e5541f;
   text-decoration: underline;
 }
@@ -801,13 +878,13 @@ a.admin-row-title:hover {
 }
 
 .admin-hours dt {
-  font-size: 0.875rem;
+  font-size: 1rem;
   font-weight: 600;
 }
 
 .admin-hours dd {
   margin: 2px 0 0;
-  font-size: 0.875rem;
+  font-size: 1rem;
   color: #344054;
 }
 
@@ -830,7 +907,7 @@ a.admin-row-title:hover {
   border: none;
   background: transparent;
   font: inherit;
-  font-size: 0.8125rem;
+  font-size: 0.9375rem;
   font-weight: 500;
   color: #344054;
   cursor: pointer;
@@ -883,7 +960,7 @@ a.admin-row-title:hover {
 .admin-note label {
   display: block;
   margin-bottom: 0.375rem;
-  font-size: 0.8125rem;
+  font-size: 0.9375rem;
   font-weight: 600;
   color: #a16207;
 }
@@ -897,7 +974,7 @@ a.admin-row-title:hover {
   border-radius: 0.625rem;
   background: #ffffff;
   font: inherit;
-  font-size: 0.875rem;
+  font-size: 1rem;
   color: #09090b;
   resize: vertical;
 }
@@ -953,12 +1030,12 @@ a.admin-row-title:hover {
   flex: 1;
   display: flex;
   flex-direction: column;
-  font-size: 0.8125rem;
+  font-size: 0.9375rem;
   color: #71717a;
 }
 
 .admin-file-text strong {
-  font-size: 0.875rem;
+  font-size: 1rem;
   font-weight: 600;
   color: #09090b;
 }
@@ -972,7 +1049,7 @@ a.admin-row-title:hover {
 
 .admin-progress {
   margin: 0;
-  font-size: 0.875rem;
+  font-size: 1rem;
   color: #344054;
 }
 
@@ -993,7 +1070,7 @@ a.admin-row-title:hover {
 
 .admin-issues h3 {
   margin: 0 0 0.25rem;
-  font-size: 0.9375rem;
+  font-size: 1.0625rem;
   font-weight: 600;
 }
 
@@ -1005,24 +1082,24 @@ a.admin-row-title:hover {
 }
 
 .admin-issue strong {
-  font-size: 0.9375rem;
+  font-size: 1.0625rem;
 }
 
 .admin-issue-field {
   margin-left: 0.5rem;
-  font-size: 0.8125rem;
+  font-size: 0.9375rem;
   color: #a16207;
 }
 
 .admin-issue p {
   margin: 0.375rem 0 0;
-  font-size: 0.875rem;
+  font-size: 1rem;
   color: #344054;
 }
 
 .admin-issues-none {
   margin: 0;
-  font-size: 0.875rem;
+  font-size: 1rem;
   color: #344054;
 }
 
@@ -1051,6 +1128,11 @@ a.admin-row-title:hover {
 
 .admin-pipeline > h1 + :not(.admin-tabs) {
   margin-top: 1.5rem;
+}
+
+/* A page whose title is for screen readers only (hideTitle in pipelinePages.js): its content starts at the top */
+.admin-pipeline > h1.sr-only + * {
+  margin-top: 0;
 }
 
 .admin-pipeline.is-split {
@@ -1101,7 +1183,7 @@ a.admin-row-title:hover {
 
 .admin-split-note {
   margin: 0;
-  font-size: 0.8125rem;
+  font-size: 0.9375rem;
   color: #71717a;
 }
 
@@ -1109,7 +1191,7 @@ a.admin-row-title:hover {
   margin: 0;
   padding: 0.5rem 1.125rem;
   border-top: 1px solid #f0f0f1;
-  font-size: 0.75rem;
+  font-size: 0.875rem;
   color: #71717a;
 }
 
@@ -1122,7 +1204,7 @@ a.admin-row-title:hover {
   border-bottom: 1px solid #f0f0f1;
   background: transparent;
   font: inherit;
-  font-size: 0.875rem;
+  font-size: 1rem;
   color: inherit;
   text-align: left;
   cursor: pointer;
@@ -1136,6 +1218,11 @@ a.admin-row-title:hover {
 .admin-list-row.is-selected,
 .admin-list-row.is-selected:hover {
   background: #fff3ed;
+}
+
+/* An orange badge is the selected row's own colour, so it takes a stronger tint to keep its pill */
+.admin-list-row.is-selected .admin-badge-brand {
+  background: #ffe0d1;
 }
 
 .admin-list-row:focus-visible {
@@ -1161,7 +1248,7 @@ a.admin-row-title:hover {
 
 .admin-box-title h2 {
   margin: 0;
-  font-size: 1rem;
+  font-size: 1.125rem;
   font-weight: 700;
 }
 
@@ -1181,7 +1268,7 @@ a.admin-row-title:hover {
 
 .admin-box-head h2 {
   margin: 0;
-  font-size: 1.125rem;
+  font-size: 1.25rem;
   font-weight: 700;
 }
 
@@ -1209,12 +1296,12 @@ a.admin-row-title:hover {
   border-top: 1px solid #f0f0f1;
   background: transparent;
   color: #09090b;
-  font-size: 0.875rem;
+  font-size: 1rem;
 }
 
 .admin-compare-sub {
   display: block;
-  font-size: 0.75rem;
+  font-size: 0.875rem;
   font-weight: 400;
   opacity: 0.9;
 }
@@ -1242,14 +1329,14 @@ a.admin-row-title:hover {
    so they shrink on short screens with the rest of the admin pages */
 .admin-page .business-label {
   margin-bottom: 0.5rem;
-  font-size: 0.875rem;
+  font-size: 1rem;
 }
 
 .admin-page .business-input {
   height: 2.75rem;
   padding: 0 0.875rem;
   border-radius: 0.625rem;
-  font-size: 0.875rem;
+  font-size: 1rem;
 }
 
 .admin-page .business-dropdown-toggle {
@@ -1286,7 +1373,7 @@ a.admin-row-title:hover {
   gap: 0.5rem;
   padding: 0 0.625rem;
   border-radius: 0.5rem;
-  font-size: 0.875rem;
+  font-size: 1rem;
 }
 
 .admin-page .business-options svg {
@@ -1321,6 +1408,7 @@ a.admin-row-title:hover {
 [data-theme="dark"] .admin-main,
 [data-theme="dark"] .admin-nav h3,
 [data-theme="dark"] .admin-row-title,
+[data-theme="dark"] .admin-link-plain,
 [data-theme="dark"] .admin-tab.is-active,
 [data-theme="dark"] .admin-file-text strong,
 [data-theme="dark"] .admin-chart-tip strong {
@@ -1412,6 +1500,19 @@ a.admin-row-title:hover {
   background: var(--dark-hover);
 }
 
+[data-theme="dark"] .admin-page-intro {
+  color: var(--dark-muted);
+}
+
+[data-theme="dark"] .admin-user-picture {
+  border-color: var(--dark-border);
+}
+
+[data-theme="dark"] .admin-user-you {
+  background: #3a2117;
+  color: #ff8a5c;
+}
+
 [data-theme="dark"] .admin-check .admin-check-ok:hover:not(:disabled) {
   background: #14341f;
   color: #4ade80;
@@ -1432,6 +1533,7 @@ a.admin-row-title:hover {
 [data-theme="dark"] .admin-pill.is-danger,
 [data-theme="dark"] .admin-stat-icon.is-danger,
 [data-theme="dark"] .admin-btn-reject { background: #3b1717; color: #f87171; }
+[data-theme="dark"] .admin-btn-amber { background: #3a2a0e; color: #fbbf24; }
 [data-theme="dark"] .admin-item-changed { color: #f87171; }
 
 [data-theme="dark"] .admin-section.has-flag,
@@ -1486,6 +1588,10 @@ a.admin-row-title:hover {
   background: var(--dark-accent-bg);
 }
 
+[data-theme="dark"] .admin-list-row.is-selected .admin-badge-brand {
+  background: #4a2a1c;
+}
+
 [data-theme="dark"] .admin-split-note,
 [data-theme="dark"] .admin-split-foot {
   color: var(--dark-muted);
@@ -1524,13 +1630,13 @@ a.admin-row-title:hover {
 
 .admin-viewer-title h2 {
   margin: 0;
-  font-size: 18px;
+  font-size: 20px;
   font-weight: 700;
 }
 
 .admin-viewer-title p {
   margin: 2px 0 0;
-  font-size: 13px;
+  font-size: 15px;
   color: #71717a;
   overflow: hidden;
   text-overflow: ellipsis;

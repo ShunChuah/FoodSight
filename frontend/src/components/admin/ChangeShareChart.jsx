@@ -6,12 +6,15 @@ import { formatDateTime, formatNumber, formatShare } from "../../services/adminF
 // a threshold; the grid is solid). Drawn like the submissions overview's weekly chart (grid,
 // labels, column width, tooltip; hover darkens), except the column colour: #ee5320 passes
 // the palette checks on white and on the dark surface #181818, the submissions' #ff6129 does
-// not (2.92:1 on white, too light on dark). Only the newest column carries its value; the
-// others are in the tooltip and in the list under the chart (its table view).
+// not (2.92:1 on white, too light on dark). Every column carries its value while the labels
+// fit; when the columns get close, every Nth does, counted back from the newest, which always
+// keeps its own. All values are also in the tooltip and in the list under the chart.
 
 const BAR = "#ee5320";
 const BAR_HOVER = "#d4461a";
 const STEPS = [0.005, 0.01, 0.02, 0.025, 0.05, 0.1, 0.2, 0.25, 0.5, 1];
+// The room one value label needs, in px at a 16px root size ("32.1%" in bold, with a gap)
+const LABEL_WIDTH = 54;
 
 function niceTop(points, threshold) {
   const top = Math.max(threshold * 1.6, ...points.map((p) => p.share * 1.15));
@@ -62,9 +65,10 @@ export default function ChangeShareChart({ points, threshold }) {
   const band = plotWidth / Math.max(points.length, 1);
   const barWidth = Math.min(46 * unit, band * 0.5);
   const every = Math.max(1, Math.ceil(points.length / Math.max(1, Math.floor(plotWidth / (56 * unit)))));
+  const labelEvery = Math.max(1, Math.ceil((LABEL_WIDTH * unit) / Math.max(band, 1)));
   const ticks = [];
   for (let value = 0; value <= max + 1e-9; value += step) ticks.push(value);
-  const text = { fontSize: "0.75rem" };
+  const text = { fontSize: "0.875rem" };
   const shown = hover != null ? points[hover] : null;
 
   return (
@@ -89,11 +93,6 @@ export default function ChangeShareChart({ points, threshold }) {
                 {point.share > 0 && (
                   <path d={columnPath(center - barWidth / 2, top, barWidth, pad.top + plotHeight - top, 4 * unit)} fill={active ? BAR_HOVER : BAR} />
                 )}
-                {index === points.length - 1 && (
-                  <text x={center} y={top - 6 * unit} textAnchor="middle" style={text} className="fill-ink font-bold dark:fill-white">
-                    {formatShare(point.share)}
-                  </text>
-                )}
                 {index % every === 0 && (
                   <text x={center} y={pad.top + plotHeight + 20 * unit} textAnchor="middle" style={text} className="fill-gray-500 dark:fill-muted-dark">
                     {shortDay(point.when)}
@@ -106,6 +105,21 @@ export default function ChangeShareChart({ points, threshold }) {
           <text x={pad.left + plotWidth + 6 * unit} y={y(threshold)} dy="0.32em" style={text} className="fill-gray-600 dark:fill-muted-dark">
             {formatShare(threshold).replace(".0%", "%")} rule
           </text>
+          {/* The values, over the dashed line: a halo in the card's colour keeps one near it readable */}
+          {points.map((point, index) => (points.length - 1 - index) % labelEvery === 0 && (
+            <text
+              key={point.key}
+              x={pad.left + band * (index + 0.5)}
+              y={y(point.share) - 6 * unit}
+              textAnchor="middle"
+              strokeWidth={3 * unit}
+              strokeLinejoin="round"
+              style={{ ...text, paintOrder: "stroke" }}
+              className="fill-ink stroke-white font-bold tabular-nums dark:fill-white dark:stroke-surface-dark"
+            >
+              {formatShare(point.share)}
+            </text>
+          ))}
           {/* Hit areas: the whole column slot, bigger than the column; also reachable by keyboard */}
           {points.map((point, index) => (
             <rect
@@ -136,7 +150,11 @@ export default function ChangeShareChart({ points, threshold }) {
           <span>{formatNumber(shown.changes)} of {formatNumber(shown.records)} records</span>
           <span>{formatDateTime(shown.when)}</span>
           {shown.decision?.interval_after != null && (
-            <span>Next interval: {shown.decision.interval_before ?? "—"} → {shown.decision.interval_after} days</span>
+            <span>
+              Next interval: {shown.decision.interval_before === shown.decision.interval_after
+                ? shown.decision.interval_after
+                : `${shown.decision.interval_before ?? "—"} → ${shown.decision.interval_after}`} days
+            </span>
           )}
         </span>
       )}

@@ -11,7 +11,7 @@ import { Badge, ExternalLinkText } from "./AdminUi.jsx";
 export function LetterChip({ letter, onOrange = false, className = "" }) {
   return (
     <span
-      className={`inline-flex size-[1.125rem] shrink-0 items-center justify-center rounded-full text-[0.6875rem] font-bold leading-none ${
+      className={`inline-flex size-[1.125rem] shrink-0 items-center justify-center rounded-full text-[0.8125rem] font-bold leading-none ${
         onOrange ? "bg-white text-brand" : "text-white"
       } ${className}`}
       style={onOrange ? undefined : { backgroundColor: OSM_COLOR }}
@@ -66,15 +66,19 @@ const ROWS = [
   ["Type", (o) => <Value>{[o.amenity_type && capitalise(o.amenity_type), o.cuisine_raw, o.brand && `brand: ${o.brand}`].filter(Boolean).join(" · ")}</Value>,
     (g) => <Value>{[g.googleMapsTypeLabel?.text, g.primaryType].filter(Boolean).join(" · ")}</Value>],
   ["Opening hours", (o) => <Lines lines={osmHours(o)} />, (g) => <Lines lines={g.regularOpeningHours?.weekdayDescriptions} />],
-  ["Status", () => <Value />, (g) => <Value>{g.businessStatus && capitalise(g.businessStatus.toLowerCase())}</Value>],
-  ["Rating", () => <Value />, (g) => <Value>{g.rating && `${g.rating} ★ (${g.userRatingCount} reviews)`}</Value>],
+  // An OpenStreetMap row has no status or rating; a removed restaurant's column has Google's from the database
+  ["Status", (o) => <Value>{o.business_status && capitalise(o.business_status.toLowerCase())}</Value>,
+    (g) => <Value>{g.businessStatus && capitalise(g.businessStatus.toLowerCase())}</Value>],
+  ["Rating", (o) => <Value>{o.rating_score && `${o.rating_score} ★ (${o.total_reviews} reviews)`}</Value>,
+    (g) => <Value>{g.rating && `${g.rating} ★ (${g.userRatingCount} reviews)`}</Value>],
 ];
 
 // OpenStreetMap and Google side by side, in the submissions table's look (orange heading). The
 // heading keeps each side's pin colour as a dot, so the table still reads with the map.
-// osmSides: [{ key, title, subtitle?, letter?, osm }], one column each (one for a single
-// restaurant, two or more for a shared Google place); google: the review item's google object
-// (place ID, map link and Place Details).
+// osmSides: [{ key, title, subtitle?, letter?, color?, osm }], one column each (one for a single
+// restaurant, two or more for a shared Google place, and a removed restaurant's column before a
+// redraw's, in its own colour); google: the review item's google object (place ID, map link and
+// Place Details).
 export function Comparison({ osmSides, google }) {
   const details = google?.details || {};
   return (
@@ -87,7 +91,7 @@ export function Comparison({ osmSides, google }) {
               <th key={side.key} scope="col">
                 {side.letter
                   ? <span className="inline-flex items-center gap-1.5"><LetterChip letter={side.letter} className="ring-2 ring-white" /> {side.title}</span>
-                  : <span><span className="admin-legend-dot" style={{ backgroundColor: OSM_COLOR }} />{side.title}</span>}
+                  : <span><span className="admin-legend-dot" style={{ backgroundColor: side.color || OSM_COLOR }} />{side.title}</span>}
                 {side.subtitle && <span className="admin-compare-sub">{side.subtitle}</span>}
               </th>
             ))}
@@ -120,10 +124,10 @@ const PIN_OPTIONS = [["osm", "OpenStreetMap pin", OSM_COLOR], ["google", "Google
 // A two-option toggle: the chosen pin is the raised one; the dots match the map's pins
 export function PinChoice({ pin, onPin, hint = "(used with Same place)" }) {
   return (
-    <div className="flex items-center gap-3 text-[0.8125rem]">
+    <div className="flex items-center gap-3 text-[0.9375rem]">
       <span className="whitespace-nowrap">
         <span className="font-semibold">Pin to save</span>{" "}
-        <span className="text-[0.75rem] text-gray-500 dark:text-muted-dark">{hint}</span>
+        <span className="text-[0.875rem] text-gray-500 dark:text-muted-dark">{hint}</span>
       </span>
       <div role="radiogroup" aria-label="Pin to save"
         className="inline-flex rounded-[0.625rem] border border-gray-200 bg-zinc-100 p-[0.1875rem] dark:border-line-dark dark:bg-[#1e1e1e]">

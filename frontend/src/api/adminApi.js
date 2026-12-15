@@ -32,3 +32,8 @@ export const getReport = (name) => get(`/admin/history/reports/${name}`);
 export const getLogDays = () => get("/admin/logs");
 export const getLogDay = (day) => get(`/admin/logs/${day}`);
 export const getLogText = (day, start, end) => get(`/admin/logs/${day}/text`, { start, end });
+
+// Admin accounts (backend/app/admin/users.py): every account, and making one an admin or not
+export const getUsers = () => get("/admin/users");
+export const makeAdmin = (userId) => put(`/admin/users/${userId}/admin`);
+export const removeAdmin = (userId) => remove(`/admin/users/${userId}/admin`);

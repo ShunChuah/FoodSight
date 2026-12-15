@@ -32,7 +32,7 @@ Runs three steps in sequence:
                         hospital inside the outline of a bigger one (a faculty
                         inside its campus) gets part_of and is never counted.
 
-All HTTP calls use exponential backoff. main() writes the five files only
+A failed HTTP call is tried again (BACKOFF_WAITS: 10, 20, 40, 80 s). main() writes the five files only
 after every step has succeeded, so a failed query leaves the files of the last
 successful run untouched instead of mixing new and old files.
 """
@@ -146,7 +146,9 @@ NEARBY_COLUMNS = [
     "extracted_at",
 ]
 
-BACKOFF_WAITS = [2, 4, 8, 16, 32]
+# Seconds to wait before try 2, 3, 4 and 5 of a failed request (5 tries in all):
+# a short outage of the server can pass in the meantime
+BACKOFF_WAITS = [10, 20, 40, 80]
 
 
 # ---------------------------------------------------------------------------
@@ -155,10 +157,10 @@ BACKOFF_WAITS = [2, 4, 8, 16, 32]
 
 
 def _get(url, params=None, data=None):
-    """GET (or POST if data provided) with exponential backoff."""
+    """GET (or POST if data provided), tried again after BACKOFF_WAITS."""
     headers = {"User-Agent": USER_AGENT}
     last_exc = None
-    for attempt, wait in enumerate(BACKOFF_WAITS, start=1):
+    for attempt, wait in enumerate(BACKOFF_WAITS + [None], start=1):
         try:
             if data is not None:
                 resp = requests.post(url, data=data, headers=headers, timeout=180)
@@ -168,11 +170,11 @@ def _get(url, params=None, data=None):
             return resp
         except Exception as exc:
             last_exc = exc
-            if attempt < len(BACKOFF_WAITS):
+            if wait is not None:
                 print(f"  Attempt {attempt} failed ({exc}), retrying in {wait}s…")
                 time.sleep(wait)
     raise RuntimeError(
-        f"All {len(BACKOFF_WAITS)} attempts failed. Last error: {last_exc}"
+        f"All {len(BACKOFF_WAITS) + 1} attempts failed. Last error: {last_exc}"
     )
 
 
@@ -181,9 +183,7 @@ def _get(url, params=None, data=None):
 # ---------------------------------------------------------------------------
 
 def _build_overpass_query():
-    """Ask OSM for every amenity and shop label listed in src/reference/categories.json.
-    Cuisine labels get no line of their own: they only relabel places that
-    one of the other labels already collects."""
+    """Ask OSM for every amenity and shop label listed in src/reference/categories.json."""
     lines = []
     for key, values in OSM_LABELS.items():
         if key == "cuisine":

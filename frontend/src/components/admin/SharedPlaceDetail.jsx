@@ -27,17 +27,17 @@ function DecidedBox({ members, busy, onDecide, onUndo }) {
         {chosen
           ? <Badge tone="green"><Check className="size-[0.75rem]" /> {chosen.osm_name} is this place{decision.pin === "google" ? " · Google pin" : ""}</Badge>
           : <Badge tone="gray"><X className="size-[0.75rem]" /> Neither</Badge>}
-        <span className="text-[0.8125rem] text-gray-500 dark:text-muted-dark">
+        <span className="text-[0.9375rem] text-gray-500 dark:text-muted-dark">
           by {decision.decided_by || "hand"}{decision.decided_at && ` on ${formatDateTime(decision.decided_at)}`}
         </span>
       </div>
-      <p className="text-[0.8125rem]">
+      <p className="text-[0.9375rem]">
         {chosen
           ? `${rest.map((m) => m.osm_name).join(", ")} ${rest.length === 1 ? "goes" : "go"} on with OpenStreetMap data only.`
           : "Every restaurant goes on with OpenStreetMap data only."}
       </p>
-      {decision.note && <p className="text-[0.8125rem]">Note: {decision.note}</p>}
-      <p className="inline-flex items-center gap-1.5 text-[0.8125rem] text-amber-700 dark:text-amber-300">
+      {decision.note && <p className="text-[0.9375rem]">Note: {decision.note}</p>}
+      <p className="inline-flex items-center gap-1.5 text-[0.9375rem] text-amber-700 dark:text-amber-300">
         <Clock className="size-[0.875rem]" /> Waiting for tonight's update. Until then you can change or undo it.
       </p>
       <div className="flex flex-wrap gap-2">
@@ -81,7 +81,7 @@ export default function SharedPlaceDetail({ group, details, note, onNote, pin, o
   return (
     <div className="flex flex-col gap-4 p-6">
       <div>
-        <h2 className="text-[1.375rem] font-bold">
+        <h2 className="text-[1.5rem] font-bold">
           {members.map((m, index) => (
             <span key={m.osm_id}>
               <span style={{ color: OSM_COLOR }}>{m.osm_name}</span>
@@ -91,7 +91,7 @@ export default function SharedPlaceDetail({ group, details, note, onNote, pin, o
           <span className="mx-2 text-gray-400">vs</span>
           <span style={{ color: GOOGLE_COLOR }}>{group.google_name}</span>
         </h2>
-        <p className="mt-1 text-[0.875rem] text-gray-600 dark:text-muted-dark">
+        <p className="mt-1 text-[1rem] text-gray-600 dark:text-muted-dark">
           {members.length === 2 ? "Two" : members.length} OpenStreetMap restaurants matched the same Google place. Only one of them can be it.
         </p>
       </div>
@@ -123,7 +123,7 @@ export default function SharedPlaceDetail({ group, details, note, onNote, pin, o
           </div>
         )}
       </Section>
-      <AdminMap {...map} satellite fitLabel="Show all pins" className="h-[20rem]" />
+      {/* The table first, then a shorter map, like the one-restaurant page */}
       <Comparison
         osmSides={details.map((item, index) => ({
           key: item.osm_id, title: item.osm_name, osm: item.osm, letter: letterAt(index),
@@ -131,6 +131,7 @@ export default function SharedPlaceDetail({ group, details, note, onNote, pin, o
         }))}
         google={google}
       />
+      <AdminMap {...map} satellite fitLabel="Show all pins" className="h-[22rem]" />
     </div>
   );
 }

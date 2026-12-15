@@ -12,7 +12,11 @@ the same 64-character hash; one changed character gives a different one.
 Reviews are never hashed: Google sends a different set of 5 from time to time.
 
 Used by stage 4 (profile_data.py): a saved AI answer is reused only while the
-hashes of the records it was made from stay the same.
+hashes of the records it was made from stay the same. For that comparison
+Google's facilities and price band and label (REFERENCE_FIELDS) are left out
+too: the AI reads them when it is asked for another reason, but a move in them
+alone never asks it again. The change check (detect_changes.py) keeps the full
+hash, so it still lists such a move, without counting it in the change share.
 """
 
 import csv
@@ -28,13 +32,16 @@ LEFT_OUT = {"extracted_at", "source", "google_fetched_at", "osm_fetched_at",
             "rating_score", "total_reviews"}
 # Comma lists whose order Google may change without anything changing
 SORTED_LISTS = {"google_types"}
+# Listed as changes, but never counted and never a reason to ask the AI (see the top)
+REFERENCE_FIELDS = {"facilities", "price_low", "price_high", "price_level"}
 
 
-def record_hash(row):
-    """The hash of one record (a dict of its values), leaving out LEFT_OUT."""
+def record_hash(row, leave_out=()):
+    """The hash of one record (a dict of its values), leaving out LEFT_OUT and
+    any column in leave_out."""
     values = {}
     for column, value in row.items():
-        if column is None or column in LEFT_OUT:
+        if column is None or column in LEFT_OUT or column in leave_out:
             continue
         value = "" if value is None else str(value).strip()
         if column in SORTED_LISTS:
@@ -66,11 +73,12 @@ def google_places(raw_dir=RAW_DIR):
 
 def restaurant_hashes(raw_dir=RAW_DIR):
     """{osm_id: {"osm": hash, "google": hash, or None without a Google match}}
-    for every restaurant in osm_raw.csv."""
+    for every restaurant in osm_raw.csv: what stage 4 compares with a saved AI
+    answer, so the Google hash leaves out REFERENCE_FIELDS."""
     osm_path = os.path.join(raw_dir, "osm_raw.csv")
     if not os.path.exists(osm_path):
         raise FileNotFoundError(f"{osm_path} not found. Run run_1_extraction.py first.")
-    google = {osm_id: record_hash(row) for osm_id, row in google_places(raw_dir).items()}
+    google = {osm_id: record_hash(row, REFERENCE_FIELDS) for osm_id, row in google_places(raw_dir).items()}
     return {
         row["osm_id"]: {"osm": record_hash(row), "google": google.get(row["osm_id"])}
         for row in _rows(osm_path)

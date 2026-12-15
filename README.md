@@ -59,9 +59,9 @@ Code changes in `backend/` and `frontend/` reload automatically, so no rebuild i
 
 ## Data pipeline
 
-The data comes from OpenStreetMap (every food business in Petaling Jaya, and what is around it) and Google Places (hours, price, facilities, rating, reviews). An AI model (Gemma, through the Gemini API) settles where the two sources disagree and profiles each restaurant. The result goes into PostgreSQL and then into a Neo4j knowledge graph.
+The data comes from OpenStreetMap (every food business in Petaling Jaya, and what is around it) and Google Places (hours, price, facilities, rating, reviews). An AI model (OpenAI's `gpt-6-luna`) settles where the two sources disagree and profiles each restaurant. The result goes into PostgreSQL and then into a Neo4j knowledge graph.
 
-**Requirements:** Python 3.11 (`python -m pip install -r requirements.txt`), PostgreSQL running, Neo4j Desktop with the `FoodSight` instance started (for stage 8), and in `.env`: `GOOGLE_PLACES_API_KEY`, `GEMINI_API_KEY`, the `DB_*` and `NEO4J_*` values.
+**Requirements:** Python 3.11 (`python -m pip install -r requirements.txt`), PostgreSQL running, Neo4j Desktop with the `FoodSight` instance started (for stage 8), and in `.env`: `GOOGLE_PLACES_API_KEY`, `LLM_API_KEY` (OpenAI), the `DB_*` and `NEO4J_*` values.
 
 **The 8 stages**, run in this order from the project folder:
 
@@ -78,7 +78,9 @@ The data comes from OpenStreetMap (every food business in Petaling Jaya, and wha
 
 **The daily update:** `python run_update.py` does all of this by itself: it extracts what is due (OpenStreetMap and Google each have their own schedule, which an AI adjusts from how much changed), runs the stages, and continues the next day if something stopped halfway. Windows Task Scheduler runs it every night at midnight. `python run_update.py --status` shows what is due; `--force osm|google|both` extracts now. A new decision in `src/reference/` (from the admin review page or by hand) is applied that night too.
 
-**The admin review page:** the **Pipeline** items in the admin sidebar (`http://localhost:5173/admin/pipeline`), for admins only. It shows what the pipeline needs a person for (Google matches to check, restaurants gone from OpenStreetMap, nearby places counted wrongly) and writes your decisions into the files in `src/reference/` for the next nightly update. To make an account an admin, run this in pgAdmin: `UPDATE auth.users SET is_superuser = true WHERE email = 'you@example.com';`
+**The admin review page:** the **Pipeline** items in the admin sidebar (`http://localhost:5173/admin/pipeline`), for admins only. It shows what the pipeline needs a person for (Google matches to check, restaurants gone from OpenStreetMap, nearby places counted wrongly) and writes your decisions into the files in `src/reference/` for the next nightly update. 
+
+**Admins:** an admin makes another account an admin (or a normal user again) on **Accounts → Admins** in the admin sidebar (`http://localhost:5173/admin/admins`). The account must be registered with a verified email first, and no admin can remove their own rights. The very first admin is set in pgAdmin: `UPDATE auth.users SET is_superuser = true WHERE email = 'you@example.com';`
 
 **Where things are:**
 
@@ -90,5 +92,7 @@ The data comes from OpenStreetMap (every food business in Petaling Jaya, and wha
 | `data/archive/` | a dated copy of each extraction that changed something |
 | `data/state/` | the schedule, the graph's to-do list, the daily runner's bookmark |
 | `src/reference/` | files you edit by hand or through the admin review page: categories (by hand only), Google match decisions, nearby exclusions, decisions about removed restaurants |
+
+**Unit tests:** `python -m pytest tests/unit -v` from the project folder runs the pipeline's unit tests (data collection, AI profiling, knowledge graph, and the pipeline side of the admin review). They call nothing real: no database, Neo4j, Google, OpenStreetMap or OpenAI, and they write only to temporary folders.
 
 The full description of every rule is in [CLAUDE.md](CLAUDE.md).

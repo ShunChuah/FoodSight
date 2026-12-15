@@ -83,7 +83,7 @@ def connect():
                 driver.close()
                 raise ConnectionError(
                     f"Could not connect to Neo4j at {uri} after {MAX_RETRIES} retries. "
-                    "Start the instance in Neo4j Desktop and try again."
+                    "Start the FoodSight instance in Neo4j Desktop."
                 ) from exc
             logger.error("  Neo4j connection failed: %s", str(exc).splitlines()[0])
             logger.info("  Retry %d/%d in %ds...", attempt + 1, MAX_RETRIES, RETRY_WAIT_SECONDS)

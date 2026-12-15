@@ -76,12 +76,21 @@
               "null"
             ]
           },
+          "residents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "area.residents (migration 030): about how many people live in the section, from the population polygons (src/s3_mergers/population.py). Null when there are none (unknown, not 0)"
+          },
           "population_density": {
             "type": [
               "number",
               "null"
             ],
-            "minimum": 0
+            "minimum": 0,
+            "description": "area.population_density: residents per km² of the section. Null when there are no population polygons"
           }
         }
       }
@@ -317,6 +326,14 @@
               "hotels_500m": {
                 "type": "integer",
                 "minimum": 0
+              },
+              "residents_500m": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "description": "nearby_context.residents_500m (migration 030): about how many people live within 500 m of the pin, from the population polygons (src/s3_mergers/population.py). Null when there are none (unknown, not 0)"
               },
               "nearest_station": {
                 "type": [

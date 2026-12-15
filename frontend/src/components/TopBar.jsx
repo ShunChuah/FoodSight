@@ -7,7 +7,7 @@ import Logo from './Logo.jsx'
 import { MoonIcon } from './icons.jsx'
 
 const navLink = ({ isActive }) =>
-  `text-[0.875rem] text-ink hover:text-brand dark:text-white ${isActive ? 'font-semibold' : 'font-normal'}`
+  `text-[0.9375rem] text-ink hover:text-brand dark:text-white ${isActive ? 'font-semibold' : 'font-normal'}`
 
 function ThemeToggle() {
   const { theme, toggleTheme } = useTheme()
@@ -15,7 +15,7 @@ function ThemeToggle() {
   return (
     <div className="flex h-11 items-center gap-3 rounded-[0.625rem] border border-gray-200 bg-white pl-3 pr-2 text-ink dark:border-line-dark dark:bg-surface-dark dark:text-white">
       <MoonIcon />
-      <span className="text-[0.875rem] font-normal">Dark Mode</span>
+      <span className="text-[0.9375rem] font-normal">Dark Mode</span>
       <button
         type="button"
         role="switch"
@@ -67,11 +67,11 @@ export default function TopBar() {
         <nav className="flex items-center gap-4">
           {user ? (
             <>
-              <span className="text-[0.875rem] font-medium text-ink dark:text-white">{user.username}</span>
+              <span className="text-[0.9375rem] font-medium text-ink dark:text-white">{user.username}</span>
               <button
                 type="button"
                 onClick={logout}
-                className="cursor-pointer text-[0.875rem] font-normal text-ink hover:text-brand dark:text-white"
+                className="cursor-pointer text-[0.9375rem] font-normal text-ink hover:text-brand dark:text-white"
               >
                 Log out
               </button>

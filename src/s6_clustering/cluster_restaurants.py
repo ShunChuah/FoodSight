@@ -28,6 +28,14 @@ WHICH RESTAURANTS
   with no Google match) and will be loaded. A closed restaurant, and one
   without an AI profile (the loader leaves it out), gets cluster_label null.
 
+  A restaurant no longer in OpenStreetMap that a person chose to keep (decision
+  "keep" in src/reference/removed_restaurant_decisions.json) is not in the
+  input file but is still trading, so it counts too when its status is open,
+  with its pin from PostgreSQL. Its cluster goes in the top-level
+  "kept_in_clusters" list ({osm_id, cluster_label}), which the loader writes to
+  its row. PostgreSQL is asked only when such a decision exists; if it cannot
+  be reached then, the stage stops, as a cluster would otherwise lose a member.
+
 WHAT EACH CLUSTER GETS (the top-level "clusters" list, biggest first)
   cluster_label     0, 1, 2, ...; the loader turns it into cluster_id 1, 2, 3, ...
   centroid_lat/lon  the average of the members' pins
@@ -86,6 +94,43 @@ def to_cluster(restaurant):
     (OPEN_STATUSES), and it is loaded (it has an AI profile)."""
     return (restaurant.get("business_status") in OPEN_STATUSES
             and bool(restaurant.get("business_profile")))
+
+
+def kept_rows(osm_ids):
+    """The database rows of these restaurants: pin, status, Google place and section."""
+    from src.s7_loader.load_data import get_connection
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT r.osm_id, r.business_status, r.google_place_id, l.latitude, l.longitude,
+                       a.name AS area_name
+                FROM public.restaurant r
+                JOIN public.location l ON l.location_id = r.location_id
+                LEFT JOIN public.area a ON a.area_id = l.area_id
+                WHERE r.osm_id = ANY(%s)""", (sorted(osm_ids),))
+            names = [column.name for column in cur.description]
+            return [dict(zip(names, row)) for row in cur.fetchall()]
+    finally:
+        conn.close()
+
+
+def kept_restaurants(restaurants):
+    """The open restaurants a person chose to keep after they left OpenStreetMap. One whose
+    Google place a restaurant in the file now has is left out: the loader moves its row to
+    that restaurant (a redraw), so it is already counted."""
+    from src.s7_loader.load_data import load_decisions, osm_ids_in_osm
+    wanted = {osm_id for osm_id, entry in load_decisions().items()
+              if str(entry.get("decision") or "").strip().lower() == "keep"}
+    in_osm = osm_ids_in_osm()
+    if not wanted or in_osm is None:
+        return []
+    wanted -= in_osm | {str(r.get("osm_id")) for r in restaurants}
+    if not wanted:
+        return []
+    places = {r.get("google_place_id") for r in restaurants if r.get("google_place_id")}
+    return [row for row in kept_rows(wanted)
+            if row["business_status"] in OPEN_STATUSES and row["google_place_id"] not in places]
 
 
 def run_dbscan(points, eps_m, min_samples):
@@ -180,18 +225,20 @@ def main(eps_m=EPS_M, min_samples=MIN_SAMPLES, dry_run=False):
 
     restaurants = data.get("restaurants", [])
     chosen = [r for r in restaurants if to_cluster(r)]
-    points = [(float(r["latitude"]), float(r["longitude"])) for r in chosen]
+    kept = kept_restaurants(restaurants)  # not in the file, but still trading
+    counted = chosen + kept
+    points = [(float(r["latitude"]), float(r["longitude"])) for r in counted]
     labels = run_dbscan(points, eps_m, min_samples)
 
     # Members of each cluster. A dict keeps the order DBSCAN found them in,
     # so clusters of the same size are always numbered the same way.
     groups = {}
-    for restaurant, label in zip(chosen, labels):
+    for restaurant, label in zip(counted, labels):
         if label >= 0:
             groups.setdefault(int(label), []).append(restaurant)
     ordered = sorted(groups.values(), key=len, reverse=True)  # biggest first
 
-    for restaurant in restaurants:
+    for restaurant in restaurants + kept:
         restaurant["cluster_label"] = None
 
     clusters = []
@@ -204,16 +251,21 @@ def main(eps_m=EPS_M, min_samples=MIN_SAMPLES, dry_run=False):
                 member["cluster_label"] = label
 
     in_cluster = sum(len(m) for m in ordered)
-    alone = len(chosen) - in_cluster
+    alone = len(counted) - in_cluster
+    kept_in_clusters = [{"osm_id": k["osm_id"], "cluster_label": k["cluster_label"]}
+                        for k in kept if k["cluster_label"] is not None]
 
     # ── Summary ──────────────────────────────────────────────
     print(f"\nSettings      : {eps_m:g} m, {min_samples} restaurants")
     # Why the others were left out: not trading, or still waiting for the AI
     not_open = sum(1 for r in restaurants if r.get("business_status") not in OPEN_STATUSES)
     waiting = len(restaurants) - len(chosen) - not_open
-    print(f"Restaurants   : {len(restaurants)} in total; {len(chosen)} open ones checked "
+    print(f"Restaurants   : {len(restaurants)} in total; {len(counted)} open ones checked "
           f"({in_cluster} in a cluster); {not_open} closed or not open yet"
           + (f"; {waiting} waiting for AI profiling" if waiting else ""))
+    if kept:
+        print(f"Kept          : {len(kept)} no longer in OpenStreetMap but still counted "
+              f"({len(kept_in_clusters)} in a cluster)")
     check = k_distance_check(points, eps_m, min_samples)
     if check:
         share, median, p75 = check
@@ -222,9 +274,9 @@ def main(eps_m=EPS_M, min_samples=MIN_SAMPLES, dry_run=False):
         print(f"                (half have them within {median:.0f} m, "
               f"three quarters within {p75:.0f} m)")
     print(f"Clusters      : {len(clusters)}")
-    if chosen:
-        print(f"In a cluster  : {in_cluster} ({in_cluster / len(chosen):.0%})")
-        print(f"In no cluster : {alone} ({alone / len(chosen):.0%})")
+    if counted:
+        print(f"In a cluster  : {in_cluster} ({in_cluster / len(counted):.0%})")
+        print(f"In no cluster : {alone} ({alone / len(counted):.0%})")
 
     if clusters:
         print(f"\n  {'#':>3}  {'restaurants':>11}  {'per km²':>7}  main section")
@@ -238,10 +290,11 @@ def main(eps_m=EPS_M, min_samples=MIN_SAMPLES, dry_run=False):
         return
 
     data["clusters"] = clusters
+    data["kept_in_clusters"] = kept_in_clusters
     data["clustering"] = {
         "eps_m": eps_m,
         "min_samples": min_samples,
-        "restaurants_clustered": len(chosen),
+        "restaurants_clustered": len(counted),
         "in_a_cluster": in_cluster,
         "clustered_at": datetime.now().astimezone().isoformat(timespec="seconds"),
     }

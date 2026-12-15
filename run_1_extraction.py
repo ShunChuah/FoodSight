@@ -25,6 +25,10 @@ After Google: the photos                  → data/cache/photos/<place_id>/
                                              (up to 3 per Google place; only places
                                              that still need them; never counted as
                                              a change; a failure never fails stage 1)
+By hand only: the population polygons     → data/1_raw/population_raw.csv
+              (--population,                 (only this, no OSM or Google; written
+              extract_population.py)         only when every request succeeded;
+                                             the nightly update never downloads it)
 
 Usage:
   python run_1_extraction.py                 # run both stages (an OSM day: saved
@@ -36,6 +40,9 @@ Usage:
                                              # a Google day: fresh Place Details for
                                              # every saved match (about 650 calls; a
                                              # failed fetch keeps the saved data)
+  python run_1_extraction.py --population    # the population polygons around PJ
+                                             # only (by hand, rarely: the numbers
+                                             # barely change)
 """
 
 import argparse
@@ -59,9 +66,14 @@ def main():
     parser.add_argument("--refresh-google", action="store_true",
                         help="Stage 2: fetch fresh Place Details for every saved match "
                              "(a Google refresh; a failed fetch keeps the saved data).")
+    parser.add_argument("--population", action="store_true",
+                        help="Download only the population polygons around PJ (no OSM, no Google). "
+                             "By hand: the nightly update never does this.")
     args = parser.parse_args()
     if args.refresh_google and args.skip_google:
         parser.error("--refresh-google cannot be used with --skip-google")
+    if args.population and (args.skip_osm or args.skip_google or args.refresh_google):
+        parser.error("--population downloads only the population polygons: use it on its own")
 
     logging.basicConfig(
         level=logging.INFO,
@@ -94,6 +106,21 @@ def main():
             run_photos(refresh=args.refresh_google)
         except Exception as exc:
             logger.error("Photos failed: %s (the Google data is fine; the next run tries again)", exc)
+
+    # ------------------------------------------------------------------
+    # Population polygons only (--population): no OSM, no Google, no change
+    # check and no schedule
+    # ------------------------------------------------------------------
+    if args.population:
+        logger.info("Downloading the population polygons (only these)...")
+        try:
+            from src.s1_scrapers.extract_population import main as run_population
+            run_population()
+        except Exception as exc:
+            logger.error("Population download failed: %s (the last download, if any, is kept)", exc)
+            sys.exit(1)
+        logger.info("Extraction pipeline complete.")
+        return
 
     # ------------------------------------------------------------------
     # Stage 1: OSM extraction

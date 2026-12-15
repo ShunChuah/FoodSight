@@ -14,8 +14,8 @@ One AI call per new or changed restaurant → data/4_profiled/pj_final.json
     again (a new rating or new reviews alone never ask again)
   - Every review is kept in data/cache/review_cache.json; new reviews get
     their sentiment in batches of 20 per AI call
-  - No usable answer after its tries (4 for a server error, waiting 15, 30
-    and 60 s; 3 for an unusable answer) → listed in data/review/ai_failed.json and
+  - No usable answer after its tries (5 for a server error, waiting 10, 20,
+    40 and 80 s; 3 for an unusable answer) → listed in data/review/ai_failed.json and
     left out of pj_final.json: the restaurant (profile), or only the review
     (sentiment; its restaurant goes on). The next run asks them again
   - run_5_validation.py checks pj_final.json next, before anything is loaded
@@ -24,7 +24,7 @@ Usage:
   python run_4_profiling.py            # full run
   python run_4_profiling.py --no-llm   # cached answers only; the rest are left out
 
-Requires GEMINI_API_KEY in .env (unless --no-llm is used).
+Requires LLM_API_KEY (the OpenAI key) in .env (unless --no-llm is used).
 """
 import argparse
 import logging

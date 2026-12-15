@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, Check, Send } from "lucide-react";
 import Logo from "../../assets/logo.svg";
 import DarkModeLogo from "../../assets/logo-dark.svg";
 import { getAreaForPin, submissionFieldErrors } from "../../api/businessApi";
+import { useAuth } from "../../context/AuthContext.jsx";
 import {
   AMBIANCES, BUSINESS_STATUSES, BUSINESS_STEPS, BUSINESS_STYLES, CITY, CUISINES, DOCUMENT_TYPES, FACILITY_GROUPS,
   HALAL_STATUSES, MAX_AMBIANCES, MAX_CUISINES, MAX_DESCRIPTION, MAX_TARGET_SEGMENTS, PHOTO_TYPES, RESTAURANT_TYPES,
@@ -61,6 +62,8 @@ function RegisterBusiness({ form, setForm, step, setStep, darkMode = false, flag
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState("");
   const [submittedEmail, setSubmittedEmail] = useState(null);
+  // The decision is emailed to the account, not the form's business email
+  const { user } = useAuth();
   const check = STEP_CHECKS[step];
   const allErrors = check ? check(form) : {};
   const [savedForm] = useState(form);
@@ -148,7 +151,7 @@ function RegisterBusiness({ form, setForm, step, setStep, darkMode = false, flag
     setSendError("");
     try {
       await onSubmit(form);
-      setSubmittedEmail(form.businessEmail);
+      setSubmittedEmail(user?.email ?? "");
       onSubmitted?.();
       scrollRef.current?.scrollTo({ top: 0 });
     } catch (error) {

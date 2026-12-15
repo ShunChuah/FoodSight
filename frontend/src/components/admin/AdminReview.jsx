@@ -12,7 +12,7 @@ const HEADER_PILL = {
   waiting: { label: "Pending review", tone: "info" },
   under_review: { label: "In review", tone: "info" },
   approved: { label: "Approved · added tonight", tone: "success" },
-  live: { label: "Live on FoodSight", tone: "success" },
+  live: { label: "Live", tone: "success" },
   rejected: { label: "Rejected", tone: "danger" },
 };
 const REVIEWABLE = ["waiting", "under_review"];
@@ -175,6 +175,8 @@ export default function AdminReview() {
   }
 
   const { form } = submission;
+  // The decision email goes to the account that submitted it, not the form's business email
+  const accountEmail = submission.account?.email ?? "their account email";
   const readOnly = !REVIEWABLE.includes(submission.status);
   const backTab = location.state?.tab ?? tabOf(submission.status);
   const backTo = backTab === "waiting" ? "/admin/submissions" : `/admin/submissions?tab=${backTab}`;
@@ -336,8 +338,8 @@ export default function AdminReview() {
         <GeneralDialog
           title={confirming === "approved" ? "Approve business" : "Reject business"}
           description={confirming === "approved"
-            ? `${form.businessName} will be added to FoodSight at tonight's update. The owner is emailed at ${form.businessEmail} now.`
-            : `The owner is emailed at ${form.businessEmail} with the ${issues.length} flagged item${issues.length === 1 ? "" : "s"}, and can fix them and resubmit.`}
+            ? `${form.businessName} will be added to FoodSight at tonight's update. The user is emailed at ${accountEmail} now.`
+            : `The user is emailed at ${accountEmail} with the ${issues.length} flagged item${issues.length === 1 ? "" : "s"}, and can fix them and resubmit.`}
           secondaryLabel="Cancel"
           primaryLabel={busy ? "Saving…" : confirming === "approved" ? "Approve" : "Reject"}
           onSecondary={() => setConfirming(null)}

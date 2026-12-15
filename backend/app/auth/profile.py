@@ -118,9 +118,10 @@ async def upload_picture(
 async def read_picture(
     user_id: int, user: User = Depends(current_user), user_manager=Depends(get_user_manager)
 ):
-    # Only the owner sees an uploaded picture: no page shows other users.
+    # The owner sees an uploaded picture, and so do admins (the Admins page lists every account
+    # with its picture); anyone else gets 404.
     picture = None
-    if user_id == user.id:
+    if user_id == user.id or user.is_superuser:
         picture = await user_manager.user_db.session.get(UserPicture, user_id)
     if picture is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "PICTURE_NOT_FOUND")

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { ExternalLink, RefreshCw, Search, TriangleAlert } from "lucide-react";
 import { adminErrorMessage } from "../../services/adminFormat.js";
 
@@ -35,7 +36,7 @@ export function Section({ title, action, children, className = "" }) {
 }
 
 const BADGE_TONES = {
-  brand: "bg-brand-soft text-brand dark:bg-[#3a2117] dark:text-[#ff8a5c]",
+  brand: "admin-badge-brand bg-brand-soft text-brand dark:bg-[#3a2117] dark:text-[#ff8a5c]",
   green: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
   amber: "bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300",
   red: "bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-300",
@@ -45,20 +46,22 @@ const BADGE_TONES = {
 
 export function Badge({ tone = "gray", children, className = "" }) {
   return (
-    <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-[0.125rem] text-[0.75rem] font-semibold ${BADGE_TONES[tone]} ${className}`}>
+    <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-[0.125rem] text-[0.875rem] font-semibold ${BADGE_TONES[tone]} ${className}`}>
       {children}
     </span>
   );
 }
 
 // The submissions pages' buttons: orange like Apply / Next, white like Review, grey like Reset,
-// red like Reject, and solid red for a confirmed delete
+// red like Reject, solid red for a confirmed delete, and green and amber in Reject's outlined look
 const BUTTON_TONES = {
   primary: "admin-btn-primary",
   secondary: "admin-btn-outline",
   undo: "admin-btn-muted",
   dangerOutline: "admin-btn-reject",
   danger: "admin-btn-danger",
+  successOutline: "admin-btn-approve",
+  warningOutline: "admin-btn-amber",
 };
 
 export function ActionButton({ tone = "secondary", className = "", children, ...props }) {
@@ -72,7 +75,7 @@ export function ActionButton({ tone = "secondary", className = "", children, ...
 export function TextInput({ className = "", ...props }) {
   return (
     <input
-      className={`h-[2.5rem] w-full rounded-[0.625rem] border border-gray-300 bg-white px-3 text-[0.8125rem] outline-none focus:border-brand dark:border-line-dark dark:bg-[#232323] dark:text-white ${className}`}
+      className={`h-[2.5rem] w-full rounded-[0.625rem] border border-gray-300 bg-white px-3 text-[0.9375rem] outline-none focus:border-brand dark:border-line-dark dark:bg-[#232323] dark:text-white ${className}`}
       {...props}
     />
   );
@@ -89,9 +92,10 @@ export function SearchBox({ className = "", ...props }) {
 }
 
 // Tabs like the submissions' Waiting / Approved / Rejected. tabs: [{ id, label, count? }]
-export function Tabs({ label, tabs, active, onChange }) {
+// inList: at the top of a split view's list, the tabs sharing its width
+export function Tabs({ label, tabs, active, onChange, inList = false }) {
   return (
-    <div className="admin-tabs" role="tablist" aria-label={label}>
+    <div className={`admin-tabs${inList ? " is-in-list" : ""}`} role="tablist" aria-label={label}>
       {tabs.map((tab) => (
         <button
           key={tab.id} type="button" role="tab" aria-selected={active === tab.id}
@@ -105,10 +109,13 @@ export function Tabs({ label, tabs, active, onChange }) {
   );
 }
 
-export function ExternalLinkText({ href, children }) {
+// plain: dark and semi-bold like a row title (white in dark mode), the ↗ icon in the same colour, still underlined on hover.
+// bold: orange, semi-bold like a plain one.
+export function ExternalLinkText({ href, children, plain = false, bold = false }) {
   if (!href) return null;
   return (
-    <a href={href} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[0.8125rem] font-medium text-brand hover:underline">
+    <a href={href} target="_blank" rel="noreferrer"
+      className={`inline-flex items-center gap-1 text-[0.9375rem] hover:underline ${plain ? "admin-link-plain" : "text-brand"} ${plain || bold ? "font-semibold" : "font-medium"}`}>
       {children}
       <ExternalLink className="size-[0.875rem]" />
     </a>
@@ -116,15 +123,15 @@ export function ExternalLinkText({ href, children }) {
 }
 
 export function Loading({ text = "Loading…" }) {
-  return <p className="p-6 text-[0.875rem] text-gray-500 dark:text-muted-dark">{text}</p>;
+  return <p className="p-6 text-[1rem] text-gray-500 dark:text-muted-dark">{text}</p>;
 }
 
 // fill: take the whole height (an empty page or an empty right side), centred
 export function EmptyState({ title, text, fill = true }) {
   return (
     <div className={`admin-fill flex flex-col items-center justify-center gap-2 p-10 text-center ${fill ? "h-full" : ""}`}>
-      <p className="text-[1rem] font-semibold">{title}</p>
-      {text && <p className="max-w-[32rem] text-[0.875rem] text-gray-500 dark:text-muted-dark">{text}</p>}
+      <p className="text-[1.125rem] font-semibold">{title}</p>
+      {text && <p className="max-w-[32rem] text-[1rem] text-gray-500 dark:text-muted-dark">{text}</p>}
     </div>
   );
 }
@@ -132,7 +139,7 @@ export function EmptyState({ title, text, fill = true }) {
 export function ErrorBox({ error, onRetry }) {
   if (!error) return null;
   return (
-    <div role="alert" className="flex items-center gap-3 rounded-[0.625rem] border border-red-200 bg-red-50 px-4 py-3 text-[0.8125rem] text-red-700 dark:border-red-500/40 dark:bg-red-500/10 dark:text-red-300">
+    <div role="alert" className="flex items-center gap-3 rounded-[0.625rem] border border-red-200 bg-red-50 px-4 py-3 text-[0.9375rem] text-red-700 dark:border-red-500/40 dark:bg-red-500/10 dark:text-red-300">
       <TriangleAlert className="size-[1.125rem] shrink-0" />
       <span className="flex-1">{typeof error === "string" ? error : adminErrorMessage(error)}</span>
       {onRetry && (
@@ -147,7 +154,7 @@ export function ErrorBox({ error, onRetry }) {
 export function Notice({ children }) {
   if (!children) return null;
   return (
-    <div role="status" className="rounded-[0.625rem] border border-emerald-200 bg-emerald-50 px-4 py-3 text-[0.8125rem] text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-300">
+    <div role="status" className="rounded-[0.625rem] border border-emerald-200 bg-emerald-50 px-4 py-3 text-[0.9375rem] text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-300">
       {children}
     </div>
   );
@@ -168,9 +175,15 @@ export function ListScroll({ children }) {
   return <div className="admin-split-scroll">{children}</div>;
 }
 
+// The selected row scrolls into the list's view (a link that opens the page on one item, or the
+// next item after a decision); one already in view does not move
 export function ListButton({ selected, onClick, children }) {
+  const row = useRef(null);
+  useEffect(() => {
+    if (selected) row.current?.scrollIntoView({ block: "nearest" });
+  }, [selected]);
   return (
-    <button type="button" onClick={onClick} className={`admin-list-row${selected ? " is-selected" : ""}`}>
+    <button ref={row} type="button" onClick={onClick} className={`admin-list-row${selected ? " is-selected" : ""}`}>
       {children}
     </button>
   );

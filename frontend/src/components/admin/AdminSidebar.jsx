@@ -1,5 +1,5 @@
 import { NavLink } from "react-router-dom";
-import { FileCheck2, LayoutGrid, Moon, PanelLeft, Settings } from "lucide-react";
+import { FileCheck2, LayoutGrid, Moon, PanelLeft, Settings, ShieldCheck } from "lucide-react";
 import { useAuth } from "../../context/AuthContext.jsx";
 import ProfilePicture from "../sidebar/ProfilePicture";
 import { PIPELINE_PAGES, pipelinePath, waitingCount } from "./pipelinePages.js";
@@ -17,6 +17,9 @@ const reviewNav = (submissionsWaiting) => [
 const pipelineNav = (overview) => PIPELINE_PAGES.map((page) => ({
   to: pipelinePath(page.id), end: true, label: page.label, Icon: page.Icon, count: waitingCount(page, overview),
 }));
+
+// The accounts: who is an admin (auth.users.is_superuser)
+const accountsNav = [{ to: "/admin/admins", end: true, label: "Admins", Icon: ShieldCheck }];
 
 const navClass = (base) => ({ isActive }) => `${base}${isActive ? " is-active" : ""}`;
 
@@ -53,6 +56,7 @@ export function AdminSidebar({ darkMode, setDarkMode, overview, submissionsWaiti
       <div className="admin-nav-groups">
         <NavGroup title="Review" items={reviewNav(submissionsWaiting)} />
         <NavGroup title="Pipeline" items={pipelineNav(overview)} />
+        <NavGroup title="Accounts" items={accountsNav} />
       </div>
 
       <div className="sidebar-footer">
@@ -100,6 +104,8 @@ export function AdminClosedSidebar({ overview, submissionsWaiting = 0, onOpen, o
         <ClosedNavIcons items={reviewNav(submissionsWaiting)} />
         <span className="admin-closed-divider" aria-hidden="true" />
         <ClosedNavIcons items={pipelineNav(overview)} />
+        <span className="admin-closed-divider" aria-hidden="true" />
+        <ClosedNavIcons items={accountsNav} />
         <span className="admin-closed-divider" aria-hidden="true" />
         <button className="closed-sidebar-icon-btn" type="button" title="Settings" aria-label="Settings" aria-haspopup="dialog" onClick={onSettingsOpen}>
           <Settings />

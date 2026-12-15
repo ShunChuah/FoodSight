@@ -19,7 +19,10 @@ copy of that source:
           from time to time; their copy is kept and the new ones are counted.
 
 change share = (new + changed + removed) ÷ the records of this extraction,
-over all of the source's files. The extraction scheduler (UC9) uses it,
+over all of the source's files. A Google place whose only changes are in its
+facilities or Google's price band and label (NOT_COUNTED) is still listed and
+saved, but left out of the share.
+The extraction scheduler (UC9) uses it,
 with days_since: the days since the last copy, except for a Google refresh,
 whose days count from the last Google refresh (last_extraction in
 data/state/schedule.json). A copy in between (an OSM day's Google lookups,
@@ -44,7 +47,7 @@ import shutil
 from datetime import datetime, timezone
 
 from src.cache_saving import save_json
-from src.record_hash import LEFT_OUT, SORTED_LISTS, _rows, google_places, record_hash
+from src.record_hash import LEFT_OUT, REFERENCE_FIELDS, SORTED_LISTS, _rows, google_places, record_hash
 from src.s1_scrapers.update_schedule import load_schedule
 
 RAW_DIR = os.path.join("data", "1_raw")
@@ -52,6 +55,10 @@ ARCHIVE_DIR = os.path.join("data", "archive")
 REPORTS_DIR = os.path.join("data", "reports")
 HASHES_FILE = "hashes.json"
 LONG_TEXT = 300  # a longer changed value (an outline) is not copied into the report
+# A record whose only changed fields are these is left out of the change share.
+# It is still listed in the report and saved in the archive copy. Such a change
+# does not ask the AI again either (record_hash.py).
+NOT_COUNTED = REFERENCE_FIELDS
 
 # For each source: the compared files (file, what one record is, key columns)
 # and the files kept in its archive copy
@@ -132,6 +139,11 @@ def _changed_fields(old, new):
     return fields
 
 
+def _only_not_counted(fields):
+    """True when a changed record's fields are all in NOT_COUNTED."""
+    return bool(fields) and set(fields) <= NOT_COUNTED
+
+
 def _save_copy(raw_dir, source, hashes, when, archive_dir):
     """Copy the source's raw files and their hashes into a dated folder."""
     stamp = when.strftime("%Y-%m-%d_%H%M")
@@ -200,7 +212,9 @@ def check_changes(source, refresh=False, raw_dir=RAW_DIR, archive_dir=ARCHIVE_DI
             "only its changed fields as [old, new]. Fetch times, the rating and the review "
             "count never count as a change; an outline is shown as 'outline changed' (both "
             "outlines are in the archive copies). change_share = (new + changed + removed) / "
-            "the records of this extraction. days_since counts from days_counted_from: for a "
+            "the records of this extraction, leaving out the records whose only changes are in "
+            "their facilities or Google's price band and label (counts.not_counted). "
+            "days_since counts from days_counted_from: for a "
             "Google refresh the last Google refresh, otherwise the last saved copy (compared_with)."
         ),
         "source": source,
@@ -225,30 +239,35 @@ def check_changes(source, refresh=False, raw_dir=RAW_DIR, archive_dir=ARCHIVE_DI
         before_hashes = saved["files"]
         before_records = _records(previous, source)
         before_when = datetime.fromisoformat(saved["extracted_at"])
-        files, total_changes, total_records = {}, 0, 0
+        files, total_changes, total_records, anything_changed = {}, 0, 0, False
         for file, now in hashes.items():
             before = before_hashes.get(file, {})
             new = sorted(now.keys() - before.keys())
             removed = sorted(before.keys() - now.keys())
             changed = sorted(k for k in now.keys() & before.keys() if now[k] != before[k])
+            changed_records = [{"key": k, "name": records[file][k].get("name"),
+                                "fields": _changed_fields(before_records[file].get(k) or {}, records[file][k])}
+                               for k in changed]
+            not_counted = sum(_only_not_counted(item["fields"]) for item in changed_records)
             files[file] = {
                 "what": labels[file],
                 "records": len(now),
                 "records_before": len(before),
-                "counts": {"new": len(new), "changed": len(changed), "removed": len(removed),
-                           "unchanged": len(now) - len(new) - len(changed)},
+                "counts": {"new": len(new), "changed": len(changed), "not_counted": not_counted,
+                           "removed": len(removed), "unchanged": len(now) - len(new) - len(changed)},
                 "new": [{"key": k, "name": records[file][k].get("name")} for k in new],
                 "removed": [{"key": k, "name": (before_records[file].get(k) or {}).get("name")} for k in removed],
-                "changed": [{"key": k, "name": records[file][k].get("name"),
-                             "fields": _changed_fields(before_records[file].get(k) or {}, records[file][k])}
-                            for k in changed],
+                "changed": changed_records,
             }
-            total_changes += len(new) + len(changed) + len(removed)
+            total_changes += len(new) + len(changed) - not_counted + len(removed)
             total_records += len(now)
+            # A change left out of the share must still reach the archive copy,
+            # or the next extraction would report it again
+            anything_changed = anything_changed or bool(new or changed or removed)
         share = total_changes / total_records if total_records else 0.0
         counted_from = _days_counted_from(source, refresh, before_when, when, schedule_file)
         days = max((when - counted_from).total_seconds() / 86400, 0)
-        folder = _save_copy(raw_dir, source, hashes, when, archive_dir) if total_changes else None
+        folder = _save_copy(raw_dir, source, hashes, when, archive_dir) if anything_changed else None
         report.update(baseline=False, compared_with=saved["extracted_at"], days_since=round(days, 1),
                       days_counted_from=counted_from.isoformat(timespec="minutes"),
                       changes=total_changes, records=total_records, change_share=round(share, 4),
@@ -265,6 +284,8 @@ def check_changes(source, refresh=False, raw_dir=RAW_DIR, archive_dir=ARCHIVE_DI
             what = f"{info['records_before']:,} → {info['records']:,}"
             detail = ("unchanged" if not (c["new"] or c["changed"] or c["removed"]) else
                       f"{c['new']} new, {c['changed']} changed, {c['removed']} removed, {c['unchanged']:,} unchanged")
+            if c["not_counted"]:
+                detail += f" ({c['not_counted']} changed only in price or facilities: not counted)"
             print(f"  {info['what']:15} {what:>15}   {detail}")
         print(f"  change share    {total_changes:,} ÷ {total_records:,} = {share:.1%}")
         print(f"  copy: {folder}" if folder else "  copy: none saved (nothing changed since the last copy)")

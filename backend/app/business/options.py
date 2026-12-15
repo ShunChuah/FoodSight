@@ -11,7 +11,8 @@ CATEGORIES_PATH = Path(__file__).resolve().parents[1] / "knowledge_graph" / "cat
 
 # The statuses a business can register with (restaurant.business_status), in the form's words.
 REGISTRABLE_STATUSES = {"OPERATIONAL": "Open now", "FUTURE_OPENING": "Opening soon"}
-# "unknown" means the AI could not tell; the business always can, so it is not offered.
+# "unknown" (and the cuisine "Unknown") means the AI could not tell; the business always can,
+# so it is not offered. Matched ignoring capitals.
 NOT_OFFERED = {"unknown"}
 PROFILE_COLUMNS = ("restaurant_type", "business_style", "service_style", "target_segment", "ambiance")
 
@@ -39,7 +40,7 @@ def label(value: str) -> str:
 def choices(column: str) -> list[dict]:
     """[{value, label, definition}] of a list, without the values not offered."""
     return [{"value": value, "label": label(value), "definition": _definition(detail)}
-            for value, detail in columns()[column]["values"].items() if value not in NOT_OFFERED]
+            for value, detail in columns()[column]["values"].items() if value.lower() not in NOT_OFFERED]
 
 
 def allowed(column: str) -> set[str]:
@@ -68,7 +69,7 @@ def facility_groups() -> list[dict]:
 
 def cuisines() -> list[dict]:
     return [{"value": name, "label": name, "definition": _definition(detail), "category": detail.get("category")}
-            for name, detail in columns()["cuisine.name"]["values"].items()]
+            for name, detail in columns()["cuisine.name"]["values"].items() if name.lower() not in NOT_OFFERED]
 
 
 def form_options(city: str) -> dict:

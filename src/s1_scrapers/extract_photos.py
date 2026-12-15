@@ -75,7 +75,9 @@ PHOTO_CACHE_FILE = os.path.join("data", "cache", "photo_cache.json")
 DETAILS_URL = "https://places.googleapis.com/v1/places/{place_id}"
 MEDIA_URL = "https://places.googleapis.com/v1/{photo_name}/media"
 IMAGE_TYPES = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
-BACKOFF_WAITS = [2, 4, 8, 16, 32]
+# Seconds to wait before try 2, 3, 4 and 5 of a failed request (5 tries in all):
+# a short outage of the server can pass in the meantime
+BACKOFF_WAITS = [10, 20, 40, 80]
 RATE_LIMIT_SLEEP = 0.05
 
 
@@ -100,7 +102,7 @@ def _get(url, headers=None, params=None):
     errors (5xx). Other errors are raised at once; 401/403 as KeyProblem.
     Error messages never include the link (the key is in a header anyway)."""
     last = None
-    for attempt, wait in enumerate(BACKOFF_WAITS, start=1):
+    for attempt, wait in enumerate(BACKOFF_WAITS + [None], start=1):
         try:
             resp = requests.get(url, headers=headers, params=params, timeout=60)
         except requests.RequestException as exc:
@@ -117,7 +119,7 @@ def _get(url, headers=None, params=None):
             last = PhotoError(resp.status_code, message or resp.reason)
             if resp.status_code != 429 and resp.status_code < 500:
                 raise last
-        if attempt < len(BACKOFF_WAITS):
+        if wait is not None:
             time.sleep(wait)
     raise last
 

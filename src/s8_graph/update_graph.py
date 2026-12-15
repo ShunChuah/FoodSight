@@ -369,7 +369,12 @@ def update_graph(ontology, nodes, relationships, todo, in_postgres):
             label = u.label_of_table.get(table)
             if column and label in mine:
                 for key in mine[label]:
-                    expected[label][key][column] = before
+                    if isinstance(before, dict):
+                        # one value per node, by its key (each review's sentiment)
+                        if str(key) in before:
+                            expected[label][key][column] = before[str(key)]
+                    else:
+                        expected[label][key][column] = before
 
     shared_write, shared_remove = defaultdict(set), defaultdict(set)
     for group, label in GROUP_LABELS.items():

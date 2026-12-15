@@ -6,9 +6,18 @@ process, which writes its own header and footer inside the update's, so a day is
 runs, an update with its stages inside.
 
 Problems are the WARNING, ERROR and CRITICAL log lines, the runner's own "WARNING: ..."
-lines, and Python error traces. A problem repeated right after itself (three Neo4j
-retries) is kept once with its count. A run with no footer was still running when the file
-was read, or was cut off (a power cut, ended by hand)."""
+lines (each under the stage that ended just before it), and Python error traces; Neo4j's
+own notices (NOTICES) are not problems. When stage 1 extracted nothing, the runner says what it
+runs instead ("Nothing extracted; <why>: stages 4-8 run now"): kept as that stage's note, not a
+problem. A problem
+repeated right after itself (three Neo4j retries) is kept once with its count. Errors are
+counted once per stage (or run) that has any, as a stage that fails often writes several
+lines about one problem; warnings are counted each. A run with
+no footer was still running when the file was read, or was cut off (a power cut, ended by
+hand).
+
+The list of days says, for each, what its update did (main_updates()), so the page can
+show "Update done · 8 min" or "Nothing to do" without opening the day."""
 
 import re
 from pathlib import Path
@@ -29,7 +38,14 @@ RECORD = re.compile(r"\d{4}-\d{2}-\d{2} (\d\d:\d\d:\d\d),\d{3} - (CRITICAL|ERROR
 RUNNER_WARNING = re.compile(r"^WARNING: (.*)")
 RUNNER_STARTED = re.compile(r"^FoodSight daily update \d{4}-\d{2}-\d{2}: (.*)")
 RUNNER_RESULT = re.compile(r"^FoodSight daily update: (.*)")
+# What the runner does when stage 1 extracted nothing (catch_up() in run_update.py); its why
+# may hold ": " itself, so the stages are the part after the last one
+RUNNER_INSTEAD = re.compile(r"^Nothing extracted; (.*): (.+?) run now$")
 UPDATE = "run_update.py"
+# Logged as WARNING by the Neo4j driver, but only Neo4j's remarks on a query (a relationship
+# type the graph has none of yet, for example), not a problem of the pipeline
+NOTICES = ("Received notification from DBMS server",)
+CATCH_UP_DONE = "catch-up after sign-in"   # a catch-up that found today's update already done
 
 _cache: dict[str, tuple] = {}
 
@@ -52,7 +68,7 @@ def _new_run(command, started, line):
     script, _, args = command.partition(" ")
     return {"command": command, "script": script, "args": args, "started": started, "ended": None,
             "duration": None, "open": True, "first_line": line, "last_line": line,
-            "did": None, "result": None, "problems": [], "stages": []}
+            "did": None, "result": None, "note": None, "problems": [], "stages": []}
 
 
 def _add_problem(run, line_no, level, text):
@@ -130,7 +146,9 @@ def parse(path: Path) -> dict:
             continue
         record = RECORD.search(line)
         if record:
-            _add_problem(target, number, "error" if record.group(2) in ("ERROR", "CRITICAL") else "warning", record.group(3).strip())
+            text = record.group(3).strip()
+            if not text.startswith(NOTICES):
+                _add_problem(target, number, "error" if record.group(2) in ("ERROR", "CRITICAL") else "warning", text)
             continue
         if run and run["script"] == UPDATE:
             started = RUNNER_STARTED.match(line)
@@ -141,34 +159,60 @@ def parse(path: Path) -> dict:
             if result:
                 run["result"] = result.group(1)
                 continue
+            instead = RUNNER_INSTEAD.match(line)
+            if instead and not run["result"]:
+                (run["stages"][-1] if run["stages"] else run)["note"] = {
+                    "why": instead.group(1), "stages": instead.group(2)}
+                continue
             warning = RUNNER_WARNING.match(line)
-            # After its result line the runner repeats its warnings as a summary: kept once
+            # After its result line the runner repeats its warnings as a summary: kept once.
+            # Each one is printed right after the stage it is about ended (stage 1 found
+            # nothing, stage 4 has AI failures left, stage 7 left a submission out), so it
+            # goes under that stage, like the stage's own errors
             if warning and not run["result"]:
-                _add_problem(run, number, "warning", warning.group(1))
+                _add_problem(run["stages"][-1] if run["stages"] else run, number, "warning", warning.group(1))
     end_trace()
 
-    def count(run, level):
-        return (sum(p["count"] for p in run["problems"] if p["level"] == level)
-                + sum(count(stage, level) for stage in run["stages"]))
+    def has_error(item):
+        return any(p["level"] == "error" for p in item["problems"])
+
+    def warnings(item):
+        return (sum(p["count"] for p in item["problems"] if p["level"] == "warning")
+                + sum(warnings(stage) for stage in item["stages"]))
+
+    def errors(item):
+        # One error per stage (or run) with any error lines: a stage that fails often writes
+        # several about one problem (stage 8 with Neo4j closed: three connection retries,
+        # then two lines saying the graph was not changed), so "N errors" means N stages
+        # went wrong. Every line is still listed
+        return int(has_error(item)) + sum(errors(stage) for stage in item["stages"])
 
     for run in runs:
         for item in [run, *run["stages"]]:
-            item["warnings"], item["errors"] = count(item, "warning"), count(item, "error")
+            item["warnings"], item["errors"] = warnings(item), errors(item)
     day = {
         "day": path.stem,
-        "size": stat.st_size,
-        "lines": len(lines),
         "runs": runs,
         "loose_problems": loose["problems"],
         "warnings": sum(r["warnings"] for r in runs) + sum(p["count"] for p in loose["problems"] if p["level"] == "warning"),
-        "errors": sum(r["errors"] for r in runs) + sum(p["count"] for p in loose["problems"] if p["level"] == "error"),
+        "errors": sum(r["errors"] for r in runs) + int(has_error(loose)),
     }
     _cache[str(path)] = (stamp, day)
     return day
 
 
+def main_updates(runs: list) -> list:
+    """The day's updates that did or tried something: not a status check, and not a
+    catch-up that found today's update already done."""
+    return [run for run in runs
+            if run["script"] == UPDATE and not run["args"].startswith("--stat")
+            and not (run["did"] or "").startswith(CATCH_UP_DONE)]
+
+
 def days() -> list:
-    """Every log day, newest first, with its size, number of runs and problems."""
+    """Every log day, newest first, with its number of runs, problems, and what its first
+    update did (update: its why, result, duration and whether it ended; more_updates: how
+    many more ran that day)."""
     folder = config.PIPELINE_DATA_DIR / LOGS
     if not folder.is_dir():
         return []
@@ -177,8 +221,12 @@ def days() -> list:
         if not DAY.match(path.stem):
             continue
         day = parse(path)
-        out.append({"day": day["day"], "size": day["size"], "runs": len(day["runs"]),
-                    "warnings": day["warnings"], "errors": day["errors"]})
+        updates = main_updates(day["runs"])
+        first = updates[0] if updates else None
+        out.append({"day": day["day"], "runs": len(day["runs"]),
+                    "warnings": day["warnings"], "errors": day["errors"],
+                    "update": first and {key: first[key] for key in ("did", "result", "duration", "open")},
+                    "more_updates": max(0, len(updates) - 1)})
     return out
 
 

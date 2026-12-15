@@ -2,7 +2,9 @@
 admin's decisions, written into the decision files in src/reference/ for the next run.
 
 - Google matches: data/review/google_match_review.json -> google_match_overrides.json
-- Removed restaurants: data/review/removed_from_osm.json -> removed_restaurant_decisions.json
+- Removed restaurants: data/review/removed_from_osm.json -> removed_restaurant_decisions.json,
+  each with what the database knows about it, the restaurants added near it since, and the
+  redraw question when a new OSM restaurant took its Google place (answered as that Google match)
 - Nearby places: public.nearby_place -> nearby_exclusions.json
 - Read only: the update history (history.py: change reports, schedule decisions, dropped
   duplicates) and the logs (logs.py: data/logs, split into runs and stages)
@@ -13,6 +15,7 @@ Once the update has applied it, the item leaves the review file and the page no 
 offers an undo. Only admins (auth.users.is_superuser). Changes use PUT and DELETE, never GET
 (the SameSite cookie rule)."""
 
+import math
 from datetime import datetime, timezone
 from typing import Literal
 
@@ -27,6 +30,8 @@ from app.admin import logs as pipeline_logs
 from app.auth.backend import current_admin
 from app.auth.models import User
 from app.database import get_db
+from app.services.query_generation.cypher_generation import load_vocabulary
+from app.services.shared.config import app_timezone
 
 router = APIRouter(prefix="/admin", tags=["admin"],
                    dependencies=[Depends(current_admin), Depends(files.require_files)])
@@ -116,7 +121,19 @@ def overview(db: Session = Depends(get_db)):
     removed = files.read_data(files.REMOVED_REVIEW, {}) or {}
     removed_items = removed.get("items") or []
     decisions = files.entries(files.REMOVED_DECISIONS)
-    removed_decided = sum(1 for i in removed_items if str(i.get("osm_id")) in decisions)
+    redraws = _redraws(google_items)
+
+    def removed_done(item):
+        # Decided: Closed / Delete / Keep, or a redraw answered Same shop (it moves to the new ID)
+        osm_id = str(item.get("osm_id"))
+        if osm_id in decisions:
+            return True
+        redraw = redraws.get(osm_id)
+        answer = redraw and _google_decision(overrides.get(str(redraw.get("osm_id"))),
+                                             (redraw.get("google") or {}).get("place_id"))
+        return bool(answer) and answer["kind"] == "same"
+
+    removed_decided = sum(1 for i in removed_items if removed_done(i))
     exclusions = files.entries(files.EXCLUSIONS)
     counted = _nearby_keys(db)
 
@@ -235,7 +252,33 @@ def google_match(osm_id: str = Path(pattern=OSM_ID), db: Session = Depends(get_d
     items = _items(files.GOOGLE_REVIEW)
     item = _find(items, osm_id)
     summary = _google_summary(item, files.entries(files.OVERRIDES), _other_names([item], db))
-    return {**summary, "osm": item.get("osm") or {}, "google": item.get("google") or {}}
+    out = {**summary, "osm": item.get("osm") or {}, "google": item.get("google") or {}}
+    if item.get("reason") == "replaces_removed":
+        out["removed"] = _old_restaurants(db, [str(o) for o in item.get("other_osm_ids") or []])
+    return out
+
+
+def _old_restaurants(db: Session, osm_ids: list) -> list:
+    """The restaurants a replaces_removed item names (no longer in OpenStreetMap), each with
+    its pin, facts and Closed / Delete / Keep decision: from the removed list when it is on it
+    (a test item too), otherwise from the database (its decision was already applied)."""
+    listed = {str(i.get("osm_id")): i for i in _items(files.REMOVED_REVIEW)}
+    decisions = files.entries(files.REMOVED_DECISIONS)
+    by_rid = _facts(db, "restaurant_id",
+                    [listed[o]["restaurant_id"] for o in osm_ids if o in listed and listed[o].get("restaurant_id")])
+    by_osm = _facts(db, "osm_id", [o for o in osm_ids if o not in listed])
+    out = []
+    for osm_id in osm_ids:
+        item = listed.get(osm_id)
+        known = by_rid.get(item.get("restaurant_id")) if item else by_osm.get(osm_id)
+        base = item or ({key: known[key] for key in ("osm_type", "name", "address", "business_status", "google_map")}
+                        | {"osm_map": f"https://www.openstreetmap.org/{known['osm_type'] or 'node'}/{osm_id}"}
+                        if known else {"name": None})
+        out.append({**base, "osm_id": osm_id, "on_list": item is not None, "decision": decisions.get(osm_id),
+                    "latitude": known["latitude"] if known else base.get("latitude"),
+                    "longitude": known["longitude"] if known else base.get("longitude"),
+                    "facts": known or base.get("facts")})
+    return out
 
 
 @router.put("/google-matches/{osm_id}")
@@ -264,7 +307,17 @@ def decide_google_match(body: GoogleDecision, osm_id: str = Path(pattern=OSM_ID)
                              **_note(body.note), **files.stamp(user)}
         return overrides[osm_id]
 
-    return {"decision": _google_decision(files.change_entries(files.OVERRIDES, change), shown)}
+    decision = _google_decision(files.change_entries(files.OVERRIDES, change), shown)
+    # The same shop redrawn: the old restaurant moves to this osm_id tonight, so a Closed,
+    # Delete or Keep decision for it would only be ignored ("no longer needed"): take it out
+    cleared = []
+    if body.same and item.get("reason") == "replaces_removed":
+        old_ids = [str(o) for o in item.get("other_osm_ids") or []]
+        if any(o in files.entries(files.REMOVED_DECISIONS) for o in old_ids):
+            cleared = files.change_entries(
+                files.REMOVED_DECISIONS,
+                lambda decisions: [o for o in old_ids if decisions.pop(o, None) is not None])
+    return {"decision": decision, "cleared_removed_decisions": cleared}
 
 
 PLACE_ID = r"^[A-Za-z0-9_-]{1,255}$"
@@ -328,35 +381,178 @@ def undo_google_match(osm_id: str = Path(pattern=OSM_ID)):
 # ---------------------------------------------------------------------------
 
 
+# "New near it": restaurants added to FoodSight within this distance of a removed one since
+# it was last seen in OpenStreetMap (another shop in its unit, or a copy under a new name)
+NEW_NEARBY_M = 50
+DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+# What the database says about a restaurant, for deciding what happens to it. Its photos only
+# when the table exists (migration 026)
+FACTS_SQL = """
+    SELECT r.restaurant_id, r.osm_id, r.osm_type, r.name, r.amenity_type, r.brand, r.phone, r.website,
+           r.business_status, r.created_at, r.google_fetched_at, r.google_maps_uri,
+           l.full_address, l.latitude, l.longitude, g.rating_score, g.total_reviews,
+           (SELECT count(*) FROM review v WHERE v.restaurant_id = r.restaurant_id) AS reviews,
+           (SELECT max(v.published_at) FROM review v WHERE v.restaurant_id = r.restaurant_id) AS newest_review,
+           {photos} AS photos,
+           (SELECT string_agg(c.name, ', ' ORDER BY rc.rank) FROM restaurant_cuisine rc
+              JOIN cuisine c ON c.cuisine_id = rc.cuisine_id WHERE rc.restaurant_id = r.restaurant_id) AS cuisines,
+           h.monday, h.tuesday, h.wednesday, h.thursday, h.friday, h.saturday, h.sunday
+    FROM restaurant r
+    JOIN location l ON l.location_id = r.location_id
+    LEFT JOIN rating g ON g.restaurant_id = r.restaurant_id
+    LEFT JOIN operating_hours h ON h.restaurant_id = r.restaurant_id
+    WHERE {where}"""
+
+
+def _number(value):
+    try:
+        return float(value) if value not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _metres(a, b):
+    """Straight-line metres between two (latitude, longitude) pins (haversine), or None."""
+    if None in (a[0], a[1], b[0], b[1]):
+        return None
+    lat1, lon1, lat2, lon2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+    h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
+    return round(2 * 6371000 * math.asin(math.sqrt(h)))
+
+
+def _local_time(value):
+    """A time from the pipeline's files as an aware datetime: last_seen_in_osm is written
+    "YYYY-MM-DD HH:MM" in the laptop's local time (APP_TIMEZONE); None when unreadable."""
+    try:
+        when = datetime.fromisoformat(str(value).strip()) if value else None
+    except ValueError:
+        return None
+    return when.replace(tzinfo=app_timezone()) if when and when.tzinfo is None else when
+
+
+def _facts(db: Session, column: str, values: list) -> dict:
+    """{value of column: facts} for the restaurants whose restaurant_id or osm_id is in values."""
+    if not values:
+        return {}
+    photos = ("(SELECT count(*) FROM restaurant_photo p WHERE p.restaurant_id = r.restaurant_id)"
+              if db.execute(text("SELECT to_regclass('public.restaurant_photo')")).scalar() else "NULL")
+    sql = text(FACTS_SQL.format(photos=photos, where=f"r.{column} IN :ids")).bindparams(_ids("ids"))
+    out = {}
+    for r in db.execute(sql, {"ids": values}).mappings():
+        out[r[column]] = {
+            "restaurant_id": r["restaurant_id"], "osm_id": r["osm_id"], "osm_type": r["osm_type"], "name": r["name"],
+            "address": r["full_address"], "latitude": r["latitude"], "longitude": r["longitude"],
+            "business_status": r["business_status"], "google_map": r["google_maps_uri"],
+            "phone": r["phone"], "website": r["website"], "amenity_type": r["amenity_type"], "brand": r["brand"],
+            "cuisines": r["cuisines"], "hours": {day: r[day] for day in DAYS},
+            "added_at": r["created_at"], "google_checked_at": r["google_fetched_at"],
+            "rating_score": float(r["rating_score"]) if r["rating_score"] is not None else None,
+            "total_reviews": r["total_reviews"], "reviews": r["reviews"], "newest_review": r["newest_review"],
+            "photos": r["photos"],
+        }
+    return out
+
+
+def _new_nearby(db: Session, item: dict) -> list:
+    """Restaurants added to FoodSight within NEW_NEARBY_M of the item's pin after it was last
+    seen in OpenStreetMap, nearest first. A box in SQL (no PostGIS), the distance in Python."""
+    pin = (item.get("latitude"), item.get("longitude"))
+    seen = _local_time(item.get("last_seen_in_osm"))
+    if None in pin or not seen:
+        return []
+    box = NEW_NEARBY_M / 111000 * 1.2
+    rows = db.execute(text(
+        "SELECT r.restaurant_id, r.name, r.created_at, l.latitude, l.longitude FROM restaurant r "
+        "JOIN location l ON l.location_id = r.location_id "
+        "WHERE l.latitude BETWEEN :lat - :box AND :lat + :box AND l.longitude BETWEEN :lon - :box AND :lon + :box "
+        "AND r.created_at > :seen AND r.restaurant_id IS DISTINCT FROM :own"),
+        {"lat": pin[0], "lon": pin[1], "box": box, "seen": seen, "own": item.get("restaurant_id")})
+    near = []
+    for r in rows:
+        metres = _metres(pin, (r.latitude, r.longitude))
+        if metres is not None and metres <= NEW_NEARBY_M:
+            near.append({"restaurant_id": r.restaurant_id, "name": r.name, "distance_m": metres,
+                         "added_at": r.created_at, "latitude": r.latitude, "longitude": r.longitude})
+    return sorted(near, key=lambda n: (n["distance_m"], n["name"] or ""))
+
+
+def _redraws(google_items: list) -> dict:
+    """{old osm_id: review item}: the new OpenStreetMap restaurants held because they matched
+    the Google place of a restaurant no longer in OpenStreetMap (replaces_removed)."""
+    out = {}
+    for item in google_items:
+        if item.get("reason") == "replaces_removed":
+            for old in item.get("other_osm_ids") or []:
+                out.setdefault(str(old), item)
+    return out
+
+
+def _redraw(item: dict, overrides: dict, old_pin) -> dict:
+    """The redraw question for a removed restaurant: the new OSM restaurant, its Google place,
+    how far it is from the old pin, and the answer so far (the override of the new osm_id)."""
+    osm = item.get("osm") or {}
+    google = item.get("google") or {}
+    place_id = google.get("place_id")
+    new_id = str(item.get("osm_id"))
+    return {
+        "osm_id": new_id, "osm_type": osm.get("osm_type"), "name": item.get("osm_name"),
+        "google_name": item.get("google_name"), "place_id": place_id, "distance_m": item.get("distance_m"),
+        "moved_m": _metres(old_pin, (_number(osm.get("latitude")), _number(osm.get("longitude")))),
+        "osm": osm, "google": google,
+        "decision": _google_decision(overrides.get(new_id), place_id),
+    }
+
+
+def _removed_views(db: Session, items: list, google_items: list) -> list:
+    """The removed restaurants as the page shows them: each with its pin, its decision, what
+    the database knows about it (facts), the redraw question when a new OSM restaurant took
+    its Google place, and the restaurants added near it since. A test item from
+    tools/fake_removed_restaurant.py has no database row and carries its own pin and facts."""
+    decisions = files.entries(files.REMOVED_DECISIONS)
+    overrides = files.entries(files.OVERRIDES)
+    redraws = _redraws(google_items)
+    facts = _facts(db, "restaurant_id", [i["restaurant_id"] for i in items if i.get("restaurant_id")])
+    open_statuses = load_vocabulary()["columns"]["restaurant.business_status"]["counted_as_open"]
+    views = []
+    for item in items:
+        osm_id = str(item.get("osm_id"))
+        known = facts.get(item.get("restaurant_id"))
+        view = {**item, "osm_id": osm_id, "decision": decisions.get(osm_id),
+                "counts_as_open": item.get("business_status") in open_statuses,
+                "latitude": known["latitude"] if known else item.get("latitude"),
+                "longitude": known["longitude"] if known else item.get("longitude"),
+                "facts": known or item.get("facts")}
+        pin = (view["latitude"], view["longitude"])
+        view["redraw"] = _redraw(redraws[osm_id], overrides, pin) if osm_id in redraws else None
+        view["new_nearby"] = _new_nearby(db, view)
+        views.append(view)
+    return views
+
+
 @router.get("/removed-restaurants")
 def removed_restaurants(db: Session = Depends(get_db)):
     doc = files.read_data(files.REMOVED_REVIEW, {}) or {}
-    items = doc.get("items") or []
-    decisions = files.entries(files.REMOVED_DECISIONS)
-    ids = [i["restaurant_id"] for i in items if i.get("restaurant_id")]
-    pins = {}
-    if ids:
-        rows = db.execute(text("SELECT r.restaurant_id, l.latitude, l.longitude FROM restaurant r "
-                               "JOIN location l ON l.location_id = r.location_id "
-                               "WHERE r.restaurant_id IN :ids").bindparams(_ids("ids")), {"ids": ids})
-        pins = {r.restaurant_id: (r.latitude, r.longitude) for r in rows}
-    # The pin comes from the restaurant's location in the database; an item with no database
-    # row (a test item from tools/fake_removed_restaurant.py) may carry its own
-    def pin(item):
-        return pins.get(item.get("restaurant_id")) or (item.get("latitude"), item.get("longitude"))
-
     return {
         "file_written": doc.get("created_at"),
-        "items": [{**item, "osm_id": str(item.get("osm_id")),
-                   "latitude": pin(item)[0], "longitude": pin(item)[1],
-                   "decision": decisions.get(str(item.get("osm_id")))}
-                  for item in items],
+        "new_nearby_m": NEW_NEARBY_M,
+        "items": _removed_views(db, doc.get("items") or [], _items(files.GOOGLE_REVIEW)),
     }
 
 
 @router.put("/removed-restaurants/{osm_id}")
 def decide_removed(body: RemovedDecision, osm_id: str = Path(pattern=OSM_ID), user: User = Depends(current_admin)):
     _find(_items(files.REMOVED_REVIEW), osm_id)
+    # A new OSM restaurant took its Google place: is it the same shop? Answered first, since a
+    # same shop moves to the new ID (and a decision for the old one would be ignored)
+    redraw = _redraws(_items(files.GOOGLE_REVIEW)).get(osm_id)
+    if redraw:
+        answer = _google_decision(files.entries(files.OVERRIDES).get(str(redraw.get("osm_id"))),
+                                  (redraw.get("google") or {}).get("place_id"))
+        if answer is None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "REDRAW_NOT_ANSWERED")
+        if answer["kind"] == "same":
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "REDRAW_SAME_SHOP")
 
     def change(decisions):
         decisions[osm_id] = {"decision": body.decision, **_note(body.note), **files.stamp(user)}
@@ -504,19 +700,23 @@ def remove_exclusion(osm_type: OsmType, osm_id: int):
 # ---------------------------------------------------------------------------
 
 
+def _osm_types(db):
+    """osm_types(ids) for the history: {osm_id: osm_type} of those restaurants in the database."""
+    def osm_types(ids):
+        rows = db.execute(text("SELECT osm_id, osm_type FROM restaurant WHERE osm_id IN :ids").bindparams(_ids("ids")),
+                          {"ids": ids})
+        return {str(r.osm_id): r.osm_type for r in rows}
+    return osm_types
+
+
 @router.get("/history")
-def history():
-    return update_history.history()
+def history(db: Session = Depends(get_db)):
+    return update_history.history(_osm_types(db))
 
 
 @router.get("/history/reports/{name}")
 def history_report(name: str, db: Session = Depends(get_db)):
-    def osm_types(ids):
-        rows = db.execute(text("SELECT osm_id, osm_type FROM restaurant WHERE osm_id IN :ids").bindparams(_ids("ids")),
-                          {"ids": ids})
-        return {r.osm_id: r.osm_type for r in rows}
-
-    return update_history.report_detail(name, osm_types)
+    return update_history.report_detail(name, _osm_types(db))
 
 
 @router.get("/logs")

@@ -9,7 +9,7 @@ import { PIPELINE_PAGES } from "./pipelinePages.js";
 
 function OpenLink({ onClick, children = "Open" }) {
   return (
-    <button type="button" onClick={onClick} className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-[0.8125rem] font-semibold text-brand hover:underline">
+    <button type="button" onClick={onClick} className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-[0.9375rem] font-semibold text-brand hover:underline">
       {children} <ArrowRight className="size-[0.875rem]" />
     </button>
   );
@@ -32,7 +32,7 @@ function DecisionTile({ page, value, note, waitingText, onOpen }) {
         <p className="admin-stat-value">{value}</p>
         <p className="admin-stat-note">{note}</p>
         {waitingText && (
-          <p className="mt-2 inline-flex items-center gap-1.5 text-[0.8125rem] text-amber-700 dark:text-amber-300">
+          <p className="mt-2 inline-flex items-center gap-1.5 text-[0.9375rem] text-amber-700 dark:text-amber-300">
             <Clock className="size-[0.875rem] shrink-0" /> {waitingText}
           </p>
         )}
@@ -65,7 +65,7 @@ function ScheduleTile({ label, entry }) {
           <p className="admin-stat-value is-date">{formatDay(entry.next_due)}</p>
           <p className="admin-stat-note">Every {plural(entry.interval_days, "day")}</p>
           {entry.reason && (
-            <p className="mt-3.5 text-[0.8125rem] leading-[1.7]" title={entry.reason}>
+            <p className="mt-3.5 text-[0.9375rem] leading-[1.7]" title={entry.reason}>
               {entry.decided_by === "ai" && <span className="font-semibold">AI: </span>}
               {shortReason(entry.reason)}
             </p>
@@ -78,8 +78,10 @@ function ScheduleTile({ label, entry }) {
 
 function LastRunTile({ last, runningSince, unfinished, onOpenLog }) {
   const warnings = last?.warnings || [];
-  // A run that stopped says so in its result; the bookmark line is for a run cut off from outside
-  const saysStopped = unfinished && last?.result?.startsWith(`stopped at stage ${unfinished.stage}`);
+  // A run that stopped says so in its result ("stopped at stage 4 ...", after "OSM not
+  // extracted (it stays due); " on a night that lost its extraction); the bookmark line is
+  // for a run cut off from outside
+  const saysStopped = unfinished && last?.result?.includes(`stopped at stage ${unfinished.stage}`);
   return (
     <UpdateTile label="Last run">
       {last ? (
@@ -89,7 +91,7 @@ function LastRunTile({ last, runningSince, unfinished, onOpenLog }) {
           </p>
           <p className="admin-stat-note">{formatTimeRange(last.started, last.finished)}</p>
           {runningSince && <div className="mt-3.5"><Badge tone="blue">Running since {formatDateTime(runningSince)}</Badge></div>}
-          <p className="mt-3.5 flex flex-wrap items-center gap-x-2 text-[0.8125rem]">
+          <p className="mt-3.5 flex flex-wrap items-center gap-x-2 text-[0.9375rem]">
             {warnings.length > 0 && (
               <>
                 <span className="font-semibold text-amber-700 dark:text-amber-300">{plural(warnings.length, "warning")}</span>
@@ -101,7 +103,7 @@ function LastRunTile({ last, runningSince, unfinished, onOpenLog }) {
         </>
       ) : <p className="admin-stat-note">No run yet.</p>}
       {unfinished && !saysStopped && (
-        <p className="mt-3.5 text-[0.8125rem] leading-[1.7] text-amber-700 dark:text-amber-300">
+        <p className="mt-3.5 text-[0.9375rem] leading-[1.7] text-amber-700 dark:text-amber-300">
           Stopped at stage {unfinished.stage} ({unfinished.error}); the next run continues from it.
         </p>
       )}
@@ -112,7 +114,7 @@ function LastRunTile({ last, runningSince, unfinished, onOpenLog }) {
 // One line per check: its name, then how it is
 function StatusRow({ ok, title, detail }) {
   return (
-    <li className="flex items-start gap-3 border-b border-[#f0f0f1] py-2.5 text-[0.875rem] first:pt-0 last:border-b-0 last:pb-0 dark:border-line-dark">
+    <li className="flex items-start gap-3 border-b border-[#f0f0f1] py-2.5 text-[1rem] first:pt-0 last:border-b-0 last:pb-0 dark:border-line-dark">
       <OkIcon ok={ok} className="mt-[0.0625rem]" />
       <span className="w-[11rem] shrink-0 font-semibold">{title}</span>
       <span className="min-w-0 flex-1 text-gray-500 dark:text-muted-dark">{detail}</span>
@@ -140,7 +142,7 @@ export default function OverviewTab({ overview, error, onRetry, onOpenTab }) {
   return (
     <div className="flex flex-col gap-8">
       <section>
-        <h2 className="mb-4 text-[1.125rem] font-bold">Needs your decision</h2>
+        <h2 className="mb-4 text-[1.25rem] font-bold">Needs your decision</h2>
         <div className="admin-stats">
           <DecisionTile page="google" value={google.waiting_decision} onOpen={() => onOpenTab("google")}
             note={google.waiting_decision ? "waiting for your decision" : "nothing to check"}
@@ -156,7 +158,7 @@ export default function OverviewTab({ overview, error, onRetry, onOpenTab }) {
 
       <section>
         <div className="mb-4 flex items-center justify-between gap-3">
-          <h2 className="text-[1.125rem] font-bold">Automatic updates</h2>
+          <h2 className="text-[1.25rem] font-bold">Automatic updates</h2>
           <OpenLink onClick={() => onOpenTab("history")}>See the update history</OpenLink>
         </div>
         <div className="grid grid-cols-3 gap-4">
@@ -168,7 +170,7 @@ export default function OverviewTab({ overview, error, onRetry, onOpenTab }) {
       </section>
 
       <section>
-        <h2 className="mb-4 text-[1.125rem] font-bold">Handled without you</h2>
+        <h2 className="mb-4 text-[1.25rem] font-bold">Pipeline health</h2>
         <Card>
           <ul>
             <StatusRow ok={!ai.restaurants && !ai.reviews} title="AI answers"

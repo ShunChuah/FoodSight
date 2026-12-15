@@ -40,7 +40,9 @@ Step 2 — Relationships worked out by rule (RULES below), with no AI:
               are in the same food cluster
               (DBSCAN, run_6_clustering.py), share at least one cuisine and have
               the same price tier. A restaurant in no cluster has no
-              competitors.
+              competitors. Sharing Other or Unknown does not count
+              (not_for_competitors under cuisine.name in categories.json): they
+              say nothing about the food two places have in common.
 
           A rule's SQL returns the start key, the end key, then the
           relationship's properties in the order the ontology lists them.
@@ -71,8 +73,10 @@ COMPETES_WITH_SQL = """
                                       AND pb.tier = pa.tier
     JOIN public.restaurant_cuisine cb  ON cb.restaurant_id = b.restaurant_id
                                       AND cb.cuisine_id = ca.cuisine_id
+    JOIN public.cuisine c              ON c.cuisine_id = ca.cuisine_id
     WHERE a.business_status = ANY(%(open)s)
       AND b.business_status = ANY(%(open)s)
+      AND NOT c.name = ANY(%(not_shared)s)
 """
 
 # Every restaurant with a nearest station, with the station node(s) of that
@@ -106,9 +110,13 @@ RULES = {
 }
 
 # The values a rule's SQL is given: the business_status values of restaurants
-# that may still be trading (OPERATIONAL and UNKNOWN)
+# that may still be trading (OPERATIONAL and UNKNOWN), and the cuisines whose
+# sharing does not make two restaurants competitors (Other and Unknown)
 RULE_PARAMS = {
-    "competes_with": {"open": get_column("restaurant.business_status")["counted_as_open"]},
+    "competes_with": {
+        "open": get_column("restaurant.business_status")["counted_as_open"],
+        "not_shared": get_column("cuisine.name")["not_for_competitors"],
+    },
 }
 
 

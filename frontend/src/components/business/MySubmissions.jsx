@@ -34,8 +34,8 @@ function progressSteps(submission) {
   if (status === "approved" || status === "live") {
     steps.push({ key: "approved", label: "Approved", at: submission.decidedAt, state: "approved", detail: "Your registration was approved." });
     steps.push(status === "live"
-      ? { key: "live", label: "On FoodSight", at: submission.liveAt, state: "approved", detail: "Your restaurant is on FoodSight's map and chatbot." }
-      : { key: "live", label: "On FoodSight", state: "current", detail: "It appears after tonight's update." });
+      ? { key: "live", label: "Live", at: submission.liveAt, state: "approved", detail: "Your restaurant is on FoodSight's map and chatbot." }
+      : { key: "live", label: "Live", state: "current", detail: "It appears after tonight's update." });
   }
   return steps;
 }

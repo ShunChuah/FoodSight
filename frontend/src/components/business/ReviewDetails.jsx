@@ -38,7 +38,7 @@ export function SubmittedNotice({ email }) {
       <h2>Submitted for review</h2>
       <p>
         Thanks! An admin will check your business details and documents and email you at{" "}
-        <strong>{email.trim() || "your business email"}</strong> with the decision. Once approved, your
+        <strong>{email.trim() || "your account email"}</strong> with the decision. Once approved, your
         restaurant appears on FoodSight after that night's update. You can follow it under Submissions.
       </p>
     </section>

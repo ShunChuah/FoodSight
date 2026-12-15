@@ -2,7 +2,9 @@ export const GENERIC_ERROR = 'Something went wrong. Please try again.'
 
 export const emailRules = {
   required: 'Email is required.',
-  pattern: { value: /^\S+@\S+\.\S+$/, message: 'Enter a valid email address.' },
+  // Exactly one @, nothing empty around it, a dot after it. Defect D1: the old /^\S+@\S+\.\S+$/
+  // let "alice@@example.com" through (\S matches @), which the backend then refused.
+  pattern: { value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: 'Enter a valid email address.' },
 }
 
 // Mirrors PASSWORD_RULES in backend/app/auth/manager.py, which is the real check.

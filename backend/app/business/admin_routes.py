@@ -5,8 +5,9 @@ each field, and the decision. Only admins (auth.users.is_superuser).
 Rules (the same as the admin page):
   - every field must be marked, and every flag needs a note telling the user what to fix
   - any flag means Reject only; no flags means Approve only
-  - the owner is emailed at the business email when the admin decides (one email; the
-    restaurant itself appears after the next nightly update, which sets the submission live)
+  - the account that submitted it is emailed (its account email, greeted by its username) when
+    the admin decides: one email; the restaurant itself appears after the next nightly update,
+    which sets the submission live
 Changes use PUT and POST, never GET (the SameSite cookie rule)."""
 
 from datetime import datetime, timezone
@@ -50,9 +51,16 @@ def _current_round(db, row):
                       {"id": row["submission_id"], "round": row["round_no"]}).mappings().first()
 
 
+def _account(db, row):
+    """The account that submitted it: the decision email goes to its email, greeted by its username."""
+    return dict(db.execute(text("SELECT username, email FROM auth.users WHERE user_id = :id"),
+                           {"id": row["user_id"]}).mappings().one())
+
+
 def _detail(db, row):
     data = subs.submissions_json(db, [row], admin=True)[0]
     data["nearby"] = subs.nearby_restaurants(db, row)
+    data["account"] = _account(db, row)
     return data
 
 
@@ -133,15 +141,16 @@ def decide(submission_id: int, body: Decision, background: BackgroundTasks, db: 
     db.execute(text("UPDATE public.business_submission SET status = :status WHERE submission_id = :id"),
                {"status": subs.APPROVED if body.decision == "approved" else subs.REJECTED, "id": submission_id})
     db.commit()
-    subject, message = decision_email(row, body.decision, flagged)
-    background.add_task(send_email, row["business_email"], subject, message)
+    account = _account(db, row)
+    subject, message = decision_email(row, account["username"], body.decision, flagged)
+    background.add_task(send_email, account["email"], subject, message)
     return _detail(db, subs.load_row(db, submission_id))
 
 
-def decision_email(row, decision, flagged):
-    """The one email the owner gets: approved (it appears after tonight's update), or what to fix."""
+def decision_email(row, username, decision, flagged):
+    """The one email the submitting account gets: approved (it appears after tonight's update), or what to fix."""
     link = f"{config.FRONTEND_URL}/chat"
-    greeting = f"Hi {row['manager_name']},"
+    greeting = f"Hi {username},"
     if decision == "approved":
         return (f"FoodSight: {row['name']} is approved",
                 f"{greeting}\n\nWe checked your registration of {row['name']} and approved it. It will appear "

@@ -108,8 +108,10 @@ def main():
             logger.error("The graph may be half built: fix the problem and run "
                          "python run_8_graph.py --fresh again.")
         else:
-            logger.error("Nothing was changed in the graph, and the to-do list was kept: "
-                         "fix the problem and run it again.")
+            # The nightly update runs stage 8 while the to-do list is not empty
+            # (run_update.py, case 5), also after a failed run by hand
+            logger.error("Nothing was changed in the graph, and the to-do list keeps the "
+                         "changes: the next nightly update tries again.")
         sys.exit(1)
 
     logger.info("Knowledge graph pipeline complete.")

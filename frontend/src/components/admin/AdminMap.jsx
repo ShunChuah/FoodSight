@@ -155,7 +155,7 @@ export default function AdminMap({
     fitView(mapView, fitTarget.current);
   }, [points, circles, lines]);
 
-  const mapButton = "cursor-pointer rounded-[0.5rem] bg-white/95 px-3 py-1.5 text-[0.75rem] font-semibold text-ink shadow hover:text-brand";
+  const mapButton = "cursor-pointer rounded-[0.5rem] bg-white/95 px-3 py-1.5 text-[0.875rem] font-semibold text-ink shadow hover:text-brand";
   return (
     <div className={`relative overflow-hidden rounded-[0.75rem] border border-gray-200 dark:border-line-dark ${className}`}>
       <div ref={container} className="size-full" />

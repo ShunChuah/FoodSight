@@ -10,8 +10,9 @@ import { PIPELINE_PAGES, pipelinePath } from "../components/admin/pipelinePages.
 
 // The pipeline review pages (/admin/pipeline/<page>, admins only), inside the admin layout
 // (AdminPage): the pipeline's review files and the decisions that go into src/reference/ for the
-// next nightly update. The admin sidebar has one item per page; the page is in the path and the
-// log day in ?day=, so Back and a reload keep them. The overview (also the sidebar's counts) is
+// next nightly update. The admin sidebar has one item per page; the page is in the path, the log
+// day in ?day= and the restaurant open on Google matches or Removed restaurants in ?osm=, so Back
+// and a reload keep them. The overview (also the sidebar's counts) is
 // kept by AdminPage.
 
 export default function AdminReview() {
@@ -35,9 +36,9 @@ export default function AdminReview() {
   return (
     // The submissions pages' card and title (styles/admin.css)
     <div className={`admin-card admin-panel admin-pipeline${page.split ? " is-split" : ""}`}>
-      <h1>{page.title}</h1>
+      <h1 className={page.hideTitle ? "sr-only" : undefined}>{page.title}</h1>
       {page.id === "overview" && <OverviewTab overview={overview} error={error} onRetry={reload} onOpenTab={openTab} />}
-      {page.id === "google" && <GoogleMatchesTab onChanged={reload} />}
+      {page.id === "google" && <GoogleMatchesTab onChanged={reload} onOpenTab={openTab} />}
       {page.id === "removed" && <RemovedTab onChanged={reload} />}
       {page.id === "nearby" && <NearbyTab onChanged={reload} />}
       {page.id === "history" && <HistoryTab />}

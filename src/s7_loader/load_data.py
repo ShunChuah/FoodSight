@@ -16,8 +16,9 @@ What is left alone or kept:
     for review, or no AI answer) is not touched. When a nearby place it was
     linked to is deleted, its counts are worked out again from the links left.
   - reviews are history: a review Google no longer shows is kept. New reviews
-    are added (by google_review_id), and a review saved without a sentiment
-    gets one when the file has it.
+    are added (by google_review_id), and a saved review gets the file's
+    sentiment when it had none or the AI now gives another (its text never
+    changes).
   - a section that is no longer in OSM is deleted only when no location still
     points to it.
 
@@ -40,7 +41,8 @@ loaded, and the summary says how to approve it.
 
 CLUSTERS are replaced on every load: the old ones are deleted, the new ones
 are numbered from 1 again, and every restaurant in the file gets this run's
-cluster_id.
+cluster_id. So does a restaurant gone from OSM that you chose to keep, when
+stage 6 counted it (kept_in_clusters in the file).
 
 The cuisine table is filled from src/reference/categories.json (cuisine.name:
 every name with its fixed origin_country and category) at the start of each
@@ -65,12 +67,15 @@ STAGE 8 TO-DO LIST (data/state/graph_todo.json): every row this load added,
 updated or deleted, with the value before and after, so run_8_graph.py updates
 only those in Neo4j. A load adds to the list; run_8_graph.py empties it.
 
+RESIDENTS (migration 030): nearby_context.residents_500m of each restaurant,
+and area.residents and area.population_density of each section, worked out in
+stage 3 from the population polygons. Compared like any other column; empty
+stays empty (unknown, never 0). Before migration 030 has been run they are not
+loaded and the summary says so; the rest of the load goes on.
+
 Everything happens in one transaction: an error changes nothing. With
 dry_run=True (run_7_loading.py --dry-run) the changes are made, counted and
 shown, then undone, and the to-do list is not written.
-
-TEMPORARILY NULL FIELDS (remove when data available):
-  - area.population_density        -> WorldPop not integrated
 """
 
 import csv
@@ -138,9 +143,26 @@ ONE_ROW = {
     "business_profile": (["target_segment", "restaurant_type", "service_style", "business_style",
                           "ambiance", "halal_status", "evidence_level", "generated_at"], []),
     "rating": (["rating_score", "total_reviews"], ["scraped_at"]),
-    "nearby_context": ([*COUNT_COLUMNS, "nearest_station", "station_type", "station_distance_m"],
-                       ["osm_fetched_at"]),
+    "nearby_context": ([*COUNT_COLUMNS, "residents_500m", "nearest_station", "station_type",
+                        "station_distance_m"], ["osm_fetched_at"]),
 }
+# Residents from the population polygons (stage 3), added by migration 030. Until it
+# is run they are left out of the load (use_population_columns()).
+POPULATION_MIGRATION = "db/migrations/030_population.sql"
+RESIDENTS = "residents_500m"
+AREA_POPULATION = ["residents", "population_density"]
+
+
+def use_population_columns(cur):
+    """True when migration 030 has been run. Otherwise residents_500m is taken
+    out of this load's nearby_context columns, and sections get no residents."""
+    cur.execute("SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' "
+                "AND table_name = 'nearby_context' AND column_name = %s)", (RESIDENTS,))
+    ready = cur.fetchone()[0]
+    columns = ONE_ROW["nearby_context"][0]
+    if not ready and RESIDENTS in columns:
+        columns.remove(RESIDENTS)
+    return ready
 
 # ---------------------------------------------------------------------------
 # Database connection
@@ -400,12 +422,15 @@ def sync_city(cur, city, changes):
 # ---------------------------------------------------------------------------
 
 
-def sync_areas(cur, areas, city_id, changes):
+def sync_areas(cur, areas, city_id, changes, with_population=True):
     """Add new sections and update changed ones, found by osm_id (migration
-    021), so a renamed section keeps its row. Returns ({name in the file:
-    area_id}, the database rows of sections no longer in the file)."""
+    021), so a renamed section keeps its row. With with_population (migration
+    030 run), also their residents and population_density. Returns ({name in
+    the file: area_id}, the database rows of sections no longer in the file)."""
+    extra = AREA_POPULATION if with_population else []
     existing = {r["osm_id"]: r for r in _rows(cur, (
-        "SELECT area_id, osm_id, city_id, name, type, boundary_geojson FROM public.area"))}
+        "SELECT area_id, osm_id, city_id, name, type, boundary_geojson"
+        + "".join(f", {c}" for c in extra) + " FROM public.area"))}
     name_to_id, seen = {}, set()
     for area in areas:
         osm_id = int(area["osm_id"])
@@ -415,6 +440,10 @@ def sync_areas(cur, areas, city_id, changes):
             "type": _str(area.get("type")),
             "boundary_geojson": _str(area.get("boundary_geojson")),
         }
+        if with_population:
+            # empty stays empty: unknown, never 0
+            new["residents"] = _int(area.get("residents"))
+            new["population_density"] = _float(area.get("population_density"))
         old = existing.get(osm_id)
         if old is None:
             area_id = _insert(cur, "area", {**new, "osm_id": osm_id}, returning="area_id")
@@ -694,13 +723,16 @@ def one_row_values(table, r, old):
         context = r.get("nearby_context")
         if not context:
             return None
-        return {
+        values = {
             **{c: _int(context.get(c)) or 0 for c in COUNT_COLUMNS},
             "nearest_station": _str(context.get("nearest_station")),
             "station_type": _str(context.get("station_type")),
             "station_distance_m": _int(context.get("station_distance_m")),
             "osm_fetched_at": _str(context.get("osm_fetched_at")),
         }
+        if RESIDENTS in ONE_ROW["nearby_context"][0]:  # migration 030 run
+            values[RESIDENTS] = _int(context.get(RESIDENTS))  # empty stays empty: unknown, never 0
+        return values
     raise ValueError(table)
 
 
@@ -815,10 +847,11 @@ def sync_nearby_links(cur, rid, r, ctx, old):
 
 def sync_reviews(cur, rid, r, known):
     """Add the reviews not in the database yet (by google_review_id), and give
-    a sentiment to a saved review that has none when the file has one.
-    Reviews are history: one missing from the file is kept. Returns (added,
-    sentiments filled)."""
-    added = filled = 0
+    a saved review the file's sentiment when it has none or another one (the
+    reviews were scored again after the AI changed, December 2026). Reviews
+    are history: one missing from the file is kept. Returns (added,
+    {review_id: (sentiment before, sentiment now)} of the sentiments set)."""
+    added, sentiments = 0, {}
     for review in r.get("reviews") or []:
         review_id = _str(review.get("google_review_id"))
         sentiment = _str(review.get("sentiment"))
@@ -837,12 +870,12 @@ def sync_reviews(cur, rid, r, known):
             )
             added += cur.rowcount  # 0 when another restaurant already has this review
             known[review_id] = {"restaurant_id": rid, "sentiment": sentiment}
-        elif saved["sentiment"] is None and sentiment and saved["restaurant_id"] == rid:
+        elif sentiment and saved["sentiment"] != sentiment and saved["restaurant_id"] == rid:
             cur.execute("UPDATE public.review SET sentiment = %s WHERE google_review_id = %s",
                         (sentiment, review_id))
+            sentiments[saved["review_id"]] = (saved["sentiment"], sentiment)
             saved["sentiment"] = sentiment
-            filled += 1
-    return added, filled
+    return added, sentiments
 
 
 def add_restaurant(cur, r, ctx, db, changes):
@@ -903,7 +936,7 @@ def update_restaurant(cur, r, ctx, db, changes):
     links, links_added, links_removed, links_moved = sync_nearby_links(
         cur, rid, r, ctx, db.nearby_links.get(rid, {}))
     found.update(links)
-    reviews_added, sentiments_filled = sync_reviews(cur, rid, r, db.reviews)
+    reviews_added, sentiments = sync_reviews(cur, rid, r, db.reviews)
 
     cur.execute("UPDATE public.restaurant SET cluster_id = %s WHERE restaurant_id = %s",
                 (ctx.cluster_ids.get(r.get("cluster_label")), rid))
@@ -929,9 +962,14 @@ def update_restaurant(cur, r, ctx, db, changes):
     changes.counts["links removed"] += links_removed
     changes.counts["links moved"] += links_moved
     changes.counts["reviews added"] += reviews_added
-    changes.counts["sentiments filled"] += sentiments_filled
-    if reviews_added or sentiments_filled:
-        found["reviews"] = (None, {"added": reviews_added, "sentiment_filled": sentiments_filled})
+    changes.counts["sentiments set"] += len(sentiments)
+    if reviews_added:
+        found["reviews"] = (None, {"added": reviews_added})
+    if sentiments:
+        # One value per review (by review_id), so stage 8 can tell this change
+        # from an edit made by hand in the graph
+        found["review.sentiment"] = ({k: old for k, (old, _) in sentiments.items()},
+                                     {k: new for k, (_, new) in sentiments.items()})
     if found:
         changes.note("restaurants", rid, "updated", found)
 
@@ -1054,6 +1092,21 @@ def apply_removed(cur, db, in_osm, decisions, changes):
     return undecided, no_longer_needed
 
 
+def set_kept_clusters(cur, kept, db, in_osm, decisions, ctx, changes):
+    """The cluster of each restaurant kept after leaving OSM (kept_in_clusters, from stage 6).
+    Only while it is still a keep: a decision changed since stage 6 waits for the next run.
+    Stage 8 rebuilds every cluster link from PostgreSQL, so this needs no to-do entry."""
+    for entry in kept:
+        osm_id = str(entry.get("osm_id"))
+        row = db.restaurants.get(osm_id)
+        cluster_id = ctx.cluster_ids.get(entry.get("cluster_label"))
+        decision = str((decisions.get(osm_id) or {}).get("decision") or "").strip().lower()
+        if row and cluster_id and osm_id not in in_osm and decision == "keep":
+            cur.execute("UPDATE public.restaurant SET cluster_id = %s WHERE restaurant_id = %s",
+                        (cluster_id, row["restaurant_id"]))
+            changes.counts["kept in a cluster"] += 1
+
+
 def write_removed_file(db, undecided):
     """Rewrite REMOVED_FILE, in the layout of the other review files."""
     from src.s1_scrapers.detect_changes import last_seen_in_osm
@@ -1102,6 +1155,10 @@ def _merge_entry(before, after):
     merged = dict(before.get("changes") or {})
     for field, (old, new) in (after.get("changes") or {}).items():
         first = merged[field][0] if field in merged else old
+        if isinstance(first, dict) and isinstance(old, dict):
+            # one value per row (review sentiments): the first value of each
+            first = {**old, **first}
+            new = {**merged[field][1], **new} if field in merged else new
         if first == new:
             merged.pop(field, None)  # changed back
         else:
@@ -1344,6 +1401,7 @@ def main(input_file=INPUT_FILE, dry_run=False):
     conn = get_connection()
     try:
         cur = conn.cursor()
+        population_ready = use_population_columns(cur)  # before read_database: it reads those columns
         db = read_database(cur)
         print(f"Database: {len(db.restaurants)} restaurants before this load")
         submitted_skipped = 0
@@ -1353,7 +1411,7 @@ def main(input_file=INPUT_FILE, dry_run=False):
 
         ctx = SimpleNamespace()
         city_id = sync_city(cur, city_data, changes)
-        ctx.area_name_to_id, gone_areas = sync_areas(cur, areas, city_id, changes)
+        ctx.area_name_to_id, gone_areas = sync_areas(cur, areas, city_id, changes, population_ready)
 
         held = take_over_moved_rows(cur, restaurants, db, changes)
         restaurants = [r for r in restaurants if restaurant_key(r) not in held]
@@ -1361,8 +1419,9 @@ def main(input_file=INPUT_FILE, dry_run=False):
         # Restaurants gone from OSM: your decisions; the undecided ones are listed
         in_osm = osm_ids_in_osm()
         undecided, no_longer_needed = [], []
+        decisions = load_decisions() if in_osm is not None else {}
         if in_osm is not None:
-            undecided, no_longer_needed = apply_removed(cur, db, in_osm, load_decisions(), changes)
+            undecided, no_longer_needed = apply_removed(cur, db, in_osm, decisions, changes)
 
         in_file = {restaurant_key(r) for r in restaurants}
         in_file_ids = {row["restaurant_id"] for key, row in db.restaurants.items() if key in in_file}
@@ -1390,6 +1449,9 @@ def main(input_file=INPUT_FILE, dry_run=False):
                 raise
             if idx % 200 == 0 or idx == total:
                 print(f"  Compared {idx}/{total} restaurants...")
+
+        if in_osm is not None:
+            set_kept_clusters(cur, data.get("kept_in_clusters") or [], db, in_osm, decisions, ctx, changes)
 
         delete_gone_areas(cur, gone_areas, changes)
         delete_gone_cuisines(cur, ctx.cuisine_ids, changes)
@@ -1439,10 +1501,18 @@ def main(input_file=INPUT_FILE, dry_run=False):
         print(f"  submissions       : {submitted_skipped} submitted restaurants NOT loaded: the table "
               f"business_submission does not exist yet (run {SUBMISSION_MIGRATION})")
     print(f"  ratings           : {c['rating updated']} updated")
-    print(f"  reviews           : {c['reviews added']} added, {c['sentiments filled']} sentiments filled")
+    print(f"  reviews           : {c['reviews added']} added, {c['sentiments set']} sentiments set (none before, or changed)")
     print(f"  nearby counts     : {c['nearby counts updated']} restaurants updated; links "
           f"+{c['links added']} / -{c['links removed']}, {c['links moved']} distances changed")
     print(f"  sections changed  : {c['section changed']} restaurants")
+    if not population_ready:
+        print(f"  residents         : not loaded: the column nearby_context.{RESIDENTS} does not exist "
+              f"yet (run {POPULATION_MIGRATION}, then run_7_loading.py again)")
+    else:
+        known = sum(1 for r in restaurants if (r.get("nearby_context") or {}).get(RESIDENTS) is not None)
+        print(f"  residents         : known for {known} of {len(restaurants)} restaurants and "
+              f"{sum(1 for a in areas if a.get('residents') is not None)} of {len(areas)} sections "
+              "(changes are counted in nearby counts and sections above)")
     if c["photos table missing"]:
         print(f"  photos            : not loaded: the table restaurant_photo does not exist yet "
               f"(run {PHOTO_MIGRATION}, then run_7_loading.py again)")
@@ -1468,7 +1538,9 @@ def main(input_file=INPUT_FILE, dry_run=False):
         print(f"  gone from OSM     : {len(undecided)} waiting for your decision"
               + ("  (list not written: dry run)" if dry_run else f" -> {REMOVED_FILE}")
               + (f"; decided: {c['removed closed']} closed, {c['removed deleted']} deleted, "
-                 f"{c['removed kept']} kept" if applied else ""))
+                 f"{c['removed kept']} kept"
+                 + (f" ({c['kept in a cluster']} in a food cluster)" if c["kept in a cluster"] else "")
+                 if applied else ""))
         if no_longer_needed:
             print(f"  decisions no longer needed (back in OSM, or already deleted): "
                   f"{', '.join(no_longer_needed)}; you can remove them from {DECISIONS_FILE}")
