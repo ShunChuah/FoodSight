@@ -4,7 +4,7 @@ import math
 import os
 from dataclasses import dataclass
 from functools import lru_cache
-from time import perf_counter
+from time import perf_counter, sleep
 from typing import Any
 
 from .cache import GRAPH_ROWS
@@ -102,6 +102,8 @@ WARM_UP_QUERIES = (
     "MATCH (r:Restaurant)-[:PRICED_AT]->(p:PriceRange) RETURN avg(p.avg_meal_price) AS price",
     "MATCH (r:Restaurant)-[:HAS_PROFILE]->(bp:BusinessProfile) RETURN count(bp.halal_status) AS profiles",
     "MATCH (r:Restaurant)-[:HAS_HOURS]->(h:OperatingHours) RETURN count(h) AS hours",
+    "MATCH (r:Restaurant)-[:HAS_REVIEW]->(v:Review) RETURN count(v.text) AS reviews",
+    "MATCH (r:Restaurant) RETURN count(r.name) AS names, count(r.brand) AS brands",
 )
 
 
@@ -109,6 +111,23 @@ def warm_up() -> None:
     # Never cached: the point is to open the connection.
     for query in WARM_UP_QUERIES:
         execute_cypher(query, cache=False)
+
+
+def keep_warm() -> None:
+    while True:
+        warm_up()
+        interval = _keep_warm_interval()
+        if not interval:
+            return
+        sleep(interval)
+
+
+def _keep_warm_interval() -> float:
+    try:
+        interval = float(os.getenv("NEO4J_KEEP_WARM_SECONDS", "120").strip())
+    except ValueError:
+        return 120.0
+    return max(30.0, interval) if math.isfinite(interval) and interval > 0 else 0.0
 
 
 def _query_timeout() -> float:
@@ -124,6 +143,7 @@ def _query_timeout() -> float:
 def _driver(uri: str, user: str, password: str):
     from neo4j import GraphDatabase
 
-    driver = GraphDatabase.driver(uri, auth=(user, password), connection_timeout=5, connection_acquisition_timeout=10)
+    driver = GraphDatabase.driver(uri, auth=(user, password), connection_timeout=5, connection_acquisition_timeout=10,
+                                  liveness_check_timeout=30)
     atexit.register(driver.close)
     return driver

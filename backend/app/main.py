@@ -22,7 +22,7 @@ from app.routes.chat import router as chat_router
 from app.routes.narration import router as narration_router
 from app.routes.photos import router as photos_router
 from app.routes.preferences import router as preferences_router
-from app.services.shared.neo4j import warm_up
+from app.services.shared.neo4j import keep_warm
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("foodsight")
@@ -83,7 +83,7 @@ router.include_router(business_router)
 router.include_router(business_admin_router)
 app.include_router(router)
 
-threading.Thread(target=warm_up, daemon=True).start()
+threading.Thread(target=keep_warm, daemon=True).start()
 
 
 @app.get("/")
