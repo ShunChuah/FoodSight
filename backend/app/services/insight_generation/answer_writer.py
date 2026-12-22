@@ -110,7 +110,7 @@ def _answer(user_query: str, retrieval: RetrievalResult, conversation_context: s
     intent = retrieval.query_plan.intent
     evidence = _restaurant_evidence(rows, card, hours=card or about_time(intent), day=asked_day(intent))
     places = tuple(str(row["restaurant_id"]) for row in rows
-                   if layout == "list" and row.get("restaurant_id") is not None)
+                   if layout in ("list", "card") and row.get("restaurant_id") is not None)
     fallback = _restaurant_fallback(rows, card, user_query, compare=layout == "compare")
     if note:
         fallback = f"{note}\n\n{fallback}"

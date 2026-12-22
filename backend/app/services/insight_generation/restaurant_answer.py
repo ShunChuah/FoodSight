@@ -64,11 +64,11 @@ def render_restaurants(rows: list[dict[str, Any]], introduction: str, descriptio
             parts = [_without_markers(introduction), _without_markers(conclusion or "")]
             return "\n\n".join(part for part in parts if part and part.strip())
         if fields is None:
-            heading, _, sections = body.partition("\n")
+            sections = body.partition("\n")[2]
             ending = _worth_visiting(conclusion) if conclusion else ""
-            parts = [heading, _without_markers(introduction), sections.strip(), _without_markers(ending)]
+            parts = [_without_markers(introduction), sections.strip(), _without_markers(ending)]
             return "\n\n".join(part for part in parts if part and part.strip())
-        body = _not_in(body, introduction)
+        body = _not_in(body, introduction).partition("\n")[2]
     elif compare:
         body = "\n\n".join(_compare_entry(row, descriptions.get(index)) for index, row in enumerate(rows, 1))
         conclusion = f"**My recommendation:** {_sentence(conclusion)}" if conclusion and conclusion.strip() else ""
