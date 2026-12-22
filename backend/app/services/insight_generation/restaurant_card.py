@@ -53,7 +53,7 @@ def _profile_card(row: dict[str, Any], fields: tuple[str, ...] | None = None, qu
 
 
 def _bullet(label: str | None, text: str) -> str:
-    return f"- {label}: {text}" if label else f"- {text}"
+    return f"- **{label}:** {text}" if label else f"- {text}"
 
 
 # (section or None, field the question can ask for, label, text) for every fact the row has.

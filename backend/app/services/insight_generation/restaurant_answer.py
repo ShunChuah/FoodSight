@@ -134,14 +134,14 @@ def _compare_entry(row: dict[str, Any], best_for: str | None) -> str:
                 if row.get("most_reviewed_branch") else "")]
     if isinstance(row.get("average_rating"), (int, float)):
         reviews = f" ({row['review_count']:,} Google reviews)" if isinstance(row.get("review_count"), int) else ""
-        lines.append(f"- Rating: {row['average_rating']:.1f}/5{reviews}")
+        lines.append(f"- **Rating:** {row['average_rating']:.1f}/5{reviews}")
     if isinstance(row.get("average_price"), (int, float)):
-        lines.append(f"- Estimated price: around {money_label(row['average_price'], 'MYR')} per person")
+        lines.append(f"- **Estimated price:** around {money_label(row['average_price'], 'MYR')} per person")
     if distance_label(row.get("distance_m")):
-        lines.append(f"- Distance: about {distance_label(row['distance_m'])} away")
+        lines.append(f"- **Distance:** about {distance_label(row['distance_m'])} away")
     if best_for and best_for.strip():
         text = best_for.strip().rstrip(".")
-        lines.append(f"- Best for: {text[:1].upper() + text[1:]}")
+        lines.append(f"- **Best for:** {text[:1].upper() + text[1:]}")
     return "\n".join(lines)
 
 
