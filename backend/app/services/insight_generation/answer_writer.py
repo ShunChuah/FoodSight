@@ -5,12 +5,13 @@ from typing import Any, Callable
 
 from ...contracts import AnswerResult, RetrievalResult
 from ..query_generation.cypher_generation import MARKET_ANALYSES, RESTAURANT_DETAILS_FIELD
+from ..shared.config import policy
 from ..shared.diagnostics import kg_debug, log_timing, note_turn
 from ..shared.progress import TurnCancelled
 from ..shared.messages import response
 from .analysis_answer import _analysis
 from .answer_checks import _checked_payload, _numbers, asked_dish, dish_note, supported_claims
-from .answer_evidence import _restaurant_evidence, about_time, asked_day
+from .answer_evidence import _restaurant_evidence, asked_day
 from .answer_model import _model_answer
 from .answer_prompts import ANSWER_INSTRUCTIONS, CARD_FORMAT, COMPARE_FORMAT, LIST_FORMAT, NOTE_SHOWN
 from .answer_text import _earlier_chat, _without_markers
@@ -36,6 +37,25 @@ def generate_answer(
 
 
 ANALYSIS_LAYOUTS = ("areas", "reviews", "restaurants", "groups")
+
+
+# Cards are the places an answer names; pattern answers (density, breakdowns, prices) name none.
+def _named_rows(rows: list[dict[str, Any]], layout: str) -> list[dict[str, Any]]:
+    if layout in ("list", "card", "compare", "restaurants", "reviews"):
+        return rows
+    if layout == "groups":
+        return (rows[0].get("counted_places") or [])[:policy("market_mix")["table_rows"]] if len(rows) == 1 else []
+    if layout == "areas":
+        return [place for row in rows for place in row.get("main_competitors") or [] if place]
+    if layout == "mix":
+        return [{"restaurant_id": place} for row in rows for place in row.get("existing_ids") or []]
+    return []
+
+
+def answer_places(rows: list[dict[str, Any]], layout: str) -> tuple[str, ...]:
+    named = _named_rows(rows, layout)
+    ids = dict.fromkeys(str(row["restaurant_id"]) for row in named if row.get("restaurant_id") is not None)
+    return tuple(ids)[:policy("results")["place_cards"]]
 
 
 def answer_layout(retrieval: RetrievalResult) -> str:
@@ -95,11 +115,12 @@ def _answer(user_query: str, retrieval: RetrievalResult, conversation_context: s
     note_turn(layout=layout)
     if layout == "mix":
         return mix_answer(user_query, rows, note, conversation_context, deadline, on_answer,
-                          business=retrieval.query_plan.business)
+                          business=retrieval.query_plan.business, places=answer_places(rows, layout))
     if layout in ANALYSIS_LAYOUTS:
         return _analysis(user_query, rows, note, conversation_context, deadline, layout, on_answer,
                          business=retrieval.query_plan.business,
-                         counted=retrieval.query_plan.cypher if layout in ("groups", "reviews") else "")
+                         counted=retrieval.query_plan.cypher if layout in ("groups", "reviews") else "",
+                         places=answer_places(rows, layout))
     card = layout == "card"
     if layout == "compare":
         rows = _brand_branches(rows, named_places(retrieval.query_plan))
@@ -108,9 +129,8 @@ def _answer(user_query: str, retrieval: RetrievalResult, conversation_context: s
     if unconfirmed:
         note = f"{note}\n\n{unconfirmed}" if note else unconfirmed
     intent = retrieval.query_plan.intent
-    evidence = _restaurant_evidence(rows, card, hours=card or about_time(intent), day=asked_day(intent))
-    places = tuple(str(row["restaurant_id"]) for row in rows
-                   if layout in ("list", "card") and row.get("restaurant_id") is not None)
+    evidence = _restaurant_evidence(rows, card, day=asked_day(intent))
+    places = answer_places(rows, layout)
     fallback = _restaurant_fallback(rows, card, user_query, compare=layout == "compare")
     if note:
         fallback = f"{note}\n\n{fallback}"
@@ -132,10 +152,10 @@ def _answer(user_query: str, retrieval: RetrievalResult, conversation_context: s
         answer = _model_answer(
             prompt, ANSWER_INSTRUCTIONS + "\n\n" + output_format, deadline,
             lambda payload: _render_model_answer(
-                supported_claims(_with_opening(_checked_payload(payload, known)), rows, dish),
+                supported_claims(_checked_payload(_with_opening(payload), known), rows, dish),
                 rows, card, user_query, compare, note=note or ""),
             lambda payload: _render_model_answer(
-                supported_claims(_with_opening(_checked_payload(payload, known, streaming=True)), rows, dish),
+                supported_claims(_checked_payload(_with_opening(payload), known, streaming=True), rows, dish),
                 rows if card else _described_rows(payload, rows), card, user_query, compare, note=note or ""),
             note, on_answer)
         if answer is None:

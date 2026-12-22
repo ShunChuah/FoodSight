@@ -19,8 +19,8 @@ import * as reactiveUtils from "@arcgis/core/core/reactiveUtils.js";
 import AttributionViewModel from "@arcgis/core/widgets/Attribution/AttributionViewModel.js";
 import { basemapSpec } from "../../services/mapBasemaps";
 import { AREA_COLOR, CLUSTER_STOPS, MARKED_OUTLINE, RADIUS_COLOR, alternativeLine, areaShadeColor, areaShading, legendEntries, mapOverlays, siteLabel, overlayFacts, overlayGroups, polygonRings } from "../../services/mapOverlays";
-import { mapPlaces } from "../../services/mapPlaces";
-import { zoomView } from "../../services/mapGeometry";
+import { mapPlaces, marksNamed } from "../../services/mapPlaces";
+import { locationError, locationView, zoomView } from "../../services/mapGeometry";
 import { markerImage, symbolKey, symbolLegend } from "../../services/mapSymbols";
 import { CONTEXT, CONTEXT_LAYERS, contextLegend, contextName, contextRenderer, contextUrl, contextWhere } from "../../services/mapContext";
 import { SCENE_MS, applyTourScript, cinematicScenes, shortOpening } from "../../services/cinematicScript";
@@ -62,28 +62,31 @@ function dotSymbol(selected) {
   return { type: "simple-marker", style: "circle", color: selected ? SELECTED_COLOR : MARKER_COLOR, size: selected ? 18 : 13, outline: { color: "white", width: 2 } };
 }
 
-function placeSymbol(key, selected) {
-  const url = markerImage(key, selected ? SELECTED_COLOR : MARKER_COLOR);
-  const size = selected ? 30 : 22;
-  return url ? { type: "picture-marker", url, width: size, height: size } : dotSymbol(selected);
+// Places the answer names are dark orange and a little larger; the selected place is the largest.
+function placeSymbol(key, selected, named = false) {
+  const url = markerImage(key, selected || named ? SELECTED_COLOR : MARKER_COLOR);
+  const size = selected ? 30 : named ? 26 : 22;
+  return url ? { type: "picture-marker", url, width: size, height: size } : dotSymbol(selected || named);
 }
 
 function markerRenderer(places, selected) {
   const keys = [...new Set(places.map(symbolKey))];
   return {
     type: "unique-value",
-    valueExpression: `IIf($feature.placeId == ${JSON.stringify(selected ?? "")}, "selected:", "") + $feature.symbolKey`,
+    valueExpression: `IIf($feature.placeId == ${JSON.stringify(selected ?? "")}, "selected:", IIf($feature.named == "1", "named:", "")) + $feature.symbolKey`,
     defaultSymbol: dotSymbol(false),
-    uniqueValueInfos: keys.flatMap((key) => [{ value: key, symbol: placeSymbol(key, false) }, { value: `selected:${key}`, symbol: placeSymbol(key, true) }]),
+    uniqueValueInfos: keys.flatMap((key) => [{ value: key, symbol: placeSymbol(key, false) },
+      { value: `named:${key}`, symbol: placeSymbol(key, false, true) }, { value: `selected:${key}`, symbol: placeSymbol(key, true) }]),
   };
 }
 
 function markerLayer(places) {
   return new FeatureLayer({
     title: "Restaurants", geometryType: "point", spatialReference: WGS84, objectIdField: "ObjectID", outFields: ["*"], popupEnabled: false,
-    fields: [{ name: "ObjectID", type: "oid" }, { name: "placeId", type: "string" }, { name: "symbolKey", type: "string" }],
+    fields: [{ name: "ObjectID", type: "oid" }, { name: "placeId", type: "string" }, { name: "symbolKey", type: "string" },
+      { name: "named", type: "string" }],
     source: places.map((place, index) => new Graphic({ geometry: { type: "point", longitude: place.longitude, latitude: place.latitude },
-      attributes: { ObjectID: index + 1, placeId: place.id, symbolKey: symbolKey(place) } })),
+      attributes: { ObjectID: index + 1, placeId: place.id, symbolKey: symbolKey(place), named: place.named ? "1" : "0" } })),
     renderer: markerRenderer(places, null),
   });
 }
@@ -267,7 +270,8 @@ function MapPreview({ mapData, darkMode = false, playRequest = 0, script = null,
     const markers = symbolLegend(places).map(({ key, label }) => ({
       id: `places:${key}`, color: MARKER_COLOR, icon: markerImage(key, MARKER_COLOR), label }));
     const context = CONTEXT_LAYERS.filter((layer) => contextOn.split(",").includes(layer.id)).flatMap(contextLegend);
-    return [...markers, ...legendEntries(mapData), ...context];
+    const named = marksNamed(places) ? [{ id: "places:named", color: SELECTED_COLOR, label: "Named in the answer" }] : [];
+    return [...markers, ...named, ...legendEntries(mapData), ...context];
   }, [places, mapData, contextOn]);
   // A failure belongs to the result it happened on; the next result gets a fresh try.
   const error = failure?.places === places ? failure.message : null;
@@ -525,12 +529,13 @@ function MapPreview({ mapData, darkMode = false, playRequest = 0, script = null,
       const layers = layersRef.current;
       const view = viewRef.current;
       if (!layers || !view) return;
-      const center = new Point({ longitude: coords.longitude, latitude: coords.latitude });
+      const target = locationView(coords, view.zoom);
+      const center = new Point({ longitude: target.longitude, latitude: target.latitude });
       layers.you.removeAll();
-      if (coords.accuracy > 20) layers.you.add(new Graphic({ geometry: new Circle({ center, radius: coords.accuracy, radiusUnit: "meters", geodesic: true }),
+      if (target.showAccuracy) layers.you.add(new Graphic({ geometry: new Circle({ center, radius: coords.accuracy, radiusUnit: "meters", geodesic: true }),
         symbol: { type: "simple-fill", color: `${RADIUS_COLOR}1f`, outline: { color: `${RADIUS_COLOR}66`, width: 1 } } }));
       layers.you.add(new Graphic({ geometry: center, symbol: { type: "simple-marker", color: RADIUS_COLOR, size: 14, outline: { color: "white", width: 3 } } }));
-      view.goTo({ center, zoom: Math.max(view.zoom, coords.accuracy > 500 ? 14 : 16) }).catch(() => {});
+      view.goTo({ center, zoom: target.zoom }).catch(() => {});
     };
     navigator.geolocation.getCurrentPosition((position) => {
       setLocating(false);
@@ -540,9 +545,7 @@ function MapPreview({ mapData, darkMode = false, playRequest = 0, script = null,
       }
     }, (reason) => {
       setLocating(false);
-      setLocateError(reason?.code === 1
-        ? "Location is blocked. Allow it from the icon at the left of the address bar, then try again."
-        : "I couldn't find your location. Check that location is turned on, then try again.");
+      setLocateError(locationError(reason));
     }, { enableHighAccuracy: false, timeout: 30000, maximumAge: 60000 });
   };
 

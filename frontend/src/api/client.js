@@ -2,7 +2,7 @@ import axios from "axios";
 
 // The one client for every backend call (auth, chats, preferences); all live under /api/v1.
 export const api = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000/api/v1",
+  baseURL: import.meta.env?.VITE_API_BASE_URL ?? "http://localhost:8000/api/v1",
   withCredentials: true,
 });
 

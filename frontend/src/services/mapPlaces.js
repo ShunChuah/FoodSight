@@ -4,11 +4,20 @@ import { cuisineText, priceText } from "./mapPresentation.js";
 const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 const TIME_ZONE = "Asia/Kuala_Lumpur";
 
+// named: has a card, so the map marks it.
 export function mapPlaces(mapData) {
+  const named = new Set(Array.isArray(mapData?.answer_places) ? mapData.answer_places.map(String) : []);
   return pointFeatures(mapData).map((feature, index) => {
     const [latitude, longitude] = featurePosition(feature);
-    return { id: `restaurant:${feature.id ?? index}`, rank: index + 1, latitude, longitude, ...(feature.properties ?? {}) };
+    return { id: `restaurant:${feature.id ?? index}`, rank: index + 1, latitude, longitude, ...(feature.properties ?? {}),
+      named: named.has(String(feature.id)) };
   });
+}
+
+// Worth a legend row only when the map mixes named places with others.
+export function marksNamed(places) {
+  const named = places.filter((place) => place.named).length;
+  return named > 0 && named < places.length;
 }
 
 export function answerPlaces(mapData) {

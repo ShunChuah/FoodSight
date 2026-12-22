@@ -90,7 +90,7 @@ def _validate(data: dict) -> None:
         raise ValueError("alternatives.time_budget_seconds must be in (0, 4]")
 
     limits = settings["results"]
-    for key in ("default_limit", "discovery_limit", "maximum_limit"):
+    for key in ("default_limit", "discovery_limit", "maximum_limit", "place_cards"):
         if not _positive_int(limits[key]):
             raise ValueError(f"policy.results.{key} must be a positive integer")
     if not max(limits["default_limit"], limits["discovery_limit"]) <= limits["maximum_limit"] <= 25:

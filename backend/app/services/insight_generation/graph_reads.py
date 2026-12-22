@@ -278,7 +278,7 @@ COUNT_RETURN = re.compile(r"\bRETURN\s+count\s*\(\s*(?:DISTINCT\s+)?(\w+)\s*\)\s
                           re.IGNORECASE)
 
 
-# A count of places ("42 mamaks open 24 hours") also names the most reviewed of them.
+# A count also reads the places it counted, most reviewed first, for the map and cards.
 def with_counted_places(rows: list[dict[str, Any]], plan: QueryPlan, deadline: float | None) -> list[dict[str, Any]]:
     match = COUNT_RETURN.search(plan.cypher)
     if len(rows) != 1 or not match or not re.search(rf"\(\s*{match[1]}\s*:Restaurant\b", plan.cypher):
@@ -288,12 +288,39 @@ def with_counted_places(rows: list[dict[str, Any]], plan: QueryPlan, deadline: f
               f"OPTIONAL MATCH ({name})-[:HAS_RATING]->(counted_rating:Rating)\n"
               f"RETURN {name}.restaurant_id AS restaurant_id\n"
               "ORDER BY coalesce(counted_rating.total_reviews, 0) DESC\nLIMIT $counted_places")
-    found = execute_cypher(cypher, {**plan.parameters, "counted_places": policy("market_mix")["table_rows"]},
+    found = execute_cypher(cypher, {**plan.parameters, "counted_places": policy("market_mix")["map_places"]},
                            timeout_seconds=_query_time(deadline), purpose="counted places")
     if found.status != "success" or not found.records:
         return rows
     places = _with_restaurant_details([dict(row) for row in found.records], deadline)
     return [{**rows[0], "counted_places": places}] if places and places[0].get("restaurant_name") else rows
+
+
+NAME_RETURN = re.compile(r"\b(\w+)\.name\s+AS\s+(\w+)", re.IGNORECASE)
+
+
+# Reviews found by name: rerun for place ids, for the map and cards.
+def with_reviewed_places(rows: list[dict[str, Any]], plan: QueryPlan, deadline: float | None
+                         ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    returned = plan.cypher.upper().rfind("RETURN")
+    named = NAME_RETURN.search(plan.cypher[returned:]) if returned >= 0 else None
+    if not rows or not named or any(row.get("restaurant_id") is not None for row in rows) \
+            or not any("review" in row for row in rows) \
+            or not re.search(rf"\(\s*{named[1]}\s*:Restaurant\b", plan.cypher):
+        return rows, []
+    variable, column = named[1], named[2]
+    cypher = (plan.cypher[:returned] + f"RETURN DISTINCT {variable}.restaurant_id AS restaurant_id, "
+              f"{variable}.name AS restaurant_name")
+    found = execute_cypher(cypher, plan.parameters, timeout_seconds=_query_time(deadline), purpose="reviewed places")
+    if found.status != "success":
+        return rows, []
+    wanted = {row.get(column) for row in rows}
+    ids = {}
+    for row in found.records:
+        if row.get("restaurant_name") in wanted:
+            ids.setdefault(row["restaurant_name"], row["restaurant_id"])
+    places = _with_restaurant_details([{"restaurant_id": place} for place in ids.values()], deadline)
+    return [{**row, "restaurant_id": ids.get(row.get(column))} for row in rows], places
 
 
 def _with_restaurant_details(rows: list[dict[str, Any]], deadline: float | None) -> list[dict[str, Any]]:
