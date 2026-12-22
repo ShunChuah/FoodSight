@@ -1,4 +1,4 @@
-"""FR-50: where a typed place name is: graph areas, then graph landmarks, then OpenStreetMap."""
+"""Where a typed place name is: graph areas, then graph landmarks, then OpenStreetMap."""
 
 import difflib
 import json
@@ -255,12 +255,20 @@ def outside_place(name: str, timeout_seconds: float | None = None) -> OutsidePla
     return OutsidePlace(" ".join(str(name).split()), places[0].nearby)
 
 
+# A neighbourhood across several areas is listed once.
 def describe(places: list[Place]) -> str:
-    lines = []
+    lines, spans = [], {}
+    for place in places:
+        if place.inside and place.area:
+            spans.setdefault((words(place.name), place.kind), []).append(place.area)
     for place in places:
         where = f"{place.name} ({place.kind})" if place.kind else place.name
         if place.inside:
-            area = f", in the area \"{place.area}\"" if place.area else ""
+            areas = spans.pop((words(place.name), place.kind), None) if place.area else []
+            if areas is None:
+                continue
+            area = (f", in the area \"{areas[0]}\"" if len(areas) == 1 else
+                    ", one neighbourhood across the areas " + ", ".join(f"\"{name}\"" for name in areas)) if areas else ""
             lines.append(f"- {where}: inside {policy('coverage')['city']}{area}")
         elif place.inside is False:
             lines.append(f"- {where}: outside {policy('coverage')['city']}; closest areas: {', '.join(place.nearby)}")

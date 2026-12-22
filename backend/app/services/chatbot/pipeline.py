@@ -32,6 +32,8 @@ SHORT_ANSWER_CHARACTERS = 300
 DEFAULT_RESPONSE_BUDGET_SECONDS = 14.0
 MIN_RESPONSE_BUDGET_SECONDS = 6.0
 MAX_RESPONSE_BUDGET_SECONDS = 90.0
+# Chats saved before pending questions were stored.
+NOT_RECORDED = object()
 
 
 def get_response_budget_seconds() -> float:
@@ -53,6 +55,8 @@ class AssistantTurn:
     failure: FailureReason | None = None
     # None keeps the previous state.
     state: dict | None = None
+    # The question this turn asked, for the next turn.
+    pending: dict | None = None
     log: dict = field(default_factory=dict, compare=False, repr=False)
 
 
@@ -65,17 +69,18 @@ def generate_assistant_response(
     title_needed: bool | None = None,
     chat_state: dict | None = None,
     on_answer: Callable[[str], None] | None = None,
+    pending_question: dict | None | object = NOT_RECORDED,
 ) -> AssistantTurn:
     user_query = messages[-1]["content"] if messages else ""
     with turn_record(question=user_query[:300]) as record:
         turn = _respond(user_query, messages, location_context, location_permission_denied, preflight_decision,
-                        deadline, title_needed, chat_state, on_answer)
+                        deadline, title_needed, chat_state, on_answer, pending_question)
     turn.log = record
     return turn
 
 
 def _respond(user_query, messages, location_context, location_permission_denied, preflight_decision, deadline,
-             title_needed, chat_state, on_answer) -> AssistantTurn:
+             title_needed, chat_state, on_answer, pending_question=NOT_RECORDED) -> AssistantTurn:
     started_at = perf_counter()
     deadline = deadline or started_at + get_response_budget_seconds()
     state_text = state_prompt(chat_state)
@@ -90,23 +95,26 @@ def _respond(user_query, messages, location_context, location_permission_denied,
         return AssistantTurn(decision.message or response("errors.unknown"), quick_replies=list(decision.suggestions))
     if decision.location_required and location_context == NO_LOCATION and not location_permission_denied:
         note_turn(outcome="location_request")
-        return AssistantTurn(LOCATION_REQUEST_ANSWER)
+        return AssistantTurn(LOCATION_REQUEST_ANSWER, pending={"check": "location request", "options": [], "meanings": {}})
     if decision.location_required and location_context == NO_LOCATION:
-        # FR-50 (missing): with the position refused, "near me" has no place to search, so ask for an area,
+        # With the position refused, "near me" has no place to search, so ask for an area,
         # offering the areas with the most places to eat in the graph.
         asked = clarification.area_instead_of_position()
         note_turn(outcome="location_request", clarification=f"{asked.kind}: {asked.check}")
-        return AssistantTurn(asked.question, quick_replies=list(asked.options))
+        return AssistantTurn(asked.question, quick_replies=list(asked.options), pending=asked.pending())
 
     progress.set_place(decision.detected_location if decision.location_kind == "named" else None)
     if title_needed is None:
         title_needed = len(messages) <= 1
-    # Never ask the user two questions in a row (this also covers the location request).
-    previous_reply = messages[-2] if len(messages) >= 2 and messages[-2]["role"] == "assistant" else None
-    may_clarify = not (previous_reply and previous_reply["content"].rstrip().endswith("?"))
+    # Never ask twice in a row; a tapped option is applied exactly.
+    if pending_question is NOT_RECORDED:
+        previous_reply = messages[-2] if len(messages) >= 2 and messages[-2]["role"] == "assistant" else None
+        may_clarify, picked = not (previous_reply and previous_reply["content"].rstrip().endswith("?")), None
+    else:
+        may_clarify, picked = not pending_question, clarification.picked(pending_question, user_query)
     replies: dict = {}
     result = query_graph(user_query, conversation_context, location_context, deadline=deadline,
-                         replies=replies, want_title=title_needed, may_clarify=may_clarify,
+                         replies=replies, want_title=title_needed, may_clarify=may_clarify, picked=picked,
                          chat_state=state_text, shown=shown_places(chat_state) if state_text else (),
                          named_place=decision.detected_location if decision.location_kind == "named" else None)
     answer = generate_answer(user_query, result, conversation_context=conversation_context, deadline=deadline,
@@ -125,6 +133,7 @@ def _respond(user_query, messages, location_context, location_permission_denied,
         quick_replies=replies.get("quick_replies", []),
         chat_title=replies.get("chat_title"),
         state=state,
+        pending=replies.get("pending"),
     )
 
 

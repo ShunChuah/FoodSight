@@ -1,4 +1,4 @@
-"""FR-50: turns a place name the graph has no area for into what to search, decline or ask."""
+"""Turns a place name the graph has no area for into what to search, decline or ask."""
 
 import re
 from dataclasses import replace
@@ -142,6 +142,15 @@ def with_place_name(plan: QueryPlan, name: str, places: list[Place]) -> QueryPla
     return replace(plan, parameters=parameters, intent=intent)
 
 
+# Applies a tapped option: the intent gets its name, area filters match its exact areas.
+def with_picked(plan: QueryPlan, picked: dict) -> QueryPlan:
+    exact = "(?i)^(?:" + "|".join(re.escape(area) for area in picked["areas"]) + ")$"
+    cypher, parameters = plan.cypher, dict(plan.parameters)
+    for parameter, _, _ in _area_parameters(plan):
+        cypher, parameters[parameter] = _as_pattern(cypher, parameter), exact
+    return replace(plan, cypher=cypher, parameters=parameters, intent={**plan.intent, "areas": [picked["name"]]})
+
+
 # An area filter means exactly the areas its name does ("ss2" is SS 2, never SS 20), however the model wrote it.
 def exact_area_filters(plan: QueryPlan) -> QueryPlan:
     names, filters = area_names(), _area_parameters(plan)
@@ -178,6 +187,17 @@ def _as_pattern(cypher: str, parameter: str) -> str:
                     rf"\1.name =~ ${parameter}", cypher, flags=re.IGNORECASE)
     return re.sub(rf"\b({areas})\.name\s*(?:=|CONTAINS|STARTS\s+WITH)\s*\${p}\b", rf"\1.name =~ ${parameter}", cypher,
                   flags=re.IGNORECASE)
+
+
+# Facts for one retry when the model declined a place that is inside the city ("Sunway").
+def declined_inside(names: list[str], deadline: float | None) -> str | None:
+    for name in names:
+        if not name or areas_named(name):
+            continue
+        places = places_called(name)
+        if any(place.inside for place in places):
+            return place_facts(name, places)
+    return None
 
 
 def declined_place(name: str, deadline: float | None) -> OutsidePlace | None:

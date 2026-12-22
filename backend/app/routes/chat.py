@@ -47,6 +47,7 @@ from ..schemas import (
 from ..services.shared.progress import TurnCancelled, check_cancelled, tracking
 from ..services.chatbot.graph_jobs import graph_status, start_graph_job
 from ..services.chatbot.pipeline import (
+    NOT_RECORDED,
     AssistantTurn,
     assess_query_guardrails,
     format_conversation_context,
@@ -94,6 +95,7 @@ ACTIVE_TURNS: dict[str, ActiveTurn] = {}
 STREAM_POLL_SECONDS = 0.5
 TITLE_GENERATED = "title_generated"
 SEARCH_STATE = "search"
+PENDING_QUESTION = "pending_question"
 
 
 def get_display_timezone():
@@ -484,6 +486,7 @@ def _send_message(payload: ChatSendRequest, db: Session, user, on_answer=None,
             title_needed=wants_title,
             chat_state=saved_state.get(SEARCH_STATE),
             on_answer=on_answer,
+            pending_question=saved_state.get(PENDING_QUESTION, NOT_RECORDED),
         )
     except TurnCancelled:
         raise
@@ -532,8 +535,10 @@ def _send_message(payload: ChatSendRequest, db: Session, user, on_answer=None,
                 for message in pair:
                     db.delete(message)
 
+    # Saved every turn, so the next turn knows if a question is pending.
     updates = {**({TITLE_GENERATED: True} if title else {}),
-               **({SEARCH_STATE: turn.state} if turn.state is not None else {})}
+               **({SEARCH_STATE: turn.state} if turn.state is not None else {}),
+               PENDING_QUESTION: turn.pending}
     if updates:
         if chat.query_state:
             chat.query_state.state = {**chat.query_state.state, **updates}

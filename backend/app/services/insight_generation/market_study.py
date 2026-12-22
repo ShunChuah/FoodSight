@@ -7,6 +7,7 @@ from functools import lru_cache
 from typing import Any
 
 from ..query_generation.cypher_generation import load_vocabulary
+from ..query_generation.gazetteer import words
 from ..shared.config import policy
 from ..shared.graph_facts import area_density, rating_range
 from ..shared.neo4j import execute_cypher
@@ -200,14 +201,20 @@ def _weights(objective: str, price_position: str, target_price: float | None) ->
 # Each dimension from 0 to 1 per area, normalised across the compared areas; None where an area has no data.
 def _dimensions(areas: list[dict[str, Any]], price_position: str, target_price: float | None,
                 boosted: set[str], objective: str = "balanced",
-                ratings: tuple[float, float] | None = None) -> list[dict[str, float | None]]:
+                ratings: tuple[float, float] | None = None,
+                pj_share: float | None = None) -> list[dict[str, float | None]]:
     values = settings()
     reviews = _scaled([_log(area["reviews"]) for area in areas])
     size = _scaled([float(area["restaurants"]) for area in areas])
     engagement = _scaled([_number(area["reviews_per_restaurant"]) for area in areas])
     market = [None if reviews[i] is None else 0.5 * reviews[i] + 0.3 * (size[i] or 0) + 0.2 * (engagement[i] or 0)
               for i in range(len(areas))]
-    share = _scaled([_number(area["competitor_share"]) for area in areas])
+    # Competition is scored against PJ's share.
+    if not pj_share:
+        restaurants = sum(area["restaurants"] or 0 for area in areas)
+        pj_share = 100 * sum(area["competitors"] for area in areas) / restaurants if restaurants else None
+    share = [None if (value := _number(area["competitor_share"])) is None or not pj_share
+             else 1 - 1 / (1 + value / pj_share) for area in areas]
     nearby = _scaled([_log(sum(values["nearby"][kind]["weight"] * (2 if kind in boosted else 1) * count
                                 for kind, count in area["nearby_places"].items() if kind in values["nearby"]))
                       if area["nearby_places"] else None for area in areas])
@@ -273,7 +280,7 @@ def _score(dimensions: dict[str, float | None], weights: dict[str, float]) -> fl
 
 
 def _compact(text: str) -> str:
-    return re.sub(r"[^a-z0-9]", "", text.lower())
+    return "".join(words(text))
 
 
 # Areas the user named ("SS2", "Damansara Utama"), matched on the section code or a place in its brackets.
@@ -289,16 +296,13 @@ def named_areas(names: list[str], area_names: list[str]) -> list[str]:
     return list(dict.fromkeys(found))
 
 
-# A short name people use ("Uptown" for Damansara Uptown): its words inside exactly one area's place names. A name
-# several areas share ("Damansara") matches none here; the clarification step asks which one is meant.
+# A short name ("Uptown", "Sunway"): every area with a place of that name. Ambiguous names are asked earlier.
 def _by_words(name: str, area_names: list[str]) -> list[str]:
     words = set(re.findall(r"[a-z0-9]+", name.lower()))
     if not words:
         return []
-    matches = [area for area in area_names
-               if any(words <= set(re.findall(r"[a-z0-9]+", place.lower()))
-                      for place in area.partition(" (")[2].rstrip(")").split(","))]
-    return matches if len(matches) == 1 else []
+    return [area for area in area_names if any(words <= set(re.findall(r"[a-z0-9]+", place.lower()))
+                                                for place in area.partition(" (")[2].rstrip(")").split(","))]
 
 
 def _roles(order: list[dict[str, Any]], objective: str, named: bool,
@@ -357,6 +361,9 @@ def study(competitor_ids: list[Any], intent: dict[str, Any], question: str,
             rows = [{**row, "rivals": [place for place in row.get("rivals") or []
                                        if place and place.get("kind") not in excluded]} for row in rows]
     named = named_areas(intent.get("areas") or [], [row["area_name"] for row in rows])
+    # Named areas that match nothing never fall back to all of PJ.
+    if intent.get("areas") and not named:
+        return [], []
     eligible = [row for row in rows if row["area_name"] in named] if named else \
         [row for row in rows if (row.get("restaurants") or 0) >= values["min_restaurants"]]
     if not eligible:
@@ -379,17 +386,19 @@ def study(competitor_ids: list[Any], intent: dict[str, Any], question: str,
     boosted = {kind for name in intent.get("preferences") or [] for kind in values["preference_nearby"].get(name, [])}
     weights = _weights(objective, price_position, target_price)
     ratings = rating_range(values["rated_minimum_reviews"], timeout_seconds=timeout_seconds)
-    for area, dimensions in zip(areas, _dimensions(areas, price_position, target_price, boosted, objective, ratings)):
+    pj = _benchmark(rows)
+    for area, dimensions in zip(areas, _dimensions(areas, price_position, target_price, boosted, objective, ratings,
+                                                   pj["competitor_share"])):
         area["dimensions"] = {name: round(value, 3) for name, value in dimensions.items() if value is not None}
         area["score"] = _score(dimensions, weights)
     order = sorted(areas, key=lambda area: (-area["score"], area["area_name"]))
     chosen = _roles(order, objective, bool(named), price_position)
-    pj = _benchmark(rows)
     # A score is only worth showing when it compares enough areas on enough data.
     show = len(eligible) >= 3 and all(area["dimensions"]["confidence"] >= values["show_score_min_confidence"]
                                       for area, _ in chosen)
     focus = bool(boosted) or intent.get("customer_focus") is True
-    picked = [{**area, "role": role, "show_score": show, "pj": pj, "objective": objective,
+    picked = [{**area, "role": role, "show_score": show, "pj": pj, "objective": objective, "weights": weights,
+               "areas_scored": len(eligible),
                "price_position": price_position, "target_price": target_price, "customer_focus": focus}
               for area, role in chosen]
     return picked, [place for area in picked for place in area["main_competitors"]]

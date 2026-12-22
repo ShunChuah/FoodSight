@@ -1,7 +1,8 @@
-"""FR-50: every check that decides to ask the user instead of answering (missing, ambiguous, unclear)."""
+"""Every check that decides to ask the user instead of answering (missing, ambiguous, unclear)."""
 
+import difflib
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from ...contracts import QueryPlan
@@ -10,25 +11,56 @@ from ..shared.messages import response
 from ..shared.neo4j import execute_cypher
 from ..query_generation.coverage import area_choices, coverage_reply, short_area
 from ..query_generation.cypher_generation import whole_city
-from ..query_generation.gazetteer import known_area, outside_place
+from ..query_generation.gazetteer import areas_named, known_area, outside_place, places_called
 from .graph_reads import _area_parameters, _query_time
 
 MISSING, AMBIGUOUS, UNCLEAR = "missing", "ambiguous", "unclear"
-MAX_CHOICES = 4
+
+
+def settings() -> dict:
+    return policy("clarification")
+
+
+def max_choices() -> int:
+    return settings()["max_choices"]
 
 
 @dataclass(frozen=True)
 class Clarification:
-    kind: str       # missing, ambiguous or unclear (FR-50)
+    kind: str       # missing, ambiguous or unclear
     check: str      # which check asked, for the turn log and the evaluation report
     question: str
     options: tuple[str, ...] = ()
+    # Option -> {name, exact areas}, so a tapped option is applied exactly.
+    meanings: dict[str, dict] = field(default_factory=dict, compare=False)
+
+    # Saved in the chat state for the next turn.
+    def pending(self) -> dict:
+        return {"check": self.check, "options": list(self.options), "meanings": self.meanings}
+
+
+def _meaning(name: str, areas) -> dict:
+    return {"name": name, "areas": sorted(areas)}
+
+
+def _area_meanings(options) -> dict[str, dict]:
+    return {option: _meaning(option, areas_named(option)) for option in options if areas_named(option)}
+
+
+# The option the reply matches, or None.
+def picked(pending: dict | None, reply: str) -> dict | None:
+    typed = " ".join(re.sub(r"[.!?]+$", "", reply.strip()).split()).casefold()
+    for option, meaning in ((pending or {}).get("meanings") or {}).items():
+        if typed == " ".join(option.split()).casefold() and meaning.get("areas"):
+            return meaning
+    return None
 
 
 # The checks that need no search results, cheapest and most certain first.
 def before_search(plan: QueryPlan, has_position: bool, deadline: float | None,
                   question: str = "") -> Clarification | None:
-    return unnamed_landmark(plan, has_position, deadline, question) or broad_area(plan, has_position, deadline)
+    return unnamed_landmark(plan, has_position, deadline, question) or shortened_name(plan, deadline) \
+        or broad_area(plan, has_position, deadline)
 
 
 def after_search(rows: list[dict[str, Any]], deadline: float | None) -> Clarification | None:
@@ -47,14 +79,17 @@ def from_model(question: str, options: tuple[str, ...]) -> Clarification:
 
 
 def area_instead_of_position() -> Clarification:
-    return Clarification(MISSING, "area instead of position", response("location.area_instead"), area_choices())
+    options = area_choices()
+    return Clarification(MISSING, "area instead of position", response("location.area_instead"), options,
+                         _area_meanings(options))
 
 
 def which_place(name: str, reply: str | None, options: tuple[str, ...], is_real) -> Clarification | None:
     real = tuple(option for option in options if is_real(option))
     if len(real) < 2:
         return None
-    return Clarification(AMBIGUOUS, "gazetteer place", reply or response("clarify.which_place", place=name), real)
+    return Clarification(AMBIGUOUS, "gazetteer place", reply or response("clarify.which_place", place=name), real,
+                         _area_meanings(real))
 
 
 ANCHOR_PLACES = """
@@ -81,7 +116,7 @@ def several_branches(rows: list[dict[str, Any]], deadline: float | None) -> Clar
         for place in places
     ]
     return Clarification(AMBIGUOUS, "several branches", response("clarify.several_branches"),
-                         tuple(dict.fromkeys(options))[:MAX_CHOICES])
+                         tuple(dict.fromkeys(options))[:max_choices()])
 
 
 AREA_BY_PATTERN = "MATCH (a:Area) WHERE a.name =~ $value RETURN count(a) AS areas"
@@ -104,38 +139,43 @@ def unknown_area(plan: QueryPlan, question: str, conversation_context: str, dead
             return Clarification(MISSING, "unknown area", coverage.message, tuple(coverage.suggestions))
         if outside_only or _has_area(value, how, deadline) is not False:
             continue
-        city = policy("coverage")["city"]
-        message = response("clarify.unknown_area", place=label, city=city) if label \
-            else response("clarify.unknown_area_unnamed", city=city)
-        return Clarification(MISSING, "unknown area", message, area_choices())
+        return area_not_found(label)
     return None
 
 
-FILLER_WORDS = {"the", "a", "an", "one", "branch", "outlet", "in", "at", "yes", "no", "please", "that"}
+def area_not_found(name: str | None) -> Clarification:
+    city = policy("coverage")["city"]
+    message = response("clarify.unknown_area", place=name, city=city) if name \
+        else response("clarify.unknown_area_unnamed", city=city)
+    options = closest_areas(name) or area_choices()
+    return Clarification(MISSING, "unknown area", message, options, _area_meanings(options))
+
+
+# Areas a name most likely means: a typo of one, or a landmark inside one.
+def closest_areas(name: str | None) -> tuple[str, ...]:
+    if not name:
+        return ()
+    found = [short_area(place.area) for place in places_called(name) if place.inside and place.area]
+    return tuple(dict.fromkeys(found))[:max_choices() - 1]
 
 
 def already_said(question: str, options: tuple[str, ...] | list[str]) -> bool:
     asked = re.sub(r"[^a-z0-9]", "", question.lower())
+    filler = set(settings()["filler_words"])
     named = 0
     for option in options or ():
-        words = [word for word in re.findall(r"[a-z0-9]+", option.lower()) if word not in FILLER_WORDS]
+        words = [word for word in re.findall(r"[a-z0-9]+", option.lower()) if word not in filler]
         named += len(words) >= 2 and all(word in asked for word in words)
     # Several options named in the question are the ambiguity itself ("Japanese Chinese food").
     return named == 1
 
 
-OPTION_WORDS = {"i", "mean", "want", "option", "options", "place", "places", "restaurant", "restaurants", "one",
-                "each", "a", "an", "the", "and", "or", "for", "of", "to", "with", "food", "please", "just", "both"}
-SAME_MEANING = {"budget": "cheap", "affordable": "cheap", "inexpensive": "cheap", "cheaper": "cheap",
-                "premium": "expensive", "pricey": "expensive", "luxury": "expensive", "upscale": "expensive",
-                "fine": "expensive", "dining": "", "high": "expensive", "end": ""}
-
-
 def same_options(options: tuple[str, ...] | list[str]) -> bool:
+    ignored, same = set(settings()["option_words"]), settings()["same_meaning"]
     keys = []
     for option in options or ():
-        words = {SAME_MEANING.get(word, word) for word in re.findall(r"[a-z]+", option.lower())}
-        keys.append(frozenset(words - OPTION_WORDS - {""}))
+        words = {same.get(word, word) for word in re.findall(r"[a-z]+", option.lower())}
+        keys.append(frozenset(words - ignored - {""}))
     return any(keys[i] and keys[i] == keys[j] for i in range(len(keys)) for j in range(i + 1, len(keys)))
 
 
@@ -170,12 +210,57 @@ LIMIT $limit
 """.strip()
 
 
-# Restaurants whose name has the longest start of what was typed as whole words ("village park nasi lemak" ->
-# Village Park; "my" inside "Salmy" is no match), most-reviewed first, as "Name (area)" choices.
+NAME_WORDS = """
+MATCH (t:Restaurant)
+OPTIONAL MATCH (t)-[:LOCATED_IN]->(:Location)-[:IN_AREA]->(a:Area)
+RETURN toLower(t.name + ' ' + coalesce(a.name, '')) AS label
+""".strip()
+
+
+def _name_vocabulary(deadline: float | None) -> set[str]:
+    found = execute_cypher(NAME_WORDS, {}, timeout_seconds=_query_time(deadline), purpose="name words")
+    return {word for row in found.records for word in re.findall(r"[a-z0-9]+", _compact_words(row.get("label")))} \
+        if found.status == "success" else set()
+
+
+def _compact_words(text: Any) -> str:
+    return str(text or "").lower().replace("'", "").replace("’", "")
+
+
+# Asks first when the query dropped a misspelt word of the named restaurant ("vilage park").
+def shortened_name(plan: QueryPlan, deadline: float | None) -> Clarification | None:
+    places = (plan.intent or {}).get("places") or []
+    searched = plan.parameters.get("name_words")
+    if len(places) != 1 or not isinstance(searched, list) or not searched:
+        return None
+    dropped = set(map(_compact, places[0])) - {_compact(str(word)) for word in searched}
+    if not dropped or not dropped - _name_vocabulary(deadline):
+        return None
+    return missing_place(plan, False, deadline)
+
+
+# Typos replaced by the closest restaurant-name word ("vilage" -> "village").
+def _respelt(words: list[str], deadline: float | None) -> list[str]:
+    settings = policy("gazetteer")
+    vocabulary = sorted(_name_vocabulary(deadline))
+    return [word if word in vocabulary or len(word) < settings["fuzzy_min_length"]
+            else next(iter(difflib.get_close_matches(word, vocabulary, 1, settings["fuzzy_cutoff"])), word)
+            for word in map(_compact, words)]
+
+
+# Restaurants named like the longest start of the typed words, most reviewed first; typos corrected if none.
 def names_like(words: list[str], deadline: float | None) -> tuple[str, ...]:
-    for end in range(len(words) - 1, 0, -1):
+    found = _names_like(words, deadline, len(words) - 1)
+    if found:
+        return found
+    respelt = _respelt(words, deadline)
+    return _names_like(respelt, deadline, len(respelt)) if respelt != list(map(_compact, words)) else ()
+
+
+def _names_like(words: list[str], deadline: float | None, longest: int) -> tuple[str, ...]:
+    for end in range(longest, 0, -1):
         patterns = [rf"(?s).*\b{re.escape(_compact(word))}\b.*" for word in words[:end]]
-        found = execute_cypher(CALLED_LIKE, {"patterns": patterns, "limit": MAX_CHOICES - 1},
+        found = execute_cypher(CALLED_LIKE, {"patterns": patterns, "limit": max_choices() - 1},
                                timeout_seconds=_query_time(deadline), purpose="named place").records
         rows = [row for row in found if row.get("name")]
         if rows:
@@ -208,7 +293,10 @@ def missing_place(plan: QueryPlan, has_position: bool, deadline: float | None) -
 NEARBY_BY_RESTAURANTS = """
 MATCH (r:Restaurant {counted_as_open: true})-[:NEAR]->(np:NearbyPlace {kind: $kind})
 WHERE np.name IS NOT NULL
-RETURN np.name AS name, count(r) AS restaurants
+OPTIONAL MATCH (r)-[:LOCATED_IN]->(:Location)-[:IN_AREA]->(a:Area)
+WITH np, r, a
+WHERE size($areas) = 0 OR any(area IN $areas WHERE toLower(a.name) CONTAINS area)
+RETURN np.name AS name, count(DISTINCT r) AS restaurants
 ORDER BY restaurants DESC
 LIMIT $limit
 """.strip()
@@ -217,11 +305,12 @@ LIMIT $limit
 # "the mall" is one mall the user has in mind; "a mall" or "malls" is any of them. The model names the kind
 # reliably but not this difference, so the user's own article decides it.
 def _one_in_mind(question: str, kind: str) -> bool:
-    return bool(re.search(rf"\bthe\s+(?:\w+\s+)?{re.escape(kind.replace('_', ' '))}\b(?!s)", question, re.IGNORECASE))
+    words = "|".join(re.escape(word) for word in settings()["one_in_mind_words"])
+    return bool(re.search(rf"\b(?:{words})\s+(?:\w+\s+)?{re.escape(kind.replace('_', ' '))}\b(?!s)", question,
+                          re.IGNORECASE))
 
 
-# ambiguous: "near the mall" means one mall the user has in mind; with no name and no position, ask which one,
-# offering the places of that kind with the most restaurants around them.
+# "near the mall" with no name or position: ask which, from the busiest ones in the area named.
 def unnamed_landmark(plan: QueryPlan, has_position: bool, deadline: float | None,
                      question: str = "") -> Clarification | None:
     near = (plan.intent or {}).get("near") or {}
@@ -229,7 +318,8 @@ def unnamed_landmark(plan: QueryPlan, has_position: bool, deadline: float | None
         return None
     if near.get("which") != "unnamed" and not _one_in_mind(question, near["kind"]):
         return None
-    rows = execute_cypher(NEARBY_BY_RESTAURANTS, {"kind": near["kind"], "limit": MAX_CHOICES},
+    areas = [str(area).strip().lower() for area in (plan.intent or {}).get("areas") or [] if str(area).strip()]
+    rows = execute_cypher(NEARBY_BY_RESTAURANTS, {"kind": near["kind"], "limit": max_choices(), "areas": areas},
                           timeout_seconds=_query_time(deadline), purpose="nearby places").records
     names = tuple(row["name"] for row in rows if row.get("name"))
     if len(names) < 2:
@@ -257,19 +347,38 @@ def broad_area(plan: QueryPlan, has_position: bool, deadline: float | None) -> C
             continue
         rows = execute_cypher(AREA_RESTAURANTS, {"value": wanted}, timeout_seconds=_query_time(deadline),
                               purpose="area check").records
+        # Whole words only.
+        asked = set(_words(wanted))
         places: dict[str, int] = {}
+        areas: dict[str, set[str]] = {}
         for row in rows:
-            code, _, inside = str(row.get("area") or "").partition(" (")
-            if wanted in code.lower():
+            area = str(row.get("area") or "")
+            code, _, inside = area.partition(" (")
+            if asked <= set(_words(code)):
                 places = {}
                 break
             for name in (part.strip() for part in inside.rstrip(")").split(",")):
-                if wanted in name.lower():
+                if asked and asked <= set(_words(name)):
                     places[name] = places.get(name, 0) + (row.get("restaurants") or 0)
+                    areas.setdefault(name, set()).add(area)
         if len(places) < 2 or any(name.lower() == wanted for name in places):
             continue
-        busiest = sorted(places, key=places.get, reverse=True)[:MAX_CHOICES - 1]
+        # Skip a choice whose areas a busier one already covers.
+        busiest, covered = [], set()
+        for name in sorted(places, key=places.get, reverse=True):
+            if not areas[name] <= covered and len(busiest) < max_choices() - 1:
+                busiest.append(name)
+                covered |= areas[name]
+        if len(busiest) < 2:
+            continue
         label = str(value).strip()
+        whole = response("clarify.whole_area", place=label)
+        meanings = {name: _meaning(name, areas[name]) for name in busiest}
+        meanings[whole] = _meaning(label, set().union(*areas.values()))
         return Clarification(AMBIGUOUS, "broad area", response("clarify.broad_area", place=label),
-                             (*busiest, response("clarify.whole_area", place=label)))
+                             (*busiest, whole), meanings)
     return None
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9]+", text.lower())
