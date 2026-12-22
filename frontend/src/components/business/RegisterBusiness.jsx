@@ -7,7 +7,7 @@ import { useAuth } from "../../context/AuthContext.jsx";
 import {
   AMBIANCES, BUSINESS_STATUSES, BUSINESS_STEPS, BUSINESS_STYLES, CITY, CUISINES, DOCUMENT_TYPES, FACILITY_GROUPS,
   HALAL_STATUSES, MAX_AMBIANCES, MAX_CUISINES, MAX_DESCRIPTION, MAX_TARGET_SEGMENTS, PHOTO_TYPES, RESTAURANT_TYPES,
-  FORM_SECTIONS, SERVICE_STYLES, TARGET_SEGMENTS, YES_NO, businessStepOneErrors, businessStepTwoErrors, groupFacilities,
+  FORM_SECTIONS, SERVICE_STYLES, TARGET_SEGMENTS, YES_NO, businessStepOneErrors, businessStepTwoErrors, openFlags,
   isChain, sectionId, sectionStep, shortArea, stepOf, todayIso, useBusinessOptions,
 } from "../../services/businessForm";
 import {
@@ -67,14 +67,8 @@ function RegisterBusiness({ form, setForm, step, setStep, darkMode = false, flag
   const check = STEP_CHECKS[step];
   const allErrors = check ? check(form) : {};
   const [savedForm] = useState(form);
-  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  const unchanged = (flag) => {
-    if (flag.group === "all") return same([...form.facilities].sort(), [...savedForm.facilities].sort());
-    if (flag.group) return same(groupFacilities(form.facilities, flag.group), groupFacilities(savedForm.facilities, flag.group));
-    return Boolean(flag.field) && same(form[flag.field], savedForm[flag.field]);
-  };
-  const openFlags = flags.filter(unchanged);
-  const flagErrors = Object.fromEntries(openFlags.filter((flag) => flag.field).map((flag) => [flag.field, flag.note]));
+  const stillOpen = openFlags(flags, form, savedForm);
+  const flagErrors = Object.fromEntries(stillOpen.filter((flag) => flag.field).map((flag) => [flag.field, flag.note]));
   // A server message stays until its field changes
   const liveServerErrors = Object.fromEntries(Object.entries(serverErrors).filter(([field, entry]) => (
     JSON.stringify(form[field]) === entry.value)).map(([field, entry]) => [field, entry.message]));
@@ -109,8 +103,8 @@ function RegisterBusiness({ form, setForm, step, setStep, darkMode = false, flag
   }, [latitude, longitude, setForm]);
 
   // A section's own flags (a facility group's, or one with no field): shown until changed
-  const flagsIn = (title) => openFlags.filter((flag) => flag.section === title && !flag.field);
-  const firstFlagOn = (target) => openFlags
+  const flagsIn = (title) => stillOpen.filter((flag) => flag.section === title && !flag.field);
+  const firstFlagOn = (target) => stillOpen
     .filter((flag) => sectionStep(flag.section) === target)
     .sort((a, b) => FORM_SECTIONS.indexOf(a.section) - FORM_SECTIONS.indexOf(b.section))[0];
   const flagTarget = (flag) => (flag ? flag.field ?? sectionId(flag.section) : null);
@@ -141,7 +135,7 @@ function RegisterBusiness({ form, setForm, step, setStep, darkMode = false, flag
         return;
       }
     }
-    const waiting = openFlags[0];
+    const waiting = stillOpen[0];
     if (waiting) {
       setSendError(`Change everything the admin flagged before you resubmit: ${waiting.label}.`);
       goTo(sectionStep(waiting.section), flagTarget(waiting));
@@ -348,7 +342,7 @@ function RegisterBusiness({ form, setForm, step, setStep, darkMode = false, flag
         ) : submitted ? (
           <SubmittedNotice email={submittedEmail} />
         ) : (
-          <ReviewDetails form={form} onEdit={goTo} flags={openFlags} />
+          <ReviewDetails form={form} onEdit={goTo} flags={stillOpen} />
         )}
 
         {options.state === "ready" && sendError && !submitted && (

@@ -151,6 +151,16 @@ export function groupFacilities(facilities, groupKey) {
   return group ? group.items.map((item) => item.value).filter((value) => facilities.includes(value)) : [];
 }
 
+export function openFlags(flags, form, savedForm) {
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const unchanged = (flag) => {
+    if (flag.group === "all") return same([...form.facilities].sort(), [...savedForm.facilities].sort());
+    if (flag.group) return same(groupFacilities(form.facilities, flag.group), groupFacilities(savedForm.facilities, flag.group));
+    return Boolean(flag.field) && same(form[flag.field], savedForm[flag.field]);
+  };
+  return flags.filter(unchanged);
+}
+
 // Closed or 24-hour days still need a period in case they're reopened.
 export function formForEditing(saved) {
   const base = emptyBusinessForm();

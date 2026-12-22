@@ -20,6 +20,7 @@ import AttributionViewModel from "@arcgis/core/widgets/Attribution/AttributionVi
 import { basemapSpec } from "../../services/mapBasemaps";
 import { AREA_COLOR, CLUSTER_STOPS, MARKED_OUTLINE, RADIUS_COLOR, alternativeLine, areaShadeColor, areaShading, legendEntries, mapOverlays, siteLabel, overlayFacts, overlayGroups, polygonRings } from "../../services/mapOverlays";
 import { mapPlaces } from "../../services/mapPlaces";
+import { zoomView } from "../../services/mapGeometry";
 import { markerImage, symbolKey, symbolLegend } from "../../services/mapSymbols";
 import { CONTEXT, CONTEXT_LAYERS, contextLegend, contextName, contextRenderer, contextUrl, contextWhere } from "../../services/mapContext";
 import { SCENE_MS, applyTourScript, cinematicScenes, shortOpening } from "../../services/cinematicScript";
@@ -512,7 +513,7 @@ function MapPreview({ mapData, darkMode = false, playRequest = 0, script = null,
     if (layersRef.current) layersRef.current.markers.renderer = markerRenderer(places, tourPlace ?? state.selected);
   }, [tourPlace, state.selected, places, overlays]);
 
-  const zoom = (step) => viewRef.current?.goTo({ zoom: viewRef.current.zoom + step }).catch(() => {});
+  const zoom = (step) => zoomView(viewRef.current, step);
   // A quick fix first, since most laptops have no GPS and a precise-only request times out; a precise fix
   // replaces it when available. The faint circle shows the fix's accuracy.
   const locate = () => {

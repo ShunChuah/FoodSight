@@ -7,6 +7,10 @@ export function pointFeatures(mapData) {
   });
 }
 
+export function zoomView(view, step) {
+  return view?.goTo({ zoom: view.zoom + step }).catch(() => {});
+}
+
 export function featurePosition(feature) {
   return [feature.geometry.coordinates[1], feature.geometry.coordinates[0]];
 }

@@ -6,6 +6,7 @@ import ChatHistoryItem from "./ChatHistoryItem";
 import ChatHistoryItemSkeleton from "./ChatHistoryItemSkeleton";
 import GeneralDialog from "../modals/GeneralDialog";
 import SidebarFooter from "./SidebarFooter";
+import { chatsMatching } from "../../services/chatSearch";
 import "../../styles/sidebar.css";
 
 function Sidebar({
@@ -36,9 +37,7 @@ function Sidebar({
   const [chatPendingDeletion, setChatPendingDeletion] = useState(null);
 
   const searchInputRef = useRef(null);
-  const filteredChats = chats.filter((chat) =>
-    chat.title.toLowerCase().includes(searchTerm.trim().toLowerCase()),
-  );
+  const filteredChats = chatsMatching(chats, searchTerm);
 
   useEffect(() => {
     const handleClickOutside = (event) => {
