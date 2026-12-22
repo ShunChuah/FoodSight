@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Search policies and defaults only. Category meanings, aliases and price tiers are defined in categories.json. Restart the backend after edits. Explicit user constraints take precedence. Schema capabilities and security ceilings remain in code; deployment/model settings remain in .env.",
+  "description": "Search policies and defaults. Restart the backend after edits.",
   "policy": {
     "coverage": {
       "description": "Only records connected through an Area to this City are supported. Search-radius expansion never extends city coverage. Whether a named place is outside the city comes from the gazetteer and the City boundary in the graph, never from a list. A place outside the city gets a reply that only the city is covered, with its nearest areas as quick replies, or the areas with the most open restaurants when its position is not known (popular_areas only when the graph cannot be read). popular_areas must name a graph area: its section code (\"SS 2\") or a place in its brackets (\"Kota Damansara\"). A general explanation is refused as not about food only when the model says so and it mentions fewer than explanation_food_words food words from categories.json (one stray word such as \"American\" is not enough to keep it).",

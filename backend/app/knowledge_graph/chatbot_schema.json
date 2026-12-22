@@ -1,5 +1,5 @@
 {
-  "description": "What the chatbot's query model needs on top of ontology.json (the graph's structure) and categories.json (the allowed values). Only what is listed here is shown to the model and may be used in its queries; every other label, property and relationship of ontology.json is left out. A property's vocabulary is the categories.json column <table>.<property>, unless vocabulary names another one. A relationship's description comes from ontology.json unless one is given here. Everything named here must exist in ontology.json, or the backend refuses to start.",
+  "description": "The graph labels, properties and relationships the query model may use. Every name must exist in ontology.json.",
   "vocabulary_source": "categories.json",
   "meta": {
     "domain": "Food and drink outlets in Petaling Jaya (PJ), Selangor, Malaysia. Each Restaurant node is one branch, not a brand.",

@@ -1,5 +1,5 @@
 {
-  "description": "Verified examples added to the Cypher prompt. Queries return restaurant_id plus computed values only (and anchor_id when starting from a named restaurant); the application adds the restaurant details. Non-query examples show the action (clarify, explain, decline) with its reply and options. Each query must pass the validator (tests/test_cypher_and_answers.py). Use only ontology.json names and categories.json values.",
+  "description": "Example questions and answers shown to the query model. Each query must pass the Cypher validator.",
   "examples": [
     {
       "question": "Halal Japanese restaurants in SS 2 under RM30",

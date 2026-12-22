@@ -1,5 +1,5 @@
 {
-  "description": "Context layers from the stakeholder's (Kleos/AFED) OpenStreetMap service. Values are Geofabrik fclass values (OSM GIS standard 0.7). Each layer starts off so the answer reads first. maps: \"all\" offers the layer on any map with places or areas, \"areas\" only on maps that draw areas. minScale: the layer draws only when zoomed in past this scale. icon: the class's map icon, an OSM tag matched to an OpenStreetMap Carto icon or a Lucide icon name; scripts/build_map_symbols.mjs builds them. name_field: shown when hovering a feature; item names one feature of the class; a feature with no name shows it instead.",
+  "description": "Map context layers from the stakeholder's OpenStreetMap service.",
   "service": "https://gis.afedholdings.com/server/rest/services/OSM/MapServer",
   "field": "fclass",
   "name_field": "name",
