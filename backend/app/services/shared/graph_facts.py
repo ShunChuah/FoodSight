@@ -1,6 +1,8 @@
 # Figures about PJ as a whole, read from Neo4j so they follow the data. execute_cypher caches each read for a
 # few minutes, so these cost one small query now and then.
 
+import json
+import math
 from typing import Any
 
 from .neo4j import execute_cypher
@@ -59,7 +61,7 @@ def landmark(near: dict[str, Any] | None, ids: list[Any] | None = None,
     return row if row and isinstance(row.get("latitude"), (int, float)) else None
 
 
-# Each area's DBSCAN food clusters and their density, weighted by the area's places in each (FR-35).
+# Each area's DBSCAN food clusters and their density, weighted by the area's places in each.
 AREA_DENSITY = """
 MATCH (c:Cluster)-[s:SPANS]->(a:Area)
 RETURN a.name AS area_name, count(c) AS clusters, sum(s.restaurant_count) AS clustered,
@@ -77,3 +79,38 @@ def area_density(timeout_seconds: float | None = None) -> dict[str, dict[str, fl
                                "largest": int(row["largest"] or 0), "densest": round(float(row["densest"] or 0), 1),
                                "density": round(float(row["density"] or 0), 1)}
             for row in found.records if row.get("area_name")}
+
+
+AREA_BOUNDARIES = """
+MATCH (a:Area) WHERE a.boundary_geojson IS NOT NULL
+RETURN a.name AS area_name, a.boundary_geojson AS boundary
+""".strip()
+EARTH_KM_PER_DEGREE = 111.32
+
+
+def _ring_km2(ring: list[list[float]]) -> float:
+    if len(ring) < 3:
+        return 0.0
+    scale = math.cos(math.radians(sum(point[1] for point in ring) / len(ring)))
+    points = [(lon * EARTH_KM_PER_DEGREE * scale, lat * EARTH_KM_PER_DEGREE) for lon, lat, *_ in ring]
+    return abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(points, points[1:] + points[:1]))) / 2
+
+
+def boundary_km2(geojson: str) -> float:
+    shape = json.loads(geojson)
+    polygons = shape["coordinates"] if shape.get("type") == "MultiPolygon" else [shape["coordinates"]]
+    return sum(_ring_km2(polygon[0]) - sum(_ring_km2(hole) for hole in polygon[1:]) for polygon in polygons if polygon)
+
+
+# {area name: its land size in km2, from its boundary}. None when the graph cannot be read.
+def area_sizes(timeout_seconds: float | None = None) -> dict[str, float] | None:
+    found = execute_cypher(AREA_BOUNDARIES, {}, timeout_seconds=timeout_seconds, purpose="area sizes")
+    if found.status != "success":
+        return None
+    sizes = {}
+    for row in found.records:
+        try:
+            sizes[row["area_name"]] = boundary_km2(row["boundary"])
+        except (TypeError, ValueError, KeyError, IndexError):
+            continue
+    return {name: size for name, size in sizes.items() if size > 0}

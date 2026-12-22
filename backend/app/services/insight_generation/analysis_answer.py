@@ -6,14 +6,16 @@ from typing import Any, Callable
 
 from ...contracts import AnswerResult
 from ..query_generation.cypher_generation import load_vocabulary
+from ..shared.config import policy
 from ..shared.diagnostics import kg_debug
 from ..shared.progress import TurnCancelled
 from ..shared.messages import response
+from .analysis_method import analysis_method
 from .answer_checks import _checked_payload, _numbers
 from .answer_evidence import _business_evidence, _group_evidence
 from .answer_model import _model_answer
 from .answer_prompts import ANALYSIS_FORMAT, ANALYST_INSTRUCTIONS, AREAS_FORMAT, REVIEWS_FORMAT
-from .answer_text import TIER_WORDS, _earlier_chat, _sentence, _text_of, _without_markers, area_label, clean_opening
+from .answer_text import TIER_WORDS, _earlier_chat, _sentence, _text_of, _without_markers, advice_lines, area_label, clean_opening
 from .graph_query import COMPETITOR_WORDS
 from .graph_reads import reviewed_place
 from .presentation import distance_label, money_label
@@ -48,7 +50,7 @@ NOT_A_COUNT = re.compile(r"pct|share|rating|price|spend|avg|average|per_|ratio|r
 # number is exact.
 def _analysis(user_query: str, rows: list[dict[str, Any]], note: str | None, conversation_context: str,
               deadline: float | None, kind: str, on_answer: Callable[[str], None] | None = None,
-              business: bool = True, counted: str = "") -> AnswerResult:
+              business: bool = True, counted: str = "", places: tuple[str, ...] = ()) -> AnswerResult:
     # A diner's count gets the figures, not business advice.
     diner = not business and kind == "groups"
     place = reviewed_place(rows, deadline) if kind == "reviews" else None
@@ -95,15 +97,16 @@ def _analysis(user_query: str, rows: list[dict[str, Any]], note: str | None, con
         answer = _model_answer(prompt, ANALYST_INSTRUCTIONS + "\n\n" + output_format, deadline, render, partial,
                                note, on_answer)
         if answer is None:
-            return AnswerResult(status="fallback", text=fallback)
+            return AnswerResult(status="fallback", text=fallback, places=places)
     except TurnCancelled:
         raise
     # Any failure while writing still shows the places found, written out without the model.
     except Exception as exc:
         kg_debug("Answer used the written-out fallback", {"reason": f"{type(exc).__name__}: {exc}"})
-        return AnswerResult(status="fallback", text=fallback)
+        return AnswerResult(status="fallback", text=fallback, places=places)
     answer = _without_markers(answer)
-    return AnswerResult(status="success", text=f"{note}\n\n{answer}" if note else answer, used_llm=True)
+    return AnswerResult(status="success", text=f"{note}\n\n{answer}" if note else answer, used_llm=True,
+                        places=places)
 
 
 # The briefing: the answer, one block of figures (a competitor table, review themes or key figures), what stands out,
@@ -141,11 +144,14 @@ def render_analysis(rows: list[dict[str, Any]], kind: str, payload: dict | None 
         if counted:
             total = next((value for key, value in rows[0].items() if not _hidden(key)
                           and isinstance(value, int) and not isinstance(value, bool)), len(counted))
+            # The map shows every counted place; the answer names a few.
+            counted = counted[:policy("market_mix")["table_rows"]]
             title = (response("analyst.counted_all") if total <= len(counted)
                      else response("analyst.counted_places", count=f"{total:,}"))
             lines += _competitor_block(counted, question, title=title, highlights=False)
+    lines += analysis_method(rows, kind)
     if not diner and _text_of(payload.get("recommendation")):
-        lines += ["", f"**{response('analyst.recommendation')}**", _sentence(_text_of(payload["recommendation"]))]
+        lines += advice_lines(_sentence(_text_of(payload["recommendation"])), payload)
     return "\n".join(lines)
 
 

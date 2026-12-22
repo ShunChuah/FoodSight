@@ -54,7 +54,7 @@ INTENT_DEFAULTS = {"category": "none", "preferences": [], "budget": False, "loca
                    "day": "today", "time": "", "ranking": "relevance", "best": False, "target_price": 0,
                    "customer_focus": False, "analysis": "none", "mix_by": "type",
                    "focus": [], "cuisines": [], "places": [], "near": {"kind": "none", "name": "", "which": "none"}}
-# FR-49: what the question names, read from the question itself so later checks never parse the generated Cypher.
+# What the question names, read from the question itself so later checks never parse the generated Cypher.
 NEAR_WHICH = ("none", "named", "any", "unnamed")
 MAX_PLACES = 4
 
@@ -76,7 +76,10 @@ INTENT_SCHEMA = {
                                  "any question, also one written straight after a restaurant (\"sushi king ss2\" = "
                                  "[\"ss2\"]); [] when they name none or mean all of "
                                  "PJ. A mall or other landmark goes in near, a restaurant in places."},
-        "objective": {"type": "string", "enum": STUDY_OBJECTIVES},
+        "objective": {"type": "string", "enum": STUDY_OBJECTIVES,
+                      "description": "The business goal for where_to_open: exposure (more customers, visibility); "
+                                     "low_competition (few rivals, room for another one, a gap, not crowded); "
+                                     "strongest_market (proven demand, the busiest market); otherwise balanced."},
         "price_position": {"type": "string", "enum": PRICE_POSITIONS,
                            "description": "The price level asked for without a number, for diners and businesses alike: "
                                           "budget (cheap, affordable), mid (mid-range, moderate), premium (expensive, "
@@ -95,13 +98,14 @@ INTENT_SCHEMA = {
             "the least competition or strongest market for it, whether named areas suit it); none when they ask who "
             "their competitors would be (\"who would I compete with if I open X in SS2\"), since the answer is those "
             "places. mix: how the places of an "
-            "area or PJ split into groups by mix_by (cuisine mix, saturated, what share, how many do delivery). "
+            "area or PJ split into groups by mix_by (cuisine mix, saturated or crowded with a kind, what share, how many do "
+            "delivery). "
             "what_to_open: a concept, cuisine or kind of place to open in an area (what kind of cafe would do well, "
             "what is missing), or the one with the least competition. pricing: the prices of a concept, cuisine or "
             "kind of place, planned or existing, from anyone (what to charge, what people spend, \"price range of mamak in PJ\", "
             "average meal price); the cypher returns its direct competitors. compare_areas: areas ranked by one group, with mix_by its column and "
-            "focus the values asked. density: how packed with food places an area or PJ is (dense, food hubs, "
-            "hotspots). These work on areas: the places near a landmark (a mall, a station) are none. none "
+            "focus the values asked. density: how packed with all food places an area or PJ is, also areas compared on it "
+            "(dense, food hubs, hotspots, \"is SS2 more packed than Uptown\"). These work on areas: the places near a landmark (a mall, a station) are none. none "
             "otherwise. category narrows them (cafes).")},
         "mix_by": {"type": "string", "enum": list(MIX_BY), "description": (
             "The column a mix or compare_areas splits places by: type, cuisine, business_style (chains), price_tier "
@@ -115,7 +119,8 @@ INTENT_SCHEMA = {
         "cuisines": {"type": "array", "items": {"type": "string"}, "description": (
             "Cuisines (cuisine.name values) an analysis is narrowed to, split by another mix_by: \"price mix of "
             "Japanese restaurants\" = [\"Japanese\"] with price_tier; \"most halal Chinese places\" = the Chinese "
-            "cuisines with halal; [] otherwise.")},
+            "cuisines with halal; for pricing, every cuisine of the concept priced (a Thai seafood place = "
+            "[\"Thai\", \"Seafood\"]); [] otherwise.")},
         "places": {"type": "array", "items": {"type": "array", "items": {"type": "string"}},
                    "description": "Each restaurant or brand the user names, as lowercase words without apostrophes "
                                   "or area (\"ZUS Coffee or Calibrate\" = [[\"zus\", \"coffee\"], [\"calibrate\"]]); "
@@ -145,7 +150,10 @@ RESPONSE_SCHEMA = {
         "ambiguity": {"type": "string", "enum": list(AMBIGUITY)},
         "food_or_drink": {"type": "boolean"},
         "details": {"type": "boolean"},
-        "business": {"type": "boolean"},
+        "business": {"type": "boolean", "description": (
+            "true when the user asks as an owner, operator or analyst (opening or running a place, competitors, "
+            "whether an area has too many of a kind, pricing, market research), also in a follow-up; a plain count "
+            "with no business context (\"how many Korean restaurants are in Uptown?\") is a diner's question.")},
         "intent": INTENT_SCHEMA,
         "reply": {"type": "string"},
         "options": {"type": "array", "items": {"type": "string"}},
@@ -217,7 +225,8 @@ OUTPUT_RULES = """# Writing the Cypher
   CASE WHEN EXISTS {{ (r)-[:SERVES]->(:Cuisine {{name: 'Thai'}}) }}. Areas ranked by an average need at least 10 restaurants. Areas the user names: only those, one
   row each. Sentiment over time: count each sentiment per period.
 - What people say, praise or complain about: query Review and return r.name AS restaurant, v.sentiment AS
-  sentiment, v.individual_rating AS stars, left(v.text, 300) AS review, up to 10 rows. Never return author_name.
+  sentiment, v.individual_rating AS stars, left(v.text, 300) AS review, newest first (v.published_at), up to 10
+  rows. Never return author_name.
 
 # Choosing the action
 Write every reply as a friendly local food guide in plain English, whatever language the user writes in: never
@@ -225,9 +234,7 @@ mention vocabularies, datasets, properties, queries or the graph. A field an act
 - query (the usual action): the Cypher goes in cypher, never in reply. A vague word with a sensible default needs
   no question: use the default. details is true only when the user asks about one restaurant they named or referred
   to (more about it, its hours, phone, address, halal status or booking); then return only r.restaurant_id, since
-  the app adds everything else. business is true when the user asks as an owner, operator or analyst (opening or
-  running a place, competitors, pricing, market research), also in a follow-up; a plain count with no business
-  context ("how many Korean restaurants are in Uptown?") is a diner's question.
+  the app adds everything else.
 - ambiguity, for every question: conflict when it asks for things one place cannot all be (two price levels,
   diets or moods that exclude each other: cheap but luxurious, a vegan barbecue); unclear when it can mean clearly
   different things and the answers would differ a lot ("BBQ": grilling at the table or barbecued dishes; "Japanese
@@ -528,9 +535,7 @@ def defaults_prompt() -> str:
         f"conversation (never ids from the examples), in the order asked, LIMIT {RESTAURANT_LIMIT}.",
         "- analysis, mix_by and focus: as their descriptions say. For mix, what_to_open, compare_areas and density the "
         "cypher is MATCH (a:Area) RETURN count(a) AS areas.",
-        "- For where_to_open, objective is exposure "
-        "(more customers, visibility), low_competition or strongest_market, otherwise balanced; "
-        "target_price is the price per person they name (RM15 = 15); "
+        "- For where_to_open, objective is as its description says; target_price is the price per person they name (RM15 = 15); "
         "customer_focus is true when they name who the outlet is for.",
         "",
         "# Locations",

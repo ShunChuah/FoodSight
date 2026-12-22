@@ -4,9 +4,6 @@ from ..shared.config import policy
 from .graph_reads import DETAIL_COLUMNS
 from .presentation import comparison_evidence, distance_label, hours_label, money_label
 from .opening_hours import WEEKDAYS, weekday_today
-from .ranking import opens_at
-
-NOON = 12 * 60
 
 
 # The day asked about, when it is not today.
@@ -15,19 +12,13 @@ def asked_day(intent: dict[str, Any] | None) -> str | None:
     return day if day in WEEKDAYS and day != weekday_today() else None
 
 
-def about_time(intent: dict[str, Any] | None) -> bool:
-    intent = intent or {}
-    return bool(intent.get("time")) or asked_day(intent) is not None
-
-
-# Today's hours are left out of a list unless the question is about time, or the place only opens at noon or later.
-def _restaurant_evidence(rows: list[dict[str, Any]], card: bool = False, hours: bool = True,
+# Hours for the day asked (today by default); the model mentions them only when relevant.
+def _restaurant_evidence(rows: list[dict[str, Any]], card: bool = False,
                          day: str | None = None) -> list[dict[str, Any]]:
     comparisons = comparison_evidence(rows)
     evidence = []
     for row in rows:
-        opens = opens_at(row.get("hours_today"))
-        timed = (hours or (opens is not None and opens >= NOON)) and not day
+        timed = not day
         item = {
             **{key: value for key, value in row.items() if key not in DETAIL_COLUMNS and key != "distance_m"},
             "restaurant_name": row.get("restaurant_name"),
@@ -49,7 +40,8 @@ def _restaurant_evidence(rows: list[dict[str, Any]], card: bool = False, hours: 
             "service_style": row.get("service_style") if row.get("service_style") != "unknown" else None,
             "facilities": row.get("facilities"),
             "google_summary": row.get("summary"),
-            "nearest_station": row.get("nearest_station") if card else None,
+            "nearest_station": row.get("nearest_station"),
+            "address": row.get("address"),
             "profile_is_a_guess": row.get("profile_is_a_guess"),
             "hours_today": hours_label(row.get("hours_today")) if timed else None,
             "open_now": row.get("open_now") if timed else None,

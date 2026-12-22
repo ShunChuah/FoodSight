@@ -2,7 +2,8 @@ import re
 from collections import Counter
 from typing import Any, Callable
 
-from .answer_text import TIER_WORDS, _and, _sentence, _text_of, area_label, clean_opening
+from .analysis_method import study_method
+from .answer_text import TIER_WORDS, _and, _sentence, _text_of, advice_lines, area_label, clean_opening
 from ..shared.messages import response, wording
 from .competition_landscape import settings as landscape_settings
 from .market_mix import COMPARED
@@ -171,8 +172,10 @@ def render_area_analysis(rows: list[dict[str, Any]], payload: dict | None = None
     if most_in:
         lines += ["", response("analyst.competitors_across_pj", count=f"{rows[0]['pj']['competitors']:,}",
                                names=_and([f"{count} in {area_label(area)}" for area, count in most_in]))]
+    if done:
+        lines += study_method(rows)
     if done and _text_of(payload.get("recommendation")):
-        lines += ["", "**My recommendation**", _sentence(_text_of(payload["recommendation"]))]
+        lines += advice_lines(_sentence(_text_of(payload["recommendation"])), payload)
     elif done and not payload:
         lines += ["", STUDY_NEXT_STEP]
     return "\n".join(lines)
@@ -270,7 +273,7 @@ def _study_bullets(row: dict[str, Any]) -> list[tuple[str, str]]:
         "market": ("Market size", f"{row['restaurants']} restaurants and {row['reviews']:,} Google reviews"),
         "competition": ("Competition", (
             f"{competitors} direct competitor{'s' if competitors != 1 else ''}, {row['competitor_share']:g}% of local "
-            "restaurants" + (f" (PJ: {pj['competitor_share']:g}%)" if pj.get("competitor_share") is not None else "")
+            "restaurants" + (f" (PJ overall: {pj['competitor_share']:g}%)" if pj.get("competitor_share") is not None else "")
             + (f", {_level(row)}" if _level(row) else "")
         ) if competitors else "No matching direct competitors are currently recorded in this area"),
         "competitor_price": ("Average competitor price", f"{_money(row['competitor_price'])} per person (estimated)")
@@ -316,7 +319,8 @@ def _study_table(rows: list[dict[str, Any]]) -> list[str]:
         ("area_price", "Average area price", lambda row: cell(row.get("area_price"), _money)),
         ("residents", response("analyst.residents_row"),
          lambda row: cell(row.get("residents_per_restaurant"), lambda value: f"{value:,.0f}")),
-        ("hotspots", "Hotspot density (per km²)",
+        # A hotspot can span several areas, so they can share this figure.
+        ("hotspots", "Places per km² in its food hotspot",
          lambda row: cell(row.get("hotspot_density"), lambda value: f"{value:,.0f}")),
         *_landscape_measures(),
     ]

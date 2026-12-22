@@ -38,11 +38,9 @@ WEATHER_REQUEST = re.compile(
 UNSUPPORTED_CAPABILITY_PATTERNS = (
     (r"\brecipes?\b", "recipes"),
     (r"\bhow\s+to\s+(?:cook|make|prepare)\b", "cooking instructions"),
-    (r"\bingredients?\b", "ingredients"),
     (r"\b(?:calories?|nutrition|nutritional)\b", "nutrition information"),
     (r"\b(?:allergens?|allergies)\b", "allergen information"),
     (r"\brevenue\b", "revenue"),
-    (r"\bprofit\b", "profit"),
     (r"\bsales forecast\b", "sales forecasts"),
     (r"\bmonthly sales\b", "monthly sales"),
     (r"\bopening cost\b", "opening costs"),
@@ -55,7 +53,7 @@ UNSUPPORTED_CAPABILITY_PATTERNS = (
     (r"\bstartup\s+budget\b", "startup budget"),
     (r"\bstarting\s+budget\b", "startup budget"),
     (r"\bhow\s+much\s+(?:can|could|does|do|will|would)\b.*\b(?:make|earn)\b", "revenue"),
-    (r"\bfoot\s*traffic\b|\bfootfall\b|\bhow\s+busy\b", "foot traffic"),
+    (r"\bfoot\s*traffic\b|\bfootfall\b", "foot traffic"),
 )
 NO_FOOD_WORD_NEEDED = {"foot traffic"}
 
@@ -78,7 +76,7 @@ def classify_query_scope(user_query: str, conversation_context: str = "No previo
     fnb_signal = has_fnb_signal(user_query)
     unsupported = _unsupported_capabilities(normalized)
     scope = _fnb_scope(normalized, conversation_context, fnb_signal)
-    if unsupported and (fnb_signal or NO_FOOD_WORD_NEEDED.intersection(unsupported)):
+    if unsupported and (about_food(user_query) or NO_FOOD_WORD_NEEDED.intersection(unsupported)):
         return ScopeDecision(status="unsupported", scope=scope,
                              reason=response("errors.unsupported_capability", capabilities=", ".join(unsupported)))
     # Missing keywords are not evidence that the request is unrelated: the model decides.

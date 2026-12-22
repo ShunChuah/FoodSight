@@ -1,11 +1,10 @@
 import re
 from typing import Any
 
-from .answer_checks import CLOCK
 from .answer_prompts import CARD_FIELDS
-from .answer_text import _and, _sentence, _without_markers, _without_technical, area_label, clean_opening
+from .answer_text import _sentence, _without_markers, _without_technical, area_label, clean_opening
 from .presentation import distance_label, hours_label, money_label
-from .restaurant_card import FACILITY_WORDS, SERVICE_WORDS, _profile_card, _services
+from .restaurant_card import _profile_card
 
 
 def _key_words(text: str) -> set[str]:
@@ -37,10 +36,9 @@ def _render_model_answer(payload: dict | None, rows: list[dict[str, Any]], card:
     if card:
         introduction = _direct_answer(clean_opening(payload["introduction"].strip()), question)
         default = "" if note else f"Here's what I have on {rows[0]['restaurant_name']}."
-        introduction = _without_technical(introduction, default)
-        introduction = _on_topic(introduction, rows[0], question) or _service_answer(rows[0], question) or default
-        conclusion = _on_topic(_without_sources(conclusion), rows[0], question)
-        fields = _card_fields(payload.get("fields"), question)
+        introduction = _without_technical(introduction, default) or default
+        conclusion = _without_sources(conclusion)
+        fields = _card_fields(payload.get("fields"))
         return render_restaurants(rows, introduction, descriptions, conclusion, card, fields, question=question)
     conclusion = _without_sources(conclusion)
     if compare:
@@ -59,10 +57,6 @@ def render_restaurants(rows: list[dict[str, Any]], introduction: str, descriptio
         body = _profile_card(rows[0], fields, question)
         keep = conclusion and conclusion.strip() and not _repeats_card(conclusion, rows[0])
         conclusion = _sentence(conclusion) if keep else ""
-        answered = YES_NO_QUESTION.match(question or "") and not introduction.startswith("Here's what I have on")
-        if fields is not None and answered:
-            parts = [_without_markers(introduction), _without_markers(conclusion or "")]
-            return "\n\n".join(part for part in parts if part and part.strip())
         if fields is None:
             sections = body.partition("\n")[2]
             ending = _worth_visiting(conclusion) if conclusion else ""
@@ -167,23 +161,6 @@ def _fact_sentence(row: dict[str, Any]) -> str:
     return "It's " + (", ".join(facts[:-1]) + " and " + facts[-1] if len(facts) > 1 else facts[0]) + "."
 
 
-ASKED_FIELDS = (
-    (r"\b(?:book|booking|reserv\w*|table)\b", ("Services", "Phone")),
-    (r"\b(?:open|close[sd]?|hours?|time|today|tonight|now)\b", ("Hours",)),
-    (r"\b(?:halal|pork|muslim)\b", ("Halal", "Cuisine")),
-    (r"\b(?:phone|call|contact|number)\b", ("Phone",)),
-    (r"\b(?:where|address|location|located|direction|get there)\b", ("Address", "Distance")),
-    (r"\b(?:price|cost|expensive|cheap|budget|how much)\b", ("Price",)),
-    (r"\b(?:rating|rated|reviews?|good|worth)\b", ("Rating", "About")),
-    (r"\b(?:deliver\w*|takeaway|takeout|tapau|dine[- ]?in|drive)\b", ("Services",)),
-    (r"\bpark\w*", ("Parking",)),
-    (r"\b(?:card|cash|pay\w*|contactless|e-?wallet)\b", ("Payment",)),
-    (r"\b(?:lrt|mrt|ktm|train|station|public transport)\b", ("Nearest station",)),
-    (r"\b(?:website|menu|instagram|online)\b", ("Website",)),
-    (r"\b(?:kids?|family|families|children|wheelchair|accessible)\b", ("Good for", "Accessibility")),
-)
-
-
 YES_NO_QUESTION = re.compile(r"^\W*(?:is|are|am|can|could|do|does|did|will|would|should|has|have|any|may)\b", re.IGNORECASE)
 LEADING_YES_NO = re.compile(r"^(?:yes|no)\b\s*[,—–:-]?\s*", re.IGNORECASE)
 SOURCE_PHRASES = re.compile(r"\s*\b(?:from|in|based on|according to) (?:the|my) (?:(?:available|provided) )?"
@@ -196,42 +173,6 @@ def _without_sources(text: str) -> str:
     return re.sub(r",\s*(?=[.;:!?,]|$)", "", text)
 
 
-# A details card only talks about hours or contact details when the question is about them.
-TIME_WORDS = re.compile(r"\b(?:open\w*|clos\w*|hours?|now|today|tonight|tomorrow|late|early|morning|night|"
-                        r"breakfast|brunch|lunch|dinner|supper|\d{1,2}\s*(?:am|pm))\b", re.IGNORECASE)
-CONTACT_WORDS = re.compile(r"\b(?:phone|call|contact|number|whatsapp)\b", re.IGNORECASE)
-
-
-# The card already shows hours and phone, so the prose mentions them only when the question asks.
-def _on_topic(text: str, row: dict[str, Any], question: str) -> str:
-    phone = re.sub(r"\D", "", str(row.get("phone") or ""))
-    asked = _card_fields(None, question) or ()
-    timed = bool(TIME_WORDS.search(question)) or "Hours" in asked
-    contact = bool(CONTACT_WORDS.search(question)) or "Phone" in asked
-
-    def off(sentence: str) -> bool:
-        return ((not timed and bool(CLOCK.search(sentence)))
-                or (not contact and (bool(CONTACT_WORDS.search(sentence))
-                                     or (len(phone) >= 7 and phone[-7:] in re.sub(r"\D", "", sentence)))))
-
-    return " ".join(sentence for sentence in re.split(r"(?<=[.!?])\s+", text or "") if not off(sentence)).strip()
-
-
-def _service_answer(row: dict[str, Any], question: str) -> str | None:
-    named = [name for name, pattern in SERVICE_WORDS.items() if re.search(pattern, question, re.IGNORECASE)]
-    if not named:
-        return None
-    offered = _services(row)
-    words = [FACILITY_WORDS.get(name, name) for name in named]
-    listed = [word for word in words if word in offered]
-    name = row["restaurant_name"]
-    if len(listed) == len(words):
-        return f"Yes, {name} lists {_and([word.lower() for word in words])}."
-    if not listed:
-        return f"{name} doesn't list {_and([word.lower() for word in words])}, so it's best to check with them."
-    return f"{name} lists {_and([word.lower() for word in listed])}, but not the rest."
-
-
 def _direct_answer(text: str, question: str) -> str:
     text = _without_sources(text)
     if not YES_NO_QUESTION.match(question or "") and LEADING_YES_NO.match(text):
@@ -240,17 +181,8 @@ def _direct_answer(text: str, question: str) -> str:
     return text
 
 
-GENERAL_REQUEST = re.compile(r"\b(?:tell me (?:more )?about|more (?:about|info\w*|details?)|details?|info\w* (?:on|about)|"
-                             r"what(?:'s| is) .+ like|describe|overview)\b", re.IGNORECASE)
-
-
-def _card_fields(chosen: Any, question: str) -> tuple[str, ...] | None:
-    if GENERAL_REQUEST.search(question):
-        return None
-    asked = tuple(dict.fromkeys(field for pattern, fields in ASKED_FIELDS
-                                if re.search(pattern, question, re.IGNORECASE) for field in fields))
-    if asked:
-        return asked
+# The details the answer model chose to show under its answer; None shows the whole card.
+def _card_fields(chosen: Any) -> tuple[str, ...] | None:
     if isinstance(chosen, list):
         if any(str(item).strip().casefold() == "all" for item in chosen):
             return None
@@ -276,5 +208,4 @@ def _repeats_card(tip: str, row: dict[str, Any]) -> bool:
 def _restaurant_fallback(rows: list[dict[str, Any]], card: bool, question: str = "", compare: bool = False) -> str:
     introduction = (f"Here's what I have on {rows[0]['restaurant_name']}:" if card
                     else "Here's how they compare:" if compare else "Here are a few places you could try:")
-    return render_restaurants(rows, introduction, {}, card=card, fields=_card_fields(None, question) if card else None,
-                              compare=compare, question=question)
+    return render_restaurants(rows, introduction, {}, card=card, compare=compare, question=question)

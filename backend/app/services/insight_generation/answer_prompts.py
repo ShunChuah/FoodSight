@@ -141,35 +141,45 @@ Rules:
 """.strip()
 
 ANALYSIS_FORMAT = """
-The app shows every row's figures under your answer, with what stands out. Keep the whole reply under 90 words.
+The app shows every row's figures under your answer, with what stands out. Keep the whole reply under 150 words.
 Return JSON only with exactly this shape:
-{"answer":"...","recommendation":"..."}
+{"answer":"...","recommendation":"...","next_steps":["..."],"risk":"..."}
 - answer: one or two sentences that answer the question directly, with the key figure; never restate the rest of
   the rows.
-- recommendation: one or two sentences: a practical next step and what to check, when the evidence supports one;
-  otherwise "".
+- recommendation: one or two sentences: one concrete step these figures support, named with its figure (the
+  competitor to study, the weakness to beat), and why; otherwise "".
+- next_steps: two or three practical actions the owner can take next, one sentence each, each naming a place,
+  area, price or figure from the evidence (visit the named competitors at their busiest time, price near the
+  figure, compare the named alternative area); never generic advice such as "do market research". [] when
+  recommendation is "".
+- risk: one sentence naming the figure or condition that would change the advice; "" when recommendation is "".
 """.strip() + "\n\n" + BUSINESS_SIGNALS
 
 REVIEWS_FORMAT = """
-The app shows the place's rating and your themes as a table. Keep the whole reply under 110 words.
+The app shows the place's rating and your themes as a table. Keep the whole reply under 170 words.
 Return JSON only with exactly this shape:
-{"answer":"...","themes":[{"theme":"...","reviews":2,"tone":"praise"}],"recommendation":"..."}
+{"answer":"...","themes":[{"theme":"...","reviews":2,"tone":"praise"}],"recommendation":"...","next_steps":["..."],"risk":"..."}
 - answer: one or two sentences opening with the sample ("In the 10 available negative reviews, ...") that name what
   reviewers most often praise or complain about, and say so when no complaint recurs. Never speak for all customers
   ("customers most often ...", "most people ...").
 - themes: up to 5 themes the review text actually supports (never invent one), most mentioned first. theme is 1 to 5
   plain words ("Fragrant rice", "Slow service"); reviews is how many of the given reviews mention it; tone is praise,
   complaint or mixed. Include a theme mentioned once only when it is the only complaint.
-- recommendation: one or two sentences: what this means for a business and what to check; "" when nothing follows.
+- recommendation: one or two sentences: what this means for a business and why; "" when nothing follows.
+- next_steps: two or three practical actions the owner can take next, one sentence each, each naming a place,
+  area, price or figure from the evidence (visit the named competitors at their busiest time, price near the
+  figure, compare the named alternative area); never generic advice such as "do market research". [] when
+  recommendation is "".
+- risk: one sentence naming the figure or condition that would change the advice; "" when recommendation is "".
 """.strip()
 
 AREAS_FORMAT = """
 Each area comes with its role, which the app chose from the figures. The app writes every figure: 4 or 5 facts under
 each area and a comparison table when areas are compared. Your text sits around them, so never repeat their figures,
 never list counts and never add a note on limitations. Keep the whole reply under
-170 words.
+240 words.
 Return JSON only with exactly this shape:
-{"answer":"...","areas":[{"record_id":"A1","summary":"...","closing":"..."}],"recommendation":"..."}
+{"answer":"...","areas":[{"record_id":"A1","summary":"...","closing":"..."}],"recommendation":"...","next_steps":["..."],"risk":"..."}
 - answer: two or three sentences, at most 55 words, starting "Based on the available market data, ...". Name the
   first area as your first choice and its main reason, then say in one clause how the other areas differ (for example
   lower competition, or a higher price segment). Never mention an area that is not in the evidence. For a single
@@ -179,7 +189,12 @@ Return JSON only with exactly this shape:
   area's market. closing: one sentence of at most 25 words starting "Best suited for" or "Worth investigating if",
   naming the concept or customers it fits and its main trade-off. Never repeat a point made for another area.
 - recommendation: two or three sentences, at most 55 words: which area to prioritise for which goal, when the others
-  fit better, and what to check before deciding (rent, pedestrian traffic, visibility and competitor locations).
+  fit better, and why.
+- next_steps: two or three practical actions the owner can take next, one sentence each, each naming a place,
+  area, price or figure from the evidence (visit the named competitors at their busiest time, price near the
+  figure, compare the named alternative area); never generic advice such as "do market research". [] when
+  recommendation is "".
+- risk: one sentence naming the figure or condition that would change the advice; "" when recommendation is "".
 - Google reviews are online review activity and nearby places are potential customer sources: never call them
   demand, footfall or proven exposure ("a larger existing market", not "maximum exposure"). A negative-review share is
   a minor point: give it with its sample size, and never call competitors weak or poor because of it.
@@ -191,22 +206,31 @@ Return JSON only with exactly this shape:
 MIX_FORMAT = """
 The app shows every figure under your answer: the key facts, the table, the price points and the top pick.
 Your text sits around them, so never list figures row by row and never repeat a fact the summary's at_a_glance or
-price_points already state. Keep the whole reply under 110 words.
+price_points already state. Keep the whole reply under 170 words.
 Return JSON only with exactly this shape:
-{"answer":"...","recommendation":"..."}
+{"answer":"...","recommendation":"...","next_steps":["..."],"risk":"..."}
 - answer: two sentences at most, starting "Based on the available market data, ..." once, that answer the question
-  with its key figure. For a mix, what was asked, then the clearest difference from PJ; for groups_asked_about (is it
-  saturated, how many do delivery), whether that group is more or less common here than across PJ, exactly as its
-  compared_with_pj says (about the same means no real difference); across all of PJ,
+  with its key figure and say what it means for the user's decision (the figures are shown, so interpret them). For a mix, what was asked, then the clearest difference from PJ overall; for groups_asked_about (is it
+  saturated, how many do delivery), state competition_level_here plainly when given (never that the data cannot tell), else
+  whether that group is more or less common here than in PJ overall, exactly as its compared_with_pj says; across PJ,
   whether a typical one draws more or fewer reviews than places overall. For what to open,
   name the first of top_opportunities_in_order and its main reason, and if the question asks what is missing, the
-  concept with no place here. For pricing, the price position where most competitors sit. For compare_areas, the top
-  area and what sets it apart, and where a named area ranks. For density, how the area asked about ranks (or the
-  densest areas when none is named).
-- recommendation: two sentences at most: what to prioritise and what to check before deciding (rent, foot traffic,
-  the existing competitors' menus and prices). "" when nothing stands out.
+  concept with no place here. For pricing, the price position where most competitors sit and the typical price, called a rough guide when
+  too_few_priced_competitors_for_a_firm_price is given. For compare_areas, the top
+  area and what sets it apart, and where a named area ranks. For density, how the area asked about ranks and
+  compares with a typical PJ area (or the densest areas when none is named); with comparison_the_app_opens_with, the
+  app opens with it: answer is then one sentence on what it means for the user, never which area is denser.
+- recommendation: with entry_decision, the app states that decision, so write one sentence: only why it fits,
+  naming its figure. Otherwise two sentences: one concrete decision these figures support, named with its figure
+  (a price to aim near, the concept or group to favour or avoid, the area to prefer), then why. Always give one,
+  also for density and breakdowns (what the figures mean for someone opening here).
+- next_steps: two or three practical actions the owner can take next, one sentence each, each naming a place,
+  area, price or figure from the evidence (visit the named competitors at their busiest time, price near the
+  figure, compare the named alternative area); never generic advice such as "do market research". [] when
+  recommendation is "".
+- risk: one sentence naming the figure or condition that would change the advice; "" when recommendation is "".
 - No place here yet is a possible gap, never proven demand; more places here than across PJ means more direct
   competition. Typical reviews show online interest, not sales. A place without a listed facility may still offer it.
 - Plain words only: never write a signal or role as a label ("Crowded", "the Top opportunity"), a field name,
-  "median" or a bare number in brackets. Say "fewer places here than across PJ", "people review these places a lot".
+  "median" or a bare number in brackets. Say "fewer places here than in PJ overall", "people review these places a lot".
 """.strip()

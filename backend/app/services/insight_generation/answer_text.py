@@ -59,6 +59,23 @@ def _without_technical(text: str, fallback: str) -> str:
     return " ".join(kept).strip() or fallback
 
 
+# Recommendation, next steps and risk.
+def advice_lines(advice: str, payload: dict | None) -> list[str]:
+    from ..shared.messages import response
+
+    if not advice:
+        return []
+    payload = payload or {}
+    steps = [_sentence(step) for step in payload.get("next_steps") or [] if _text_of(step)]
+    risk = _text_of(payload.get("risk"))
+    lines = ["", f"**{response('analyst.recommendation')}**", advice]
+    if steps:
+        lines += ["", f"**{response('analyst.next_steps')}**", *(f"{index}. {step}" for index, step in enumerate(steps, 1))]
+    if risk:
+        lines += ["", f"**{response('analyst.risk')}** {_sentence(risk)}"]
+    return lines
+
+
 def _sentence(text: str) -> str:
     text = _without_markers(" ".join(text.split()).replace("**", ""))
     return text if text.endswith((".", "!", "?")) else text + "."
