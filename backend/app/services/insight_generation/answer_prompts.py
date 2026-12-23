@@ -39,9 +39,6 @@ Rules:
   suggest narrowing down by area, cuisine or price.
 - When the rows are reviews, summarise what people praise and complain about in your own words, and you may quote a
   short phrase. Never name reviewers.
-- If the question asks for something these places' evidence does not show (for example Wi-Fi, a dish or a facility
-  that is not listed), say briefly in the introduction that you couldn't confirm it, and offer them as the closest
-  matches, unless the app's note above your answer already says it.
 - why_it_matches lists the checked reasons a place fits the request; build its description on them. Never call a
   place cosy, quiet, aesthetic, spacious, romantic or family-friendly unless its ambiance, good_for or facilities
   say so, and say AI-inferred facts softly ("it's described as cosy"), never with the words "AI-inferred".
@@ -73,8 +70,12 @@ Return JSON only with exactly this shape:
   the places cannot be told apart.
 """.strip()
 
-# Stops the model repeating the app's note.
-NOTE_SHOWN = "The app already shows this note above your answer; never repeat or rephrase it: {note}"
+# Only one of these is sent, so what couldn't be confirmed is said once: by the app's note, else by the model.
+NOTE_SHOWN = ("The app shows this note just before your introduction, in the same paragraph. Never repeat or rephrase "
+              "it, and never say what you couldn't confirm: {note}")
+NOT_CONFIRMED = ("asked_for is what each place shows of the request: treat it as confirmed. Only if the question asks for "
+                 "something else no evidence shows (for example Wi-Fi or a facility not listed), say briefly in the "
+                 "introduction that you couldn't confirm it.")
 
 COMPARE_FORMAT = """
 Return JSON only with exactly this shape:

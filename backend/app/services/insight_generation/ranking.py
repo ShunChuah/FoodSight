@@ -335,7 +335,7 @@ def _score(row: dict[str, Any], intent: Intent, kind: str) -> tuple[float, float
         facilities = [value for value in listed if value in named]
         if intent.opens_by or intent.open_at:
             # A meal tag on a place that is not open for it counts for little.
-            served, said = meal_time(row, intent)
+            served, said = meal_served(row, intent)
             suits = (1.0 if served and facilities else 0.8 if served else 0.3 if facilities else 0.0) * keep
             if served:
                 reasons.append(said)
@@ -455,20 +455,20 @@ def fit_tier(fit: float | None) -> int:
     return 2 if fit >= tiers["strong"] else 1 if fit >= tiers["some"] else 0
 
 
-@lru_cache(maxsize=None)
-def _wish_intent(wish: str, day: str | None) -> Intent:
-    return recommendation_intent("", {"preferences": [wish], "day": day})
-
-
-def fits_wish(row: dict[str, Any], wish: str, day: str | None = None) -> bool:
-    intent = _wish_intent(wish, day)
-    served, _ = meal_time(row, intent)
-    if served is not None:
-        return served
-    full = {value for value, weight in (*intent.ambiance, *intent.segments, *intent.facilities) if weight >= 1}
-    profile = [] if row.get("profile_is_a_guess") else [*_list(row.get("ambiance")), *_list(row.get("good_for"))]
+# Google's features for a place list the meals it serves: features without this meal mean it doesn't, whatever its hours.
+def meal_listed(row: dict[str, Any], intent: Intent) -> bool | None:
+    meals = {name for entry in _policy()["preferences"].values() if entry.get("opens_by") or entry.get("open_at")
+             for name in entry["facilities"]}
+    wanted = meals & set(dict(intent.facilities))
     listed = row.get("facilities") if isinstance(row.get("facilities"), list) else []
-    return bool(full & {*profile, *listed})
+    return bool(wanted.intersection(listed)) if wanted and listed else None
+
+
+# Whether the place serves the meal asked, and why: Google's meal list first, then its hours.
+def meal_served(row: dict[str, Any], intent: Intent) -> tuple[bool | None, str | None]:
+    if meal_listed(row, intent) is False:
+        return False, response("meal_time.not_listed", meal=intent.meal_name)
+    return meal_time(row, intent)
 
 
 def _explicit_key(row: dict[str, Any], intent: Intent) -> float:
@@ -518,7 +518,7 @@ def rank_for_intent(rows: list[dict[str, Any]], intent: Intent, branches: bool =
             found = _words(row["restaurant_type"]) if row.get("restaurant_type") else "a different kind of place"
             alternative = f"{found}, not a {_words(intent.category or 'match')}"
         # Places shut for the meal go last; a price level asked is never jumped by another tier.
-        served, said = meal_time(row, intent)
+        served, said = meal_served(row, intent)
         steps = tiers_away(row, intent) if intent.price_bands else 0
         band = len(price_tiers()) if steps is None else steps
         gap = _price_gap(row, intent) if steps else 0.0

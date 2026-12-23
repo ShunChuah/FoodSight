@@ -79,6 +79,22 @@ def hours_then(row: dict[str, Any], moment: datetime) -> tuple[str, str] | None:
     return None
 
 
+# (minutes away, "opens" or "closes", that clock minute): how near the moment the place's hours come.
+def minutes_away(row: dict[str, Any], moment: datetime) -> tuple[int, str, int] | None:
+    minute = moment.hour * 60 + moment.minute
+    spans = [(start, end if end > start else end + 24 * 60) for start, end in _ranges(hours_on(row, moment))]
+    spans += [(start - 24 * 60, end - 24 * 60 if end > start else end)
+              for start, end in _ranges(_yesterday(row.get("weekly_hours"), moment))]
+    nearest = None
+    for start, end in spans:
+        if start <= minute < end:
+            return 0, "open", minute
+        gap, side, at = (start - minute, "opens", start) if minute < start else (minute - end, "closes", end)
+        if nearest is None or gap < nearest[0]:
+            nearest = (gap, side, at % (24 * 60))
+    return nearest
+
+
 def opens_next(weekly_hours: dict[str, Any] | None, now: datetime) -> str | None:
     hours = weekly_hours or {}
     minute = now.hour * 60 + now.minute

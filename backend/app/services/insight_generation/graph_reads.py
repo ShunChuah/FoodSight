@@ -9,7 +9,7 @@ from typing import Any
 from . import opening_hours
 from .answer_checks import dish_words, singular_forms, spellings
 from ...contracts import QueryPlan
-from ..query_generation.cypher_generation import check_cypher, relaxed_parameters, translate_cuisines
+from ..query_generation.cypher_generation import DEFAULT_RADIUS, check_cypher, relaxed_parameters, translate_cuisines
 from ..shared.config import policy
 from ..shared.diagnostics import kg_debug
 from ..shared.messages import response
@@ -201,6 +201,32 @@ def area_centre(name: str, deadline: float | None) -> tuple[float, float] | None
 
 
 # Whether the query finds anything once its area filter is lifted; None when that cannot be tried.
+USER_RADIUS = re.compile(r"\bdistance_m\s*<=?\s*\$(\w+)")
+
+
+# (the user's distance, the first wider one that finds places)
+def wider_radius(plan: QueryPlan, deadline: float | None) -> tuple[int, int] | None:
+    found = USER_RADIUS.search(plan.cypher)
+    name = found[1] if found else None
+    current = plan.parameters.get(name) if name else None
+    if name == DEFAULT_RADIUS or not isinstance(current, (int, float)) or isinstance(current, bool):
+        return None
+    for step in policy("near_misses")["wider_radius_meters"]:
+        if step <= current:
+            continue
+        execution = execute_cypher(*translate_cuisines(plan.cypher, {**plan.parameters, name: step}),
+                                   timeout_seconds=_query_time(deadline), purpose="wider radius")
+        if execution.status != "success":
+            return None
+        if execution.records:
+            return current, step
+    return None
+
+
+def radius_label(meters: int) -> str:
+    return f"{meters / 1000:g} km" if meters >= 1000 else f"{meters} m"
+
+
 def _matches_anywhere(plan: QueryPlan, deadline: float | None) -> bool | None:
     areas = _area_parameters(plan)
     if not areas or any(how == "equals" for _, _, how in areas):

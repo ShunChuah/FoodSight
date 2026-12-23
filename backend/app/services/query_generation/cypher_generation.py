@@ -55,7 +55,7 @@ INTENT_DEFAULTS = {"category": "none", "preferences": [], "budget": False, "loca
                    "day": "today", "time": "", "ranking": "relevance", "best": False, "target_price": 0,
                    "customer_focus": [], "halal_instead": False, "all_day": False, "analysis": "none",
                    "mix_by": "type", "areas_by": "share", "focus": [], "cuisines": [], "dish_spellings": [], "places": [],
-                   "near": {"kind": "none", "name": "", "which": "none"}}
+                   "near": {"kind": "none", "name": "", "which": "none"}, "not_recorded": []}
 # What the question names, read from the question itself so later checks never parse the generated Cypher.
 NEAR_WHICH = ("none", "named", "any", "unnamed")
 MAX_PLACES = 4
@@ -164,11 +164,15 @@ INTENT_SCHEMA = {
             "properties": {"kind": {"type": "string"}, "name": {"type": "string"},
                            "which": {"type": "string", "enum": list(NEAR_WHICH)}},
             "required": ["kind", "name", "which"], "additionalProperties": False},
+        "not_recorded": {"type": "array", "items": {"type": "string"}, "description": (
+            "What the user wants a place to have or be that the graph does not record, as noun phrases with articles in "
+            "their words (fast Wi-Fi, a prayer room, gluten-free food, short queues); [] otherwise. A mood, a dish "
+            "or anything in preferences is recorded, so never list it here.")},
     },
     "required": ["category", "preferences", "budget", "areas", "objective", "price_position",
                  "meal", "answer", "day", "time", "ranking", "best", "target_price", "customer_focus",
                  "halal_instead", "all_day", "analysis", "mix_by", "areas_by", "focus", "cuisines", "dish_spellings",
-                 "places", "near"],
+                 "places", "near", "not_recorded"],
     "additionalProperties": False,
 }
 
@@ -217,11 +221,11 @@ NO_SECOND_QUESTION = (
     "Your previous reply already asked the user a question. Do not use action clarify now: use sensible defaults."
 )
 TITLE_RULE = (
-    "This chat has no title yet. Also set chat_title, whatever the action: a 2-6 word "
+    "This chat has no title yet. Also set chat_title, whatever the action: a {min_words}-{max_words} word "
     "Title Case name for the chat that says what the user is looking for (for a follow-up, the whole "
     "conversation's topic), for example \"Halal Japanese Food In SS 2\", "
-    "\"McDonald's Competitors\" or \"Cheap Eats Near You\". Never repeat the question word for word."
-)
+    "\"McDonald's Competitors\" or \"Cheap Eats Near You\"."
+).format(**{key: value for key, value in policy("chat_title").items() if key != "description"})
 NO_TITLE_RULE = "This chat already has a title: set chat_title to \"\"."
 
 # Fixed prompt text, identical for every question so the provider can cache it.
@@ -281,8 +285,9 @@ mention vocabularies, datasets, properties, queries or the graph. A field an act
 - explain: a general food or drink question needing no particular place (what a dish is, a kopitiam versus a
   mamak): reply in at most 80 words, naming no places. Places, reviews or numbers in PJ are always queries. food_or_drink
   is false for a question about neither (a person).
-- decline: the question is not about food and drink, or needs information that is not recorded (Wi-Fi, a
-  drive-through, an award or guide). Never stand in another value, a name search or a plain list. reply is one friendly sentence; for
+- decline: the question is not about food and drink, or asks only for information that is not recorded (Wi-Fi, a
+  drive-through, an award or guide); with anything else asked, query that and fill intent.not_recorded. Never stand
+  in another value, a name search or a plain list. reply is one friendly sentence; for
   a business question add what you can compare instead. options may offer up to {max_options} food and drink requests
   you can answer instead, or [] when the question is not about food or drink.
 - A place clearly outside Petaling Jaya (Kuala Lumpur city centre, Subang Jaya, Shah Alam): decline, say you cover
@@ -1038,6 +1043,9 @@ def normalised_intent(intent: dict[str, Any] | None, business: bool = True) -> d
     areas = intent.get("areas") if isinstance(intent.get("areas"), list) else []
     intent["areas"] = [area for area in areas if str(area).strip() and not whole_city(area)]
     intent["near"] = _landmark(intent.get("near"))
+    missing = intent.get("not_recorded") if isinstance(intent.get("not_recorded"), list) else []
+    intent["not_recorded"] = list(dict.fromkeys(" ".join(str(value).split()) for value in missing
+                                                if str(value).strip()))[:MAX_SPELLINGS]
     # One analysis per question; location_study is the code's name for where_to_open (and the older flag's).
     if intent.get("location_study") is True and intent["analysis"] == "none":
         intent["analysis"] = "where_to_open"

@@ -148,6 +148,8 @@ class RetrievalResult:
     evidence: EvidenceScope | None = None
     # The dish isn't where the user looked, but is elsewhere in PJ.
     dish_elsewhere: bool = False
+    # What the user asked for (ledger.Need), judged against these records by the answer.
+    needs: tuple = ()
 
 
 FailureReason = Literal["timeout", "model", "search", "unexpected", "stopped"]

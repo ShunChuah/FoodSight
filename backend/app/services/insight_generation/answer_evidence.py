@@ -1,7 +1,6 @@
 from typing import Any
 
 from ..shared.config import policy
-from .answer_checks import dish_evidence
 from .graph_reads import DETAIL_COLUMNS
 from .presentation import comparison_evidence, distance_label, hours_label, money_label
 from .opening_hours import WEEKDAYS, weekday_today
@@ -17,17 +16,18 @@ def asked_day(intent: dict[str, Any] | None) -> str | None:
 
 
 # Hours for the day asked (today by default); the model mentions them only when relevant.
-def _restaurant_evidence(rows: list[dict[str, Any]], card: bool = False,
-                         day: str | None = None, dish: str | None = None) -> list[dict[str, Any]]:
+# asked_for: per place, what it shows of the user's request (ledger.evidence).
+def _restaurant_evidence(rows: list[dict[str, Any]], card: bool = False, day: str | None = None,
+                         asked_for: list[list[str]] | None = None) -> list[dict[str, Any]]:
     comparisons = comparison_evidence(rows)
     evidence = []
-    for row in rows:
+    for index, row in enumerate(rows):
         timed = not day
         # A profile guessed from the name says nothing about mood or who it suits.
         profiled = not row.get("profile_is_a_guess")
         item = {
             **{key: value for key, value in row.items() if key not in DETAIL_COLUMNS and key not in RAW_COLUMNS},
-            "dish_asked_about": dish_evidence(row, dish) if dish else None,
+            "asked_for": asked_for[index] if asked_for and index < len(asked_for) else None,
             "restaurant_name": row.get("restaurant_name"),
             "area": row.get("area"),
             "distance_display": distance_label(row.get("distance_m")),

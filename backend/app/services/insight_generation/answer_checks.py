@@ -6,9 +6,9 @@ from typing import Any
 from ..query_generation.cypher_generation import load_vocabulary
 from ..shared.config import policy
 from ..shared.diagnostics import kg_debug, note_turn
-from ..shared.messages import response, wording
+from ..shared.messages import response
 from .presentation import comparison_evidence
-from .ranking import fits_wish, preferences
+from .ranking import preferences
 
 NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 CLOCK = re.compile(r"\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\b\d{1,2}:\d{2}\b", re.IGNORECASE)
@@ -159,61 +159,15 @@ def dish_evidence(row: dict[str, Any], dish: str) -> str:
     return response("dish.evidence_unconfirmed", dish=dish)
 
 
-def dish_note(rows: list[dict[str, Any]], dish: str, wider: bool = False) -> str | None:
-    confirmed = [row["restaurant_name"] for row in rows if serves_dish(row, dish) and row.get("restaurant_name")]
-    if not confirmed:
-        note = response("dish.unconfirmed", dish=dish, count=len(rows))
-        return f"{note} {response('wishes.wider')}" if wider else note
-    if len(confirmed) < len(rows):
-        return response("dish.some_confirmed" if len(confirmed) > 1 else "dish.one_confirmed",
-                        names=_names(confirmed), dish=dish, others=len(rows) - len(confirmed))
-    return None
-
-
-def _names(names: list[str]) -> str:
-    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
-
-
-def asked_wishes(intent: dict[str, Any] | None, question: str) -> dict[str, str]:
-    known, wishes = preferences(), {}
-    for wish in (intent or {}).get("preferences") or []:
-        if wish in known:
-            used = [term for term in known[wish] if re.search(rf"\b{re.escape(term)}\b", question, re.IGNORECASE)]
-            wishes[wish] = "(?:" + "|".join(r"[\s-]+".join(map(re.escape, term.split()))
-                                            for term in used or known[wish]) + ")(?:e?s)?"
-    return wishes
-
-
-def wish_note(rows: list[dict[str, Any]], wishes: dict[str, str], day: str | None = None,
-              wider: bool = False) -> str | None:
-    labels, notes, unmet = wording("wishes")["labels"], [], []
-    for wish in wishes:
-        label = labels.get(wish, wish.replace("_", " "))
-        named = [row for row in rows if row.get("restaurant_name")]
-        fitting = [row["restaurant_name"] for row in named if fits_wish(row, wish, day)]
-        missing = [row["restaurant_name"] for row in named if row["restaurant_name"] not in fitting]
-        if not fitting:
-            unmet.append(label)
-        elif len(missing) and len(fitting) > len(missing):
-            notes.append(response("wishes.most", names=_names(missing), wish=label, others=len(missing)))
-        elif missing:
-            notes.append(response("wishes.some", names=_names(fitting), count=len(fitting), wish=label,
-                                  others=len(missing)))
-    if unmet:
-        notes.insert(0, response("wishes.none", wish=" or ".join(unmet), count=len(rows)))
-        notes += [response("wishes.wider")] if wider else []
-    return " ".join(notes) or None
-
-
-def supported_claims(payload: Any, rows: list[dict[str, Any]], dish: str | None = None,
-                     wishes: dict[str, str] | None = None, day: str | None = None) -> Any:
+# unmet: per place, the words of what the user asked for that it does not show (ledger.unmet).
+def supported_claims(payload: Any, rows: list[dict[str, Any]], unmet: list[list[str]] | None = None) -> Any:
     if not isinstance(payload, dict):
         return payload
     supported = {item["metric"] for item in comparison_evidence(rows) if len(item["names"]) < len(rows)}
     unsupported = [pattern for metric, pattern in SUPERLATIVES.items() if metric not in supported] if len(rows) > 1 \
         else []
     names = [str(row["restaurant_name"]) for row in rows if row.get("restaurant_name")]
-    unmet = [_unmet(row, dish, wishes or {}, day) for row in rows]
+    unmet = unmet or [[] for _ in rows]
     noted = list(dict.fromkeys(words for words_here in unmet for words in words_here))
     nobody = [words for words in noted if all(words in words_here for words_here in unmet)]
     checked = {}
@@ -221,15 +175,11 @@ def supported_claims(payload: Any, rows: list[dict[str, Any]], dish: str | None 
         if key == "restaurants" and isinstance(value, list):
             checked[key] = [_checked_place(item, unmet, unsupported, names) for item in value]
         elif isinstance(value, str):
-            checked[key] = _claims(value, noted if key == "introduction" else nobody, unsupported, names)
+            checked[key] = _claims(value, noted if key == "introduction" else nobody, unsupported, names,
+                                   whole=key == "introduction")
         else:
             checked[key] = value
     return checked
-
-
-def _unmet(row: dict[str, Any], dish: str | None, wishes: dict[str, str], day: str | None) -> list[str]:
-    return [*([dish_words(dish)] if dish and not serves_dish(row, dish) else []),
-            *(words for wish, words in wishes.items() if not fits_wish(row, wish, day))]
 
 
 def _checked_place(item: Any, unmet: list[list[str]], unsupported: list[str], names: list[str]) -> Any:
@@ -241,7 +191,7 @@ def _checked_place(item: Any, unmet: list[list[str]], unsupported: list[str], na
             else value for key, value in item.items()}
 
 
-def _claims(text: str, unmet: list[str], unsupported: list[str], names: list[str]) -> str:
+def _claims(text: str, unmet: list[str], unsupported: list[str], names: list[str], whole: bool = False) -> str:
     if unsupported:
         sentences = re.split(r"(?<=[.!?])\s+", text)
         pattern = re.compile(rf"\b(?:{'|'.join(unsupported)})\b", re.IGNORECASE)
@@ -250,7 +200,7 @@ def _claims(text: str, unmet: list[str], unsupported: list[str], names: list[str
             note_turn(unsupported_comparisons=[sentence for sentence in sentences if sentence not in kept])
         text = " ".join(kept)
     for words in unmet:
-        text = _without_words(text, words, names)
+        text = _without_words(text, words, names, whole)
     return text.strip()
 
 
@@ -259,7 +209,8 @@ CLAUSE_BREAK = re.compile(r"[,;]\s+|\s+[—–-]\s+")
 DANGLING = re.compile(r"\b(?:a|an|the|this|that|these|those|its|their|our|your)(?:\s+[\w-]+)?\s*$", re.IGNORECASE)
 
 
-def _without_words(text: str, words: str, names: list[str]) -> str:
+# whole: the opening drops the sentence, as the app's note already says which places fit.
+def _without_words(text: str, words: str, names: list[str], whole: bool = False) -> str:
     masked = {f"\x00{index}\x00": name for index, name in enumerate(names) if re.search(words, name, re.I)}
     for token, name in masked.items():
         text = text.replace(name, token)
@@ -276,7 +227,7 @@ def _without_words(text: str, words: str, names: list[str]) -> str:
         while breaks and DANGLING.search(sentence[:breaks[-1].start()]):
             breaks.pop()
         head = sentence[:breaks[-1].start()].rstrip() if breaks else ""
-        if re.search(r"\w", head):
+        if re.search(r"\w", head) and not whole:
             kept.append(head + (sentence[-1] if sentence[-1] in ".!?" else "."))
     text = " ".join(kept)
     text = re.sub(r"\b([Aa])n?\s+(?=[aeiouAEIOU])", r"\1n ", text)

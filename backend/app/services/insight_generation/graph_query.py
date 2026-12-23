@@ -21,7 +21,6 @@ from ..query_generation.cypher_generation import (
     RESTAURANT_DETAILS_FIELD,
     cuisine_labels,
     generate_cypher,
-    load_vocabulary,
     returns_restaurants,
 )
 from ..query_generation.cypher_validation import STAND_IN_SEARCH, WRITTEN_NAME, searched_words
@@ -33,10 +32,9 @@ from ..shared.graph_facts import landmark
 from ..shared.messages import response, wording
 from ..shared.neo4j import execution_enabled
 from ..shared import progress
-from .answer_checks import asked_dish, asked_wishes, serves_dish, spellings
-from .answer_evidence import asked_day
-from .answer_text import TECHNICAL_WORDS, area_label
-from . import clarification, place_resolution
+from .answer_checks import asked_dish, serves_dish, spellings
+from .answer_text import TECHNICAL_WORDS, area_label, lead_with
+from . import clarification, ledger, place_resolution
 from .clarification import Clarification
 from .graph_reads import (
     _area_parameters,
@@ -53,6 +51,8 @@ from .graph_reads import (
     _run,
     _with_restaurant_details,
     nearest_outside,
+    radius_label,
+    wider_radius,
     with_counted_places,
     with_reviewed_places,
 )
@@ -60,11 +60,11 @@ from .competition_landscape import landscape, suggestions
 from .market_mix import NOT_KNOWN, analyse, compares_nothing, concept_ids, group_places, type_name
 from .mix_answer import most_over_represented
 from .market_study import settings as market_settings, study
-from .opening_hours import _yesterday, hours_on, hours_then, open_now, time_asked
+from .opening_hours import _yesterday, hours_on, hours_then, minutes_away, open_now, time_asked
 from .presentation import distance_label, hours_label, time_label
-from .why_empty import Requirement, places_meeting, requirements, unmet_phrase, why_empty
-from .ranking import (Intent, candidate_pool, fits_wish, price_band, rank_for_intent, recommendation_intent,
-                      without_soft_filters)
+from .why_empty import (Requirement, anyway_offer, blocked, explained, near_miss_plan, near_note, places_meeting,
+                        requirements, unmet_phrase)
+from .ranking import Intent, candidate_pool, rank_for_intent, recommendation_intent, without_soft_filters
 
 
 # LLM call 1 and the Neo4j query; replies collects the chat title and quick replies.
@@ -81,7 +81,6 @@ def query_graph(
     chat_state: str = "",
     shown: tuple[str, ...] = (),
     loosened_plan: QueryPlan | None = None,
-    loosened_note: str | None = None,
     named_place: str | None = None,
     query_calls: list[int] | None = None,
 ) -> RetrievalResult:
@@ -231,7 +230,8 @@ def query_graph(
             if not relaxed[0].parameters.get(DEFAULT_MIN_REVIEWS):
                 fewer_reviews = plan.parameters.get(DEFAULT_MIN_REVIEWS) or 0
             plan, execution, widened = relaxed
-    budget_note, meal_note = loosened_note, None
+    meal_note, time_note = None, None
+    needs = ledger.asked(user_query, plan, search=_discovery(plan))
 
     rows = [{key: _plain(value) for key, value in row.items()} for row in execution.records]
     if radius:
@@ -260,14 +260,22 @@ def query_graph(
             else:
                 rows = kept
         if rank:
-            rows = rank_for_intent(rows, intent, branches=bool(plan.intent.get("places")),
-                                   later=tuple(policy("meals")["only_if_needed"]) if meal else ())
+            rows = ledger.without_meal_misses(rank_for_intent(
+                rows, intent, branches=bool(plan.intent.get("places")),
+                later=tuple(policy("meals")["only_if_needed"]) if meal else ()), needs)
         elif meal:
             rows = _meal_places_first(rows)
         if wanted:
-            rows = _open_at(rows, wanted)
-            if not rows:
-                return RetrievalResult(status="no_results", query_plan=plan, message=NOT_OPEN_THEN)
+            opened = _open_at(rows, wanted) or _open_near(rows, wanted)[:plan.result_limit]
+            if not opened:
+                return RetrievalResult(status="no_results", query_plan=plan,
+                                       message=response("meal_time.not_open_then"))
+            if not opened[0].get("open_at_time_asked", True):
+                when = response("meal_time.on_day", day=plan.intent["day"].capitalize()) \
+                    if plan.intent.get("day", "today") != "today" else response("meal_time.today")
+                time_note = response("meal_time.near_time", time=time_label(wanted.hour, wanted.minute), when=when,
+                                     count=len(opened))
+            rows = opened
         elif prefer_open:
             rows = sorted(rows[:pool], key=_open_first_ranked if rank else _open_first)
         rows = rows[:plan.result_limit]
@@ -278,41 +286,15 @@ def query_graph(
         rows, counted_note = _meal_counted(plan, rows)
         rows, reviewed = with_reviewed_places(rows, plan, deadline)
         rows = _brand_labels(plan, rows, deadline)
-    dish_message, dish_miss = None, None
+    dish_miss = None
     if returns_restaurants(plan.cypher) and not plan.business and RESTAURANT_DETAILS_FIELD not in plan.requested_fields:
-        rows, dish_message, dish_miss = _dish_matches(rows, plan, user_query, deadline, wanted,
-                                                      intent if rank else None)
+        rows, dish_miss = _dish_matches(rows, plan, user_query, deadline, wanted, intent if rank else None)
+        rows = ledger.without_meal_misses(rows, needs) if rank else rows
     kg_debug("Cypher rows", rows)
-    if not rows and loosened_plan is None and _wished_budget(plan):
-        # "Cheap" with no price is a wish: with no budget place left, show the most affordable.
-        note_turn(budget_tier_dropped=True)
-        looser = replace(plan, cypher=BUDGET_TIER.sub("true", BUDGET_PATTERN.sub("", plan.cypher)))
-        loosened = query_graph(user_query, conversation_context, location_context, deadline=deadline,
-                               replies=replies, loosened_plan=looser, loosened_note=NO_BUDGET_PLACES,
-                               query_calls=query_calls)
-        if loosened.records:
-            return loosened
-    # A kind of place with too few places to fill an answer (one fine-dining place in PJ) widens to its related kinds;
-    # the ranking still puts the exact kind first and labels the others as alternatives.
-    related = _with_related_kinds(plan) if not rows and loosened_plan is None else None
-    if related is not None:
-        note_turn(kind_widened=True)
-        widened_kinds = query_graph(user_query, conversation_context, location_context, deadline=deadline,
-                                    replies=replies, loosened_plan=related, query_calls=query_calls)
-        if widened_kinds.records:
-            return widened_kinds
-    retyped = _areas_as_typed(plan, user_query) if not rows and loosened_plan is None else None
-    if retyped is not None:
-        note_turn(area_retyped=True)
-        rerun = query_graph(user_query, conversation_context, location_context, deadline=deadline,
-                            replies=replies, loosened_plan=retyped, query_calls=query_calls)
-        if rerun.records:
-            return rerun
-    renamed = _name_without_dish(plan) if not rows and loosened_plan is None else None
-    if renamed is not None:
-        note_turn(dish_left_out_of_name=renamed.parameters["name_words"])
-        rerun = query_graph(user_query, conversation_context, location_context, deadline=deadline,
-                            replies=replies, loosened_plan=renamed, query_calls=query_calls)
+    for looser, mark in (_looser_plans(plan, user_query) if not rows and loosened_plan is None else ()):
+        note_turn(**mark)
+        rerun = query_graph(user_query, conversation_context, location_context, deadline=deadline, replies=replies,
+                            loosened_plan=looser, query_calls=query_calls)
         if rerun.records:
             return rerun
     if not rows:
@@ -333,34 +315,23 @@ def query_graph(
                                           searched=areas),
                     message=response("analyst.nearest_outside", where=_join([area_label(area) for area in areas])))
         among_shown = bool(shown and SHOWN_IDS.search(plan.cypher))
-        reason = None if plan.business else why_empty(plan, deadline, shown=among_shown, wanted=wanted)
-        if filters_on_area(plan.cypher):
-            # Offer all of PJ only when PJ has a match; otherwise the wishes themselves clash.
-            if _matches_anywhere(plan, deadline) is False:
-                replies["quick_replies"] = list(generated.options)
-                message = reason or response("clarify.no_match_anywhere")
-            else:
-                replies["quick_replies"] = [SEARCH_ALL_PJ]
-                message = (f"{reason} {response('why_empty.wider')}" if reason
-                           else NO_MATCHES_IN_AREA if plan.business else NO_RESULTS_IN_AREA)
-        elif among_shown:
-            # A follow-up about the places just shown ("which ones are halal?"): none of them, not none anywhere.
-            message = reason or response("follow_up.none_of_shown")
-        else:
-            message = reason or NO_RESULTS
-        return RetrievalResult(status="no_results", query_plan=plan, message=_halal_instead(plan, message))
+        block = None if plan.business else blocked(plan, deadline, wanted=wanted)
+        near = near_miss_plan(plan, block) if block and loosened_plan is None and not among_shown else None
+        if near is not None:
+            rerun = query_graph(user_query, conversation_context, location_context, deadline=deadline,
+                                replies=replies, loosened_plan=near, query_calls=query_calls)
+            if rerun.records:
+                note_turn(near_miss=block.requirement.key)
+                return _with_note(rerun, near_note(block, len(rerun.records)))
+        return _nothing_found(plan, block, among_shown, generated.options, replies, deadline)
     notes = [note for note in (_halal_instead(plan, None), place_note, _widened_note(widened) if widened else None,
                                response("open_request.note") if _open_request(plan) else None) if note]
     if fewer_reviews and rows:
         notes.append(response("loosened.reviews", count=fewer_reviews))
-    if not budget_note and rows and _discovery(plan) and plan.intent.get("budget") is True             and all(price_band(row) > 0 for row in rows):
-        budget_note = NO_BUDGET_PLACES
-    if budget_note:
-        notes.append(budget_note)
     if meal_note:
         notes.append(meal_note)
-    if dish_message:
-        notes.append(dish_message)
+    if time_note:
+        notes.append(time_note)
     if dish_miss is not None and _dish_places_missing(dish_miss):
         notes.append(_dish_places_missing(dish_miss))
     if counted_note:
@@ -374,7 +345,7 @@ def query_graph(
         notes.append(response("clarify.left_out_one" if len(missing) == 1 else "clarify.left_out_many",
                               places=_join(missing)))
     dish_elsewhere = bool(dish_miss and dish_miss.elsewhere)
-    if few_area_matches(plan, rows) or wish_unmet_in_area(plan, rows) or dish_elsewhere:
+    if few_area_matches(plan, rows) or wish_unmet_in_area(plan, rows, needs) or dish_elsewhere:
         replies["quick_replies"] = [SEARCH_ALL_PJ]
     elif generated.options:
         # An unclear question answered by its likeliest reading: the other readings are one tap away.
@@ -389,6 +360,7 @@ def query_graph(
                               timeout_seconds=_query_time(deadline)),
         message=" ".join(notes) or None,
         dish_elsewhere=dish_elsewhere,
+        needs=needs,
     )
 
 
@@ -405,6 +377,58 @@ def _open_at(rows: list[dict[str, Any]], wanted: Any) -> list[dict[str, Any]]:
             "meal_time.hours_then", time=time_label(wanted.hour, wanted.minute), day=then[0].capitalize(),
             hours=hours_label(then[1]))} if then else row)
     return kept
+
+
+# Repairs and loosenings of the app's own reading, tried in order before an empty search is explained.
+def _looser_plans(plan: QueryPlan, user_query: str):
+    if _wished_budget(plan):
+        yield replace(plan, cypher=BUDGET_TIER.sub("true", BUDGET_PATTERN.sub("", plan.cypher))), {"budget_tier_dropped": True}
+    related = _with_related_kinds(plan)
+    if related is not None:
+        yield related, {"kind_widened": True}
+    retyped = _areas_as_typed(plan, user_query)
+    if retyped is not None:
+        yield retyped, {"area_retyped": True}
+    renamed = _name_without_dish(plan)
+    if renamed is not None:
+        yield renamed, {"dish_left_out_of_name": renamed.parameters["name_words"]}
+
+
+def _nothing_found(plan: QueryPlan, block: Any, among_shown: bool, options: tuple[str, ...], replies: dict,
+                   deadline: float | None) -> RetrievalResult:
+    reason = explained(block, among_shown) if block else None
+    anyway = anyway_offer(block) if block and not among_shown else None
+    wider = question = None
+    if among_shown:
+        fallback = response("follow_up.none_of_shown")
+    elif filters_on_area(plan.cypher):
+        # All of PJ only when PJ has a match; otherwise the wishes themselves clash.
+        if _matches_anywhere(plan, deadline) is not False:
+            wider, question = SEARCH_ALL_PJ, response("why_empty.wider")
+        fallback = (NO_MATCHES_IN_AREA if plan.business else NO_RESULTS_IN_AREA) if wider \
+            else response("clarify.no_match_anywhere")
+    else:
+        radii = wider_radius(plan, deadline)
+        if radii:
+            wider = response("why_empty.radius_reply", distance=radius_label(radii[1]))
+            question = response("why_empty.wider_radius", distance=radius_label(radii[1]))
+        fallback = f"{response('why_empty.none_within', distance=radius_label(radii[0]))} {question}" if radii \
+            else NO_RESULTS
+    offers = [offer for offer in (anyway and response("why_empty.anyway_reply", places=anyway), wider) if offer]
+    if offers or (filters_on_area(plan.cypher) and not among_shown):
+        replies["quick_replies"] = offers or list(options)
+    question = response("why_empty.anyway_question", places=anyway) if anyway else question
+    message = f"{reason} {question}" if reason and question else reason or fallback
+    return RetrievalResult(status="no_results", query_plan=plan, message=_halal_instead(plan, message))
+
+
+def _open_near(rows: list[dict[str, Any]], wanted: Any) -> list[dict[str, Any]]:
+    near = sorted(((away, row) for row in rows if (away := minutes_away(row, wanted)) and away[0] > 0
+                   and away[0] <= policy("near_misses")["open_minutes"]), key=lambda item: item[0][0])
+    asked = time_label(wanted.hour, wanted.minute)
+    return [{**row, "open_at_time_asked": False, "hours_at_time_asked": response(
+        "meal_time.opens_after" if side == "opens" else "meal_time.closes_before", time=asked,
+        at=time_label(at // 60, at % 60))} for (_, side, at), row in near]
 
 
 # Each model call takes seconds, so a turn makes at most max_calls_per_turn.
@@ -511,13 +535,13 @@ class DishMiss:
 # A named dish outranks soft filters such as price: when no result clearly offers it, search for the dish itself.
 def _dish_matches(rows: list[dict[str, Any]], plan: QueryPlan, user_query: str, deadline: float | None,
                   wanted: Any = None, intent: Intent | None = None
-                  ) -> tuple[list[dict[str, Any]], str | None, DishMiss | None]:
+                  ) -> tuple[list[dict[str, Any]], DishMiss | None]:
     dish = asked_dish(user_query, plan.parameters, plan.intent.get("places"), plan.intent.get("dish_spellings"))
     words = plan.parameters.get("name_words")
     named = plan.intent.get("places") or ([words] if isinstance(words, list) and words else [])
     if not dish or (rows and all(any(_matches_words(row, place) for place in named) for row in rows)) \
             or (rows and all(serves_dish(row, dish) for row in rows)):
-        return rows, None, None
+        return rows, None
     budget = bool(plan.intent.get("budget")) or plan.intent.get("price_position") == "budget"
     rest = _other_requirements(plan)
     ranked = intent is not None and intent.active
@@ -537,19 +561,19 @@ def _dish_matches(rows: list[dict[str, Any]], plan: QueryPlan, user_query: str, 
                         len(shown), unmet(shown) if shown else None)
 
     if not found and not rows:
-        return [], None, miss([], lambda shown: None)
+        return [], miss([], lambda shown: None)
     dropped = []
     if found and rest:
         kept = places_meeting([row["restaurant_id"] for row in found], rest, _query_time(deadline))
         dropped = [] if kept is None else [row for row in found if row["restaurant_id"] not in kept]
         found = (found if kept is None else [row for row in found if row["restaurant_id"] in kept])[:limit]
         if not found and not rows:
-            return [], None, miss(dropped, lambda shown: _unmet(shown, rest, deadline))
+            return [], miss(dropped, lambda shown: _unmet(shown, rest, deadline))
     found = _with_restaurant_details(found, deadline) if found else []
     if wanted:
         opened = _open_at(found, wanted)
         if found and not opened and not rows:
-            return [], None, miss(found, lambda shown: response("dish.not_open", count=len(shown)))
+            return [], miss(found, lambda shown: response("dish.not_open", count=len(shown)))
         found = opened
     # Places that clearly serve the dish come first; close matches fill the rest.
     ids = set()
@@ -557,7 +581,7 @@ def _dish_matches(rows: list[dict[str, Any]], plan: QueryPlan, user_query: str, 
                  and not (row.get("restaurant_id") in ids or ids.add(row.get("restaurant_id")))]
     if not confirmed:
         closest = rows if rows else found[:plan.result_limit]
-        return closest, None, miss(dropped, lambda shown: _unmet(shown, rest, deadline)) \
+        return closest, miss(dropped, lambda shown: _unmet(shown, rest, deadline)) \
             if closest and (area or circle or dropped) else None
     close = [row for row in [*rows, *found] if row.get("restaurant_id") not in ids
              and not ids.add(row.get("restaurant_id"))]
@@ -565,9 +589,7 @@ def _dish_matches(rows: list[dict[str, Any]], plan: QueryPlan, user_query: str, 
         confirmed, close = rank_for_intent(confirmed, intent), rank_for_intent(close, intent)
     found = (confirmed + close)[:plan.result_limit]
     kg_debug("Dish search replaced the results", {"dish": dish, "rows": len(found)})
-    if budget and not any(row.get("price_tier") == "budget" for row in found):
-        return found, response("dish.no_budget", dish=dish), None
-    return found, None, None
+    return found, None
 
 
 def _unmet(places: list[dict[str, Any]], rest: list[Requirement], deadline: float | None) -> str:
@@ -919,18 +941,13 @@ def _nearby_rivals(plan: QueryPlan, deadline: float | None) -> RetrievalResult |
 ALL_MATCHES = 1000
 BUDGET_TIER = re.compile(r"\b\w+\.tier\s*=\s*'budget'|\b\w+\.tier\s+IN\s+\[\s*'budget'\s*\]", re.IGNORECASE)
 BUDGET_PATTERN = re.compile(r"\s*\{\s*tier\s*:\s*'budget'\s*\}")
-# The budget tier ends where the mid tier starts, as the graph's tiers are set (categories.json).
-BUDGET_CEILING = load_vocabulary()["columns"]["price_range.tier"]["values"]["mid"]["min_price"]
-NO_BUDGET_PLACES = (f"I couldn't find budget-priced places (under RM{BUDGET_CEILING}) for that, so these are the most "
-                    "affordable ones I found.")
 
 
 # A budget tier the user only wished for (cheap) with no price given.
 def _wished_budget(plan: QueryPlan) -> bool:
     has_tier = BUDGET_TIER.search(plan.cypher) or BUDGET_PATTERN.search(plan.cypher)
-    own_price = any(isinstance(value, (int, float)) and not isinstance(value, bool) and "price" in name
-                    for name, value in plan.parameters.items())
-    return bool(has_tier and plan.intent.get("budget") is True and not own_price and returns_restaurants(plan.cypher))
+    return bool(has_tier and plan.intent.get("budget") is True and not ledger.own_price(plan.parameters)
+                and returns_restaurants(plan.cypher))
 
 
 def _missing_radius(plan: QueryPlan, user_query: str) -> int | None:
@@ -1261,10 +1278,9 @@ def few_area_matches(plan: QueryPlan, rows: list[dict[str, Any]]) -> bool:
     return 0 < len(rows) < min(FEW_RESULTS, plan.result_limit) and _area_search(plan)
 
 
-def wish_unmet_in_area(plan: QueryPlan, rows: list[dict[str, Any]]) -> bool:
-    wishes, day = asked_wishes(plan.intent, ""), asked_day(plan.intent)
-    return bool(rows and wishes) and not plan.business and _area_search(plan) and any(
-        not any(fits_wish(row, wish, day) for row in rows) for wish in wishes)
+# A wish no place found in the area shows is worth looking for across PJ.
+def wish_unmet_in_area(plan: QueryPlan, rows: list[dict[str, Any]], needs: tuple) -> bool:
+    return not plan.business and _area_search(plan) and bool(ledger.unmet_by_all(rows, needs))
 
 
 def _area_search(plan: QueryPlan) -> bool:
@@ -1427,7 +1443,7 @@ def _resolve_places(plan: QueryPlan, named, picked: dict | None, generate: Calla
 def _with_note(result: RetrievalResult, note: str | None) -> RetrievalResult:
     if not note or result.status != "success":
         return result
-    return replace(result, message=f"{note}\n\n{result.message}" if result.message else note)
+    return replace(result, message=lead_with(note, result.message))
 
 
 # Every clarifying question goes through here, so the turn log says which check asked it.
@@ -1459,10 +1475,6 @@ def _friendly_reason(reason: str | None) -> str:
     for pattern, replacement in SYSTEM_PHRASES:
         reason = pattern.sub(replacement, reason)
     return reason
-
-
-NOT_OPEN_THEN = ("None of the places I found are open at that time by their regular hours. Try a 24-hour place, "
-                 "or ask me for places open late.")
 
 
 OPEN_FIRST_POOL = 2

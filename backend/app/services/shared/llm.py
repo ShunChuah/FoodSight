@@ -9,7 +9,7 @@ import ssl
 import urllib.error
 import urllib.request
 from time import monotonic, perf_counter
-from typing import Callable, Literal
+from typing import Any, Callable, Literal
 
 import certifi
 from dotenv import load_dotenv
@@ -52,6 +52,38 @@ def remaining_response_timeout(deadline: float | None) -> float | None:
     return remaining if remaining >= MIN_RESPONSE_BUDGET_SECONDS else None
 
 
+class _Merged(dict):
+    parts: list
+
+
+def _pairs(pairs: list[tuple[str, Any]]) -> dict:
+    parts, current = [], {}
+    for key, value in pairs:
+        if key in current:
+            parts.append(current)
+            current = {}
+        current[key] = value
+    if not parts:
+        return current
+    merged = _Merged(pairs)
+    merged.parts = [*parts, current]
+    return merged
+
+
+# A model that runs several list items into one object ({"record_id": "R1", ..., "record_id": "R2", ...}) gets them
+# back as separate items, so no item loses its text to a repeated key.
+def _split(value: Any) -> Any:
+    if isinstance(value, list):
+        return [_split(part) for item in value for part in (item.parts if isinstance(item, _Merged) else [item])]
+    if isinstance(value, dict):
+        return {key: _split(item) for key, item in value.items()}
+    return value
+
+
+def _loads(text: str) -> Any:
+    return _split(json.loads(text, object_pairs_hook=_pairs))
+
+
 def parse_json_object(raw: str | None) -> dict | None:
     if not isinstance(raw, str) or not raw:
         return None
@@ -60,7 +92,7 @@ def parse_json_object(raw: str | None) -> dict | None:
     if fenced:
         cleaned = fenced[1]
     try:
-        payload = json.loads(cleaned)
+        payload = _loads(cleaned)
     except json.JSONDecodeError:
         return None
     return payload if isinstance(payload, dict) else None
@@ -117,7 +149,7 @@ def _closed(prefix: str) -> dict | None:
         prefix = prefix[:-1]
     closing = ('"' if in_string else "") + "".join(reversed(stack))
     try:
-        payload = json.loads(prefix + closing)
+        payload = _loads(prefix + closing)
     except json.JSONDecodeError:
         return None
     return payload if isinstance(payload, dict) else None

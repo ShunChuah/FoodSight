@@ -5,7 +5,7 @@ from ..shared.cache import ANSWER_REPLIES
 from ..shared.diagnostics import kg_debug, mark
 from ..shared.progress import WRITING, report_stage
 from ..shared.llm import call_llm, parse_json_object, parse_partial_json, remaining_response_timeout
-from .answer_text import _without_markers
+from .answer_text import _without_markers, lead_with
 
 STREAM_INTERVAL_SECONDS = 0.1
 
@@ -26,7 +26,7 @@ class _AnswerStream:
             if not self.last:
                 mark("answer.streaming_started")
             self.last, self.sent_at = text, perf_counter()
-            self.on_answer(f"{self.note}\n\n{text}" if self.note else text)
+            self.on_answer(lead_with(self.note, text))
 
 
 # LLM call 2: cached for the same evidence, else streamed and cached once it renders; None if out of time.

@@ -1,7 +1,7 @@
 import re
 from typing import Any
 
-from ..shared.messages import response
+from ..shared.messages import response, wording
 from .answer_prompts import CARD_FIELDS
 from .answer_text import _sentence, _without_markers, _without_technical, area_label, clean_opening
 from .presentation import distance_label, hours_label, money_label
@@ -63,16 +63,16 @@ def render_restaurants(rows: list[dict[str, Any]], introduction: str, descriptio
         conclusion = _sentence(conclusion) if keep else ""
         if fields is None:
             sections = body.partition("\n")[2]
-            ending = _labelled(response("answer_closing.card"), conclusion) if conclusion else ""
+            ending = _labelled(response("answer_closing.card"), conclusion, rows) if conclusion else ""
             parts = [_without_markers(introduction), sections.strip(), _without_markers(ending)]
             return "\n\n".join(part for part in parts if part and part.strip())
         body = _not_in(body, introduction).partition("\n")[2]
     elif compare:
         body = "\n\n".join(_compare_entry(row, descriptions.get(index)) for index, row in enumerate(rows, 1))
-        conclusion = _labelled(response("answer_closing.compare"), conclusion) if conclusion.strip() else ""
+        conclusion = _labelled(response("answer_closing.compare"), conclusion, rows) if conclusion.strip() else ""
     else:
         body = "\n".join(_list_entry(row, descriptions.get(index)) for index, row in enumerate(rows, 1))
-        conclusion = _labelled(response("answer_closing.list"), conclusion) if conclusion.strip() else ""
+        conclusion = _labelled(response("answer_closing.list"), conclusion, rows) if conclusion.strip() else ""
     parts = [_without_markers(introduction), body, _without_markers(conclusion or "")]
     return "\n\n".join(part for part in parts if part and part.strip())
 
@@ -143,8 +143,13 @@ def _not_in(body: str, introduction: str) -> str:
     return "\n".join([heading, *kept]) if any(line.strip() for line in kept) else ""
 
 
-def _labelled(label: str, text: str) -> str:
+# After the label, a lead-in such as "So" reads as a fragment ("My picks: So Fong Lye ...").
+def _labelled(label: str, text: str, rows: list[dict[str, Any]] = ()) -> str:
     text = re.sub(rf"^{re.escape(label)}\s*:?\s*", "", _sentence(text), flags=re.IGNORECASE)
+    names = [str(row["restaurant_name"]).lower() for row in rows if row.get("restaurant_name")]
+    if not any(text.lower().startswith(name) for name in names):
+        fillers = "|".join(re.escape(word) for word in wording("answer_closing")["fillers"])
+        text = re.sub(rf"^(?:{fillers})\b,?\s+", "", text, flags=re.IGNORECASE)
     return f"**{label}:** {text[:1].upper() + text[1:]}"
 
 

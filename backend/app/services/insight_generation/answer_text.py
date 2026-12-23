@@ -34,6 +34,24 @@ def clean_opening(text: str, fallback: str | None = None) -> str:
     return " ".join(kept) or fallback
 
 
+LAID_OUT = re.compile(r"[-*|#>]|\d+\.\s")
+
+
+# The note and the opening share one paragraph; a list or table stays apart, and the note's question ends the answer.
+def lead_with(note: str | None, text: str | None) -> str | None:
+    if not note or not text:
+        return note or text
+    said = re.split(r"(?<=[.!?])\s+", note.strip())
+    ask = said.pop() if said[-1].endswith("?") else ""
+    note = " ".join(said)
+    first, gap, rest = text.partition("\n\n")
+    if LAID_OUT.match(first.lstrip()):
+        text = f"{note}\n\n{text}" if note else text
+    else:
+        text = " ".join(part for part in (note, first.strip()) if part) + gap + rest
+    return text if not ask else f"{text}\n\n{ask}" if "\n\n" in text else f"{text} {ask}"
+
+
 def _and(items: list[str]) -> str:
     return ", ".join(items[:-1]) + " and " + items[-1] if len(items) > 1 else items[0] if items else ""
 

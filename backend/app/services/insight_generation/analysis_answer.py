@@ -15,7 +15,8 @@ from .answer_checks import _checked_payload, _numbers
 from .answer_evidence import _business_evidence, _group_evidence
 from .answer_model import _model_answer
 from .answer_prompts import ANALYSIS_FORMAT, ANALYST_INSTRUCTIONS, AREAS_FORMAT, REVIEWS_FORMAT
-from .answer_text import TIER_WORDS, _earlier_chat, _sentence, _text_of, _without_markers, advice_lines, area_label, clean_opening
+from .answer_text import (TIER_WORDS, _earlier_chat, _sentence, _text_of, _without_markers, advice_lines, area_label,
+                          clean_opening, lead_with)
 from .graph_query import COMPETITOR_WORDS
 from .graph_reads import reviewed_place
 from .presentation import distance_label, money_label
@@ -57,7 +58,7 @@ def _analysis(user_query: str, rows: list[dict[str, Any]], note: str | None, con
     fallback = render_area_analysis(rows) if kind == "areas" else render_analysis(rows, kind, question=user_query,
                                                                                     diner=diner, place=place)
     if note:
-        fallback = f"{note}\n\n{fallback}"
+        fallback = lead_with(note, fallback)
     areas = kind == "areas"
     if areas:
         evidence = _study_evidence(rows)
@@ -105,7 +106,7 @@ def _analysis(user_query: str, rows: list[dict[str, Any]], note: str | None, con
         kg_debug("Answer used the written-out fallback", {"reason": f"{type(exc).__name__}: {exc}"})
         return AnswerResult(status="fallback", text=fallback, places=places)
     answer = _without_markers(answer)
-    return AnswerResult(status="success", text=f"{note}\n\n{answer}" if note else answer, used_llm=True,
+    return AnswerResult(status="success", text=lead_with(note, answer), used_llm=True,
                         places=places)
 
 

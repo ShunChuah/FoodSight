@@ -1,7 +1,7 @@
 # Finds the one requirement that emptied a search; where the user looked is never lifted.
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from time import perf_counter
 from typing import Any
@@ -47,12 +47,28 @@ class Requirement:
     lifted: str
 
 
+@dataclass(frozen=True)
+class Blocked:
+    requirement: Requirement
+    total: int
+    rows: tuple
+
+
 def settings() -> dict[str, Any]:
     return policy("why_empty")
 
 
 def why_empty(plan: QueryPlan, deadline: float | None, shown: bool = False,
               wanted: datetime | None = None) -> str | None:
+    block = blocked(plan, deadline, wanted)
+    return explained(block, shown) if block else None
+
+
+def explained(block: Blocked, shown: bool = False) -> str:
+    return _message(block.requirement, block.total, list(block.rows), shown)
+
+
+def blocked(plan: QueryPlan, deadline: float | None, wanted: datetime | None = None) -> Blocked | None:
     if not returns_restaurants(plan.cypher):
         return None
     values = settings()
@@ -80,8 +96,51 @@ def why_empty(plan: QueryPlan, deadline: float | None, shown: bool = False,
         total = sum(row.get("places") or 0 for row in found.records)
         if total:
             note_turn(why_empty=requirement.key, places_without_it=total)
-            return _message(requirement, total, found.records, shown)
+            return Blocked(requirement, total, tuple(found.records))
     return None
+
+
+def graded(requirement: Requirement) -> dict[str, float] | None:
+    return policy("near_misses")["graded"].get(requirement.key) if requirement.operator != "=" else None
+
+
+def near_miss_plan(plan: QueryPlan, block: Blocked) -> QueryPlan | None:
+    requirement, tolerance = block.requirement, graded(block.requirement)
+    anchor = _anchor(plan.cypher)
+    head = _head(requirement, anchor) if tolerance else None
+    limit = requirement.values[0] if requirement.values else None
+    if not head or not isinstance(limit, (int, float)) or isinstance(limit, bool):
+        return None
+    slack = limit * tolerance["ratio"] if "ratio" in tolerance else tolerance["points"]
+    below = requirement.operator in ("<", "<=")
+    shown = policy("near_misses")["shown"]
+    field = f"near_value.{requirement.prop}"
+    cypher = (head + f"WITH DISTINCT {anchor}\n"
+              f"MATCH ({anchor})-[:{requirement.relationship}]->(near_value:{requirement.label})\n"
+              f"WHERE {field} {'<=' if below else '>='} $near_bound\n"
+              f"WITH DISTINCT {anchor}, abs({field} - $near_limit) AS near_gap\n"
+              f"RETURN {anchor}.restaurant_id AS restaurant_id ORDER BY near_gap LIMIT {shown}")
+    parameters = {**plan.parameters, "near_bound": round(limit + slack if below else limit - slack, 6),
+                  "near_limit": limit, **({DEFAULT_MIN_REVIEWS: 0} if DEFAULT_MIN_REVIEWS in plan.parameters else {})}
+    return replace(plan, cypher=cypher, parameters=parameters, result_limit=min(plan.result_limit, shown))
+
+
+def near_note(block: Blocked, shown: int) -> str:
+    key = "why_empty.near_one" if block.total == 1 else "why_empty.near_many"
+    return response(key, count=f"{block.total:,}", shown=shown,
+                    requirement=unmet_phrase(block.requirement, block.total),
+                    found=_found(block.requirement, list(block.rows), block.total))
+
+
+# The smallest change to the user's limit that finds a place: "places up to RM35".
+def anyway_offer(block: Blocked) -> str | None:
+    requirement = block.requirement
+    offers = wording("why_empty")["anyway"].get(requirement.key) if graded(requirement) else None
+    closest = block.rows[0].get("value") if block.rows else None
+    if not offers or not isinstance(closest, (int, float)) or isinstance(closest, bool):
+        return None
+    side = "below" if requirement.operator in ("<", "<=") else "above"
+    return offers[side].format(value=_shown(requirement, closest))
 
 
 def requirements(cypher: str, parameters: dict[str, Any]) -> list[Requirement]:
@@ -343,8 +402,11 @@ def _found(requirement: Requirement, rows: list[dict[str, Any]], total: int) -> 
                   key=lambda item: -item[1])[:settings()["breakdown_values"]]
     if not held:
         return ""
-    items = [_shown(requirement, value) for value, _ in held] if total == 1 else \
-        [f"{count:,} {_shown(requirement, value)}" for value, count in held]
+    # "3 with no halal status recorded", not "3 not recorded".
+    what = requirement.prop.replace("_", " ")
+    items = [texts["unrecorded"].format(count="" if total == 1 else f"{count:,} with ", what=what).strip()
+             if str(value).casefold() == "unknown" else _shown(requirement, value) if total == 1
+             else f"{count:,} {_shown(requirement, value)}" for value, count in held]
     return texts["breakdown"].format(values=", ".join(items))
 
 

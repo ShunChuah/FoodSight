@@ -16,7 +16,7 @@ from .analysis_method import market_method
 from .answer_prompts import ANALYST_INSTRUCTIONS, MIX_FORMAT
 from ..query_generation.cypher_generation import RECOMMENDATION
 from .market_mix import COMPARED, MANY_VALUES, NOT_KNOWN
-from .answer_text import _earlier_chat, _sentence, _text_of, _without_markers, advice_lines, area_label, clean_opening
+from .answer_text import _earlier_chat, _sentence, _text_of, _without_markers, advice_lines, area_label, clean_opening, lead_with
 from .study_answer import _money
 
 # Each mix dimension's heading and first column.
@@ -862,7 +862,7 @@ def mix_answer(user_query: str, rows: list[dict[str, Any]], note: str | None, co
     business = True
     fallback = render_mix(rows, business=business)
     if note:
-        fallback = f"{note}\n\n{fallback}"
+        fallback = lead_with(note, fallback)
     prompt = _earlier_chat(conversation_context) + f"Latest question: {user_query}\n\nSummary: " + \
         json.dumps({key: value for key, value in _summary(rows).items() if value is not None}, ensure_ascii=False) + \
         "\n\nEvidence:\n" + "\n".join(f"[C{index}] " + json.dumps(item, ensure_ascii=False, default=str)
@@ -883,5 +883,5 @@ def mix_answer(user_query: str, rows: list[dict[str, Any]], note: str | None, co
         kg_debug("Answer used the written-out fallback", {"reason": f"{type(exc).__name__}: {exc}"})
         return AnswerResult(status="fallback", text=fallback, places=places)
     answer = _without_markers(answer)
-    return AnswerResult(status="success", text=f"{note}\n\n{answer}" if note else answer, used_llm=True,
+    return AnswerResult(status="success", text=lead_with(note, answer), used_llm=True,
                         places=places)

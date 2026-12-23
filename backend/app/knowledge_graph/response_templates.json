@@ -90,8 +90,20 @@
     "shown_many": "None of the {count} places I just showed {requirement}{found}.",
     "shown_one": "The place I just showed {requirement}{found}.",
     "wider": "Would you like me to look across Petaling Jaya for it?",
+    "near_many": "None of the {count} places that match the rest of your search {requirement}, so {shown:this is the one|these are the ones} closest to it{found}.",
+    "near_one": "The only place that matches the rest of your search {requirement}{found}, but it comes closest.",
+    "anyway_question": "Would you like to see {places} instead?",
+    "anyway_reply": "Show {places}",
+    "anyway": {
+      "PriceRange.avg_meal_price": {"below": "places up to {value}", "above": "places from {value}"},
+      "Rating.rating_score": {"below": "places rated {value} or lower", "above": "places rated {value} or more"},
+      "Rating.total_reviews": {"below": "places with {value} reviews or fewer", "above": "places with {value} or more reviews"}
+    },
+    "wider_radius": "Would you like me to look further out, within {distance}?",
+    "none_within": "Sorry, I couldn't find anything that matches within {distance}.",
+    "radius_reply": "Search within {distance}",
     "found": {"breakdown": " ({values})", "lowest": " (the lowest is {value})", "highest": " (the highest is {value})",
-              "unknown": "not recorded"},
+              "unknown": "not recorded", "unrecorded": "{count}no {what} recorded"},
     "limits": {"<=": "{value} or less", "<": "under {value}", ">=": "{value} or more", ">": "over {value}"},
     "requirements": {
       "business_profile.halal_status": ["is listed as {values}", "is not listed as {values}"],
@@ -118,7 +130,7 @@
     "instead": "My data doesn't record pork or alcohol on menus, so I looked for halal places, the only sure sign a place serves neither."
   },
   "dish": {
-    "unconfirmed": "I couldn't confirm {count:that this place serves|that any of these places serve} {dish}: my data has no menus, and {count:its name and reviews don't|none of their names or reviews} show it, so {count:it is the closest match|these are the closest matches}.",
+    "unconfirmed": "I couldn't confirm {count:that this place serves|that any of these places serve} {dish}: my data has no menus, and {count:its name and reviews don't|none of their names or reviews} show it.",
     "one_confirmed": "Only {names} clearly offers {dish}, going by its name or reviews; the {others:other is a close match|others are close matches}.",
     "some_confirmed": "Only {names} clearly offer {dish}, going by their names or reviews; the {others:other is a close match|others are close matches}.",
     "none_in": "I couldn't find a place in {where} that serves {dish}: my data has no menus, and no place's name or reviews there mention it.",
@@ -126,17 +138,16 @@
     "none_meeting": "{count:The only place|None of the {count} places} in {where} whose name or reviews mention {dish} {requirement}.",
     "none_meeting_near": "{count:The only place|None of the {count} places} close by whose name or reviews mention {dish} {requirement}.",
     "not_open": "{count:is not|is} open at that time",
-    "no_budget": "I couldn't find a budget {dish} place, so these are the closest matches, cheapest first.",
     "rest_unmet": "{count:does not match|matches} the rest of your search",
     "evidence_named": "{dish}: in its name or description",
     "evidence_reviews": "{dish}: {count} Google {count:review mentions|reviews mention} it",
     "evidence_unconfirmed": "{dish}: neither its name nor its reviews mention it"
   },
   "wishes": {
-    "none": "I couldn't confirm {count:that this place offers|which of these places offer} {wish}, so {count:it is the closest match|these are the closest matches}.",
+    "none": "I couldn't confirm {count:that this place offers|which of these places offer} {wish}.",
     "some": "Only {names} clearly {count:offers|offer} {wish}; the {others:other is a close match|others are close matches}.",
     "most": "All but {names} clearly offer {wish}; {others:it is a close match|they are close matches}.",
-    "wider": "Would you like me to look across Petaling Jaya for places that do?",
+    "wider": "Would you like me to look across Petaling Jaya for {wish}?",
     "labels": {
       "chill": "a relaxed place to hang out",
       "aesthetic": "aesthetic decor",
@@ -157,10 +168,20 @@
     "card": "Here's what I have on {name}.",
     "compare": "Here's how they compare."
   },
+  "not_recorded": {
+    "note": "I couldn't check for {things} because my data doesn't record {count:that|them}."
+  },
+  "asked": {
+    "budget_none": "I couldn't find budget-priced places (under {ceiling}) for that.",
+    "google_lists": "Google lists {tags}",
+    "described_as": "described as {tags}",
+    "not_shown": "not shown in its profile or Google's features"
+  },
   "answer_closing": {
     "list": "My picks",
     "card": "Worth visiting if",
-    "compare": "My recommendation"
+    "compare": "My recommendation",
+    "fillers": ["So", "Overall", "In short", "In summary", "All in all", "Ultimately", "To sum up"]
   },
   "brand": {
     "branches": "{count} branches in {where}",
@@ -185,10 +206,15 @@
     "closed_then": "closed at {time} {when}, so not open for {meal}",
     "opens_late": "opens at {time} {when}, too late for {meal}",
     "closed_on": "closed {when}",
+    "not_listed": "Google doesn't list {meal} for it",
     "open_all_day": "open all day {when}",
     "open_then": "open at {time} {when}",
     "hours_then": "open at {time}, within {day}'s hours of {hours}",
     "no_meal_place": "I couldn't find a place serving full meals that matches, so {count:this snack or dessert place is the closest match|these snack, drink and dessert places are the closest matches}.",
+    "not_open_then": "None of the places I found are open at that time by their regular hours. Try a 24-hour place, or ask me for places open late.",
+    "near_time": "None of them is open at {time} {when} by their regular hours, so {count:this is the one|these are the ones} open closest to then.",
+    "opens_after": "not open at {time}: it opens at {at}",
+    "closes_before": "not open at {time}: it closes at {at}",
     "opens_by": "opens at {time} {when}"
   },
   "alcohol": {
