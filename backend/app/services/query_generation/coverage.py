@@ -1,7 +1,7 @@
 # City coverage: the reply for a place outside Petaling Jaya. Whether a place is outside comes from gazetteer.py.
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from ..shared.config import policy
 from ..shared.graph_facts import largest_areas
@@ -33,12 +33,23 @@ def area_choices() -> tuple[str, ...]:
 
 def coverage_reply(question: str, place: OutsidePlace, conversation_context: str = "") -> CoverageReply:
     settings = policy("coverage")
+    place = _as_written(question, place)
     areas = (place.nearby_areas or area_choices())[:MAX_SUGGESTIONS]
     message = response("coverage.outside_nearby" if place.nearby_areas else "coverage.outside_far",
                        city=settings["city"], place=place.name, areas=join_all(areas))
     user_turns = " ".join(re.findall(r"^User:\s*(.+)$", conversation_context or "", flags=re.MULTILINE))
     food = about_food(question) or about_food(user_turns)
     return CoverageReply(message, tuple(dict.fromkeys(_suggestion(question, place, area, food) for area in areas)))
+
+
+def _as_written(question: str, place: OutsidePlace) -> OutsidePlace:
+    start = question.casefold().find(place.name.casefold())
+    if start < 0:
+        return place
+    end = start + len(place.name)
+    descriptors = "|".join(re.escape(word) for word in policy("gazetteer")["place_descriptors"])
+    end += re.match(rf"(?:\s+(?:{descriptors})\b)*", question[end:], re.IGNORECASE).end()
+    return replace(place, name=question[start:end])
 
 
 def _suggestion(question: str, place: OutsidePlace, area: str, food: bool) -> str:

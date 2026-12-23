@@ -18,7 +18,7 @@ from ..query_generation.scope import classify_query_scope
 from ..shared import progress
 from ..shared.diagnostics import kg_debug, note_turn, turn_record
 from ..shared.messages import response
-from .conversation_state import search_state, shown_places, state_prompt
+from .conversation_state import after_empty, search_state, shown_places, state_prompt
 
 NO_LOCATION = "No location context provided."
 NO_CONVERSATION = "No previous conversation."
@@ -123,7 +123,8 @@ def _respond(user_query, messages, location_context, location_permission_denied,
     kg_debug("Final answer", answer.text)
     has_rows = result.status == "success" and bool(result.records)
     place = decision.detected_location if decision.location_kind == "named" else None
-    state = search_state(result.query_plan, result.records, place) if has_rows else None
+    state = search_state(result.query_plan, result.records, place) if has_rows else \
+        after_empty(chat_state, result.query_plan) if result.status == "no_results" else None
     return AssistantTurn(
         answer=answer.text or LLM_ERROR_ANSWER,
         failure=result.failure or (None if answer.text else "model"),

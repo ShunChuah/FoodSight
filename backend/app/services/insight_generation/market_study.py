@@ -383,11 +383,13 @@ def study(competitor_ids: list[Any], intent: dict[str, Any], question: str,
 
     objective = intent.get("objective") if intent.get("objective") in OBJECTIVES else "balanced"
     target_price = float(intent["target_price"]) if isinstance(intent.get("target_price"), (int, float))         and intent["target_price"] > 0 else None
-    boosted = {kind for name in intent.get("preferences") or [] for kind in values["preference_nearby"].get(name, [])}
+    boosted = list(dict.fromkeys(
+        [kind for name in intent.get("customer_focus") or [] for kind in values["segment_nearby"].get(name, [])]
+        + [kind for name in intent.get("preferences") or [] for kind in values["preference_nearby"].get(name, [])]))
     weights = _weights(objective, price_position, target_price)
     ratings = rating_range(values["rated_minimum_reviews"], timeout_seconds=timeout_seconds)
     pj = _benchmark(rows)
-    for area, dimensions in zip(areas, _dimensions(areas, price_position, target_price, boosted, objective, ratings,
+    for area, dimensions in zip(areas, _dimensions(areas, price_position, target_price, set(boosted), objective, ratings,
                                                    pj["competitor_share"])):
         area["dimensions"] = {name: round(value, 3) for name, value in dimensions.items() if value is not None}
         area["score"] = _score(dimensions, weights)
@@ -396,9 +398,10 @@ def study(competitor_ids: list[Any], intent: dict[str, Any], question: str,
     # A score is only worth showing when it compares enough areas on enough data.
     show = len(eligible) >= 3 and all(area["dimensions"]["confidence"] >= values["show_score_min_confidence"]
                                       for area, _ in chosen)
-    focus = bool(boosted) or intent.get("customer_focus") is True
+    focus = bool(boosted) or bool(intent.get("customer_focus"))
     picked = [{**area, "role": role, "show_score": show, "pj": pj, "objective": objective, "weights": weights,
                "areas_scored": len(eligible),
-               "price_position": price_position, "target_price": target_price, "customer_focus": focus}
+               "price_position": price_position, "target_price": target_price, "customer_focus": focus,
+               "customer_kinds": boosted}
               for area, role in chosen]
     return picked, [place for area in picked for place in area["main_competitors"]]

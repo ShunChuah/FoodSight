@@ -180,7 +180,7 @@ def _competitor_block(rows: list[dict[str, Any]], question: str, title: str = ""
     rated = [row for row in rows if _rated(row)] or rows
     distance = any(distance_label(row.get("distance_m")) for row in rated)
     head = ["Place", "Area", "Rating", "Reviews", "Price"] + (["Distance"] if distance else [])
-    body = [[row["restaurant_name"], area_label(row["area"]) if row.get("area") else "–",
+    body = [[row["restaurant_name"], row.get("branches") or (area_label(row["area"]) if row.get("area") else "–"),
              f"{row['average_rating']:.1f}" if _rated(row) else "–",
              f"{row['review_count']:,}" if isinstance(row.get("review_count"), int) else "–",
              money_label(row["average_price"], "MYR") if isinstance(row.get("average_price"), (int, float)) else "–"]

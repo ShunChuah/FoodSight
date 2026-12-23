@@ -7,6 +7,7 @@ from time import perf_counter
 from typing import Any
 
 from . import opening_hours
+from .answer_checks import dish_words, singular_forms, spellings
 from ...contracts import QueryPlan
 from ..query_generation.cypher_generation import check_cypher, relaxed_parameters, translate_cuisines
 from ..shared.config import policy
@@ -43,6 +44,10 @@ RETURN position, r.restaurant_id AS restaurant_id, r.name AS restaurant_name, r.
 ORDER BY position
 """.strip()
 
+OPENING_HOURS = ("MATCH (r:Restaurant)-[:HAS_HOURS]->(h:OperatingHours) WHERE r.restaurant_id IN $ids "
+                 "RETURN r.restaurant_id AS restaurant_id, "
+                 "h {.monday, .tuesday, .wednesday, .thursday, .friday, .saturday, .sunday, .is_24_7} AS hours")
+
 DETAIL_COLUMNS = {
     "position", "restaurant_id", "restaurant_name", "venue_type", "brand", "business_status", "latitude", "longitude", "area",
     "average_rating", "review_count", "average_price", "price_tier", "halal_status", "restaurant_type", "good_for",
@@ -78,29 +83,48 @@ OPTIONAL MATCH (r)-[:HAS_PROFILE]->(bp:BusinessProfile)
 OPTIONAL MATCH (r)-[:PRICED_AT]->(p:PriceRange)
 OPTIONAL MATCH (r)-[:HAS_RATING]->(rt:Rating)
 WITH r, a, bp, p, rt,
-     toLower(r.name) CONTAINS $dish OR toLower(coalesce(r.editorial_summary, '')) CONTAINS $dish AS named,
+     r.name =~ $mention OR coalesce(r.editorial_summary, '') =~ $mention AS named,
      CASE WHEN $radius IS NULL OR l IS NULL THEN null
           ELSE point.distance(point({latitude: l.latitude, longitude: l.longitude}),
                               point({latitude: $latitude, longitude: $longitude})) END AS distance_m
 WHERE ($area IS NULL OR a.name =~ $area)
   AND ($radius IS NULL OR distance_m <= $radius)
-  AND (named OR ($cuisine IS NOT NULL AND EXISTS { MATCH (r)-[:SERVES]->(:Cuisine {name: $cuisine}) }
-                 AND NOT coalesce(bp.restaurant_type, '') IN $not_meals))
-WITH DISTINCT r, named, p, rt, distance_m
-RETURN r.restaurant_id AS restaurant_id, round(distance_m) AS distance_m
-ORDER BY named DESC, CASE WHEN $budget THEN coalesce(p.avg_meal_price, 1000) ELSE 0 END,
+WITH r, bp, p, rt, named, distance_m,
+     COUNT { MATCH (r)-[:HAS_REVIEW]->(rv:Review)
+             WHERE any(word IN $words WHERE toLower(rv.text) CONTAINS word) AND rv.text =~ $mention } AS mentions
+WHERE named OR mentions >= $min_mentions
+   OR ($cuisine IS NOT NULL AND EXISTS { MATCH (r)-[:SERVES]->(:Cuisine {name: $cuisine}) }
+       AND NOT coalesce(bp.restaurant_type, '') IN $not_meals)
+WITH DISTINCT r, named, mentions, p, rt, distance_m
+RETURN r.restaurant_id AS restaurant_id, round(distance_m) AS distance_m, mentions AS reviews_mentioning_dish,
+       named AS dish_named
+ORDER BY CASE WHEN $nearest THEN named OR mentions >= $min_mentions ELSE named END DESC,
+         CASE WHEN $nearest THEN distance_m END,
+         mentions >= $min_mentions DESC, CASE WHEN $budget THEN coalesce(p.avg_meal_price, 1000) ELSE 0 END,
          coalesce(rt.rating_score, 0) DESC, coalesce(rt.total_reviews, 0) DESC
 LIMIT $limit
 """.strip()
-NOT_MEALS = ["bakery", "cafe", "dessert_shop", "drinks_shop", "bar_pub"]
 
 
-# Places with the dish in their name or summary first, then sit-down places of its cuisine; price only orders them.
+def dish_mention(dish: str) -> str:
+    return r"(?is).*\b" + dish_words(dish) + r"\b.*"
+
+
+def _longest_words(dish: str) -> list[str]:
+    return list(dict.fromkeys(singular_forms(max(re.split(r"[\s-]+", spelling.lower()), key=len))[-1]
+                              for spelling in spellings(dish)))
+
+
 def _dish_places(dish: str, cuisine: str | None, area: str | None, budget: bool, limit: int,
-                 deadline: float | None, near: tuple[float, float, float] | None = None) -> list[dict[str, Any]]:
+                 deadline: float | None, near: tuple[float, float, float] | None = None,
+                 nearest: bool = False) -> list[dict[str, Any]]:
     latitude, longitude, radius = near or (None, None, None)
-    found = execute_cypher(DISH_PLACES, {"dish": dish.lower(), "cuisine": cuisine, "area": area, "budget": budget,
-                                         "limit": limit, "not_meals": NOT_MEALS, "latitude": latitude,
+    meals = policy("meals")
+    found = execute_cypher(DISH_PLACES, {"cuisine": cuisine, "area": area, "budget": budget, "nearest": nearest,
+                                         "limit": limit, "not_meals": [*meals["not_meals"], *meals["only_if_needed"]],
+                                         "mention": dish_mention(dish), "words": _longest_words(dish),
+                                         "min_mentions": policy("dishes")["min_review_mentions"],
+                                         "latitude": latitude,
                                          "longitude": longitude, "radius": radius},
                            timeout_seconds=_query_time(deadline), purpose="dish places")
     return found.records if found.status == "success" else []
@@ -274,7 +298,7 @@ def reviewed_place(rows: list[dict[str, Any]], deadline: float | None) -> dict[s
     return dict(found.records[0]) if found.status == "success" and len(found.records) == 1 else None
 
 
-COUNT_RETURN = re.compile(r"\bRETURN\s+count\s*\(\s*(?:DISTINCT\s+)?(\w+)\s*\)\s+AS\s+\w+\s*(?:LIMIT\s+\d+\s*)?;?\s*$",
+COUNT_RETURN = re.compile(r"\bRETURN\s+count\s*\(\s*(?:DISTINCT\s+)?(\w+)\s*\)\s+AS\s+(\w+)\s*(?:LIMIT\s+\d+\s*)?;?\s*$",
                           re.IGNORECASE)
 
 
@@ -360,15 +384,31 @@ def _with_restaurant_details(rows: list[dict[str, Any]], deadline: float | None)
         detail["nearest_station"] = (f"{station}" + (f" ({kind})" if kind and kind != "Other" else "")
                                      + (f", {distance_label(metres)}" if distance_label(metres) else "")
                                      if station else None)
-        detail["hours_today"] = "open 24 hours" if hours.get("is_24_7") else hours.get(today)
-        detail["weekly_hours"] = {day: hours[day] for day in WEEKDAYS if hours.get(day)} \
-            if not hours.get("is_24_7") else None
+        detail["hours_today"], detail["weekly_hours"] = _day_hours(hours, today)
         now = opening_hours.now_local()
         detail["open_now"] = open_now(detail["hours_today"], now, _yesterday(detail["weekly_hours"], now))
         detail["opens_at"] = opens_next(detail["weekly_hours"], now) if detail["open_now"] is False else None
         detail["currency"] = "MYR"
         merged.append({**{k: v for k, v in row.items() if k not in DETAIL_COLUMNS}, **detail})
     return merged
+
+
+def _day_hours(hours: dict[str, Any], today: str) -> tuple[Any, dict[str, Any] | None]:
+    if hours.get("is_24_7"):
+        return "open 24 hours", None
+    return hours.get(today), {day: hours[day] for day in WEEKDAYS if hours.get(day)}
+
+
+def open_at(ids: list[Any], moment: datetime, timeout_seconds: float | None) -> list[Any] | None:
+    found = execute_cypher(OPENING_HOURS, {"ids": list(ids)}, timeout_seconds=timeout_seconds, purpose="opening hours")
+    if found.status != "success":
+        return None
+    day, kept = WEEKDAYS[moment.weekday()], []
+    for row in found.records:
+        hours_then, weekly = _day_hours(row.get("hours") or {}, day)
+        if open_now(hours_then, moment, _yesterday(weekly, moment)) is True:
+            kept.append(row["restaurant_id"])
+    return kept
 
 
 def _readable(value: Any) -> Any:

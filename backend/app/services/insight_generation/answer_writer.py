@@ -10,15 +10,15 @@ from ..shared.diagnostics import kg_debug, log_timing, note_turn
 from ..shared.progress import TurnCancelled
 from ..shared.messages import response
 from .analysis_answer import _analysis
-from .answer_checks import _checked_payload, _numbers, asked_dish, dish_note, supported_claims
+from .answer_checks import _checked_payload, _numbers, asked_dish, asked_wishes, dish_note, supported_claims, wish_note
 from .answer_evidence import _restaurant_evidence, asked_day
 from .answer_model import _model_answer
 from .answer_prompts import ANSWER_INSTRUCTIONS, CARD_FORMAT, COMPARE_FORMAT, LIST_FORMAT, NOTE_SHOWN
 from .answer_text import _earlier_chat, _without_markers
-from .graph_query import few_area_matches, is_the_named_place, named_places
+from .graph_query import few_area_matches, is_the_named_place, named_places, wish_unmet_in_area
 from .mix_answer import mix_answer
 from .opening_hours import weekday_today
-from .restaurant_answer import _brand_branches, _render_model_answer, _restaurant_fallback
+from .restaurant_answer import _brand_branches, _render_model_answer, _restaurant_fallback, brand_view
 
 
 def generate_answer(
@@ -110,7 +110,7 @@ def _answer(user_query: str, retrieval: RetrievalResult, conversation_context: s
         return AnswerResult(status=status, text=retrieval.message or response("errors.retrieval"))
 
     note = retrieval.message
-    rows = retrieval.records
+    rows = [brand_view(row) for row in retrieval.records]
     layout = answer_layout(retrieval)
     note_turn(layout=layout)
     if layout == "mix":
@@ -124,12 +124,17 @@ def _answer(user_query: str, retrieval: RetrievalResult, conversation_context: s
     card = layout == "card"
     if layout == "compare":
         rows = _brand_branches(rows, named_places(retrieval.query_plan))
-    dish = None if card else asked_dish(user_query, retrieval.query_plan.parameters)
-    unconfirmed = dish_note(rows, dish) if dish else None
-    if unconfirmed:
-        note = f"{note}\n\n{unconfirmed}" if note else unconfirmed
     intent = retrieval.query_plan.intent
-    evidence = _restaurant_evidence(rows, card, day=asked_day(intent))
+    dish = None if card else asked_dish(user_query, retrieval.query_plan.parameters, intent.get("places"),
+                                        intent.get("dish_spellings"))
+    wishes, day = {} if card else asked_wishes(intent, user_query), asked_day(intent)
+    dish_wider = bool(dish) and retrieval.dish_elsewhere
+    wider = bool(wishes) and not dish_wider and wish_unmet_in_area(retrieval.query_plan, retrieval.records)
+    for unconfirmed in (dish_note(rows, dish, dish_wider) if dish else None,
+                        wish_note(rows, wishes, day, wider) if wishes else None):
+        if unconfirmed:
+            note = f"{note}\n\n{unconfirmed}" if note else unconfirmed
+    evidence = _restaurant_evidence(rows, card, day=day, dish=dish)
     places = answer_places(rows, layout)
     fallback = _restaurant_fallback(rows, card, user_query, compare=layout == "compare")
     if note:
@@ -139,7 +144,7 @@ def _answer(user_query: str, retrieval: RetrievalResult, conversation_context: s
     if card:
         context += f"Today is {weekday_today().capitalize()}.\n\n"
     compare = layout == "compare"
-    if few_area_matches(retrieval.query_plan, rows):
+    if few_area_matches(retrieval.query_plan, rows) and not wider and not dish_wider:
         context += (f"Only {len(rows)} place{'s' if len(rows) > 1 else ''} in the area the user asked about "
                     "match. In the conclusion, say so in a few words and offer to look across Petaling Jaya.\n\n")
     if note:
@@ -152,10 +157,11 @@ def _answer(user_query: str, retrieval: RetrievalResult, conversation_context: s
         answer = _model_answer(
             prompt, ANSWER_INSTRUCTIONS + "\n\n" + output_format, deadline,
             lambda payload: _render_model_answer(
-                supported_claims(_checked_payload(_with_opening(payload), known), rows, dish),
+                supported_claims(_checked_payload(_with_opening(payload), known), rows, dish, wishes, day),
                 rows, card, user_query, compare, note=note or ""),
             lambda payload: _render_model_answer(
-                supported_claims(_checked_payload(_with_opening(payload), known, streaming=True), rows, dish),
+                supported_claims(_checked_payload(_with_opening(payload), known, streaming=True), rows, dish,
+                                 wishes, day),
                 rows if card else _described_rows(payload, rows), card, user_query, compare, note=note or ""),
             note, on_answer)
         if answer is None:

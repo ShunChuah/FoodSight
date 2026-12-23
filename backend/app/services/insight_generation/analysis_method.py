@@ -19,12 +19,14 @@ def _above(ratio: float) -> int:
 
 
 def market_method(rows: list[dict[str, Any]]) -> list[str]:
-    from .mix_answer import DIMENSIONS, _focus_text, _focused, _kind_plural, _where, thin_pricing
+    from .mix_answer import (DIMENSIONS, _focus_text, _focused, _kind_plural, _where, dimension_name, on_known,
+                             pool_words, sized_kind, thin_pricing)
 
     first, kind = rows[0], rows[0]["analysis"]
     values, minimum = policy("market_mix"), policy("market_study")["min_restaurants"]
     plural, where, area = _kind_plural(rows), _where(rows), bool(first.get("area_name"))
     thresholds = response("method.thresholds", more=_above(values["more_ratio"]), crowded=_above(values["crowded_ratio"]),
+                          less=round(100 * (1 - 1 / values["more_ratio"])),
                           under=round(100 * (1 - values["under_ratio"])),
                           gap=_times(values["min_place_gap"]))
     lines = []
@@ -37,29 +39,40 @@ def market_method(rows: list[dict[str, Any]]) -> list[str]:
             lines.append(response("method.density_margin", margin=values["density_same_within_pct"]))
         lines.append(response("method.hotspots"))
     elif kind == "compare_areas":
-        lines.append(response("method.compare", min=minimum, kind=plural, focus=_compare_focus(rows, _focus_text)))
+        lines.append(response("method.compare_all" if first.get("by_number") else "method.compare", min=minimum,
+                              kind=sized_kind(rows), focus=_compare_focus(rows, _focus_text)))
     elif kind == "pricing":
+        every = first.get("every_place")
         if first.get("competitors_here") and area:
-            lines.append(response("method.pricing_pool", count=f"{first['competitors_pj']:,}",
-                                  here=f"{first['competitors_here']:,}", where=where))
+            lines.append(response("method.pricing_every_place" if every else "method.pricing_pool",
+                                  count=f"{first['competitors_pj']:,}", here=f"{first['competitors_here']:,}",
+                                  where=where))
         elif first.get("competitors_pj"):
-            lines.append(response("method.pricing_pool_pj", count=f"{first['competitors_pj']:,}"))
+            lines.append(response("method.pricing_every_place_pj" if every else "method.pricing_pool_pj",
+                                  count=f"{first['competitors_pj']:,}"))
         lines.append(response("method.pricing_tiers"))
         thin = thin_pricing(rows)
         if thin is not None:
-            lines.append(response("method.thin_prices", count=thin))
+            lines.append(response("method.thin_prices", count=thin, **pool_words(rows)))
     elif kind == "what_to_open":
         weights = values["weights"]
         lines += [response("method.mix_count", count=f"{first['area_restaurants']:,}", kind=plural, where=where,
                            dimension="cuisine"),
                   response("method.concepts", min=values["min_pj_places"], gap=weights["gap"], demand=weights["demand"],
                            room=weights["room"]),
-                  response("method.crowded", crowded=_above(values["crowded_ratio"]))]
+                  response("method.crowded", crowded=_above(values["crowded_ratio"]), min=values["crowded_min_places"],
+                           more=_above(values["more_ratio"]), points=_times(values["crowded_points"]))]
     elif _focused(rows):
-        lines.append(response("method.focus_count", count=f"{first['area_restaurants']:,}", kind=plural, where=where,
-                              group=" or ".join(first["focus"])))
-        if area:
-            lines += [response("method.pj_compare", count=f"{first['pj_restaurants']:,}", kind=plural), thresholds]
+        group = " or ".join(first["focus"])
+        if len(rows) == 1 and on_known(first):
+            lines += [response("method.focus_count_known", known=f"{first['known_places']:,}", where=where,
+                               dimension=dimension_name(first), group=group),
+                      response("method.pj_compare_known", dimension=dimension_name(first)), thresholds]
+        else:
+            lines.append(response("method.focus_count", count=f"{first['area_restaurants']:,}", kind=plural,
+                                  where=where, group=group))
+            if area:
+                lines += [response("method.pj_compare", count=f"{first['pj_restaurants']:,}", kind=plural), thresholds]
         if any(row.get("median_reviews") and row.get("all_median_reviews") for row in rows):
             lines.append(response("method.interest"))
         if any(row.get("demand") for row in rows):
@@ -77,7 +90,8 @@ def market_method(rows: list[dict[str, Any]]) -> list[str]:
 def _compare_focus(rows: list[dict[str, Any]], focus_text) -> str:
     if rows[0]["mix_by"] in ("nearby", "residents"):
         return focus_text(rows)
-    return response("method.compare_share", focus=" or ".join(rows[0]["focus"]))
+    return response("method.compare_number" if rows[0].get("by_number") else "method.compare_share",
+                    focus=" or ".join(rows[0]["focus"]))
 
 
 def study_method(rows: list[dict[str, Any]]) -> list[str]:

@@ -1,9 +1,13 @@
 from typing import Any
 
 from ..shared.config import policy
+from .answer_checks import dish_evidence
 from .graph_reads import DETAIL_COLUMNS
 from .presentation import comparison_evidence, distance_label, hours_label, money_label
 from .opening_hours import WEEKDAYS, weekday_today
+
+# Shown to the model in words instead.
+RAW_COLUMNS = ("distance_m", "reviews_mentioning_dish", "dish_named")
 
 
 # The day asked about, when it is not today.
@@ -14,13 +18,16 @@ def asked_day(intent: dict[str, Any] | None) -> str | None:
 
 # Hours for the day asked (today by default); the model mentions them only when relevant.
 def _restaurant_evidence(rows: list[dict[str, Any]], card: bool = False,
-                         day: str | None = None) -> list[dict[str, Any]]:
+                         day: str | None = None, dish: str | None = None) -> list[dict[str, Any]]:
     comparisons = comparison_evidence(rows)
     evidence = []
     for row in rows:
         timed = not day
+        # A profile guessed from the name says nothing about mood or who it suits.
+        profiled = not row.get("profile_is_a_guess")
         item = {
-            **{key: value for key, value in row.items() if key not in DETAIL_COLUMNS and key != "distance_m"},
+            **{key: value for key, value in row.items() if key not in DETAIL_COLUMNS and key not in RAW_COLUMNS},
+            "dish_asked_about": dish_evidence(row, dish) if dish else None,
             "restaurant_name": row.get("restaurant_name"),
             "area": row.get("area"),
             "distance_display": distance_label(row.get("distance_m")),
@@ -35,14 +42,13 @@ def _restaurant_evidence(rows: list[dict[str, Any]], card: bool = False,
             "venue_type": row.get("venue_type"),
             "restaurant_type": row.get("restaurant_type"),
             "halal_status": _halal_evidence(row),
-            "good_for": row.get("good_for"),
-            "ambiance": row.get("ambiance"),
-            "service_style": row.get("service_style") if row.get("service_style") != "unknown" else None,
+            "good_for": row.get("good_for") if profiled else None,
+            "ambiance": row.get("ambiance") if profiled else None,
+            "service_style": row.get("service_style") if profiled and row.get("service_style") != "unknown" else None,
             "facilities": row.get("facilities"),
             "google_summary": row.get("summary"),
             "nearest_station": row.get("nearest_station"),
             "address": row.get("address"),
-            "profile_is_a_guess": row.get("profile_is_a_guess"),
             "hours_today": hours_label(row.get("hours_today")) if timed else None,
             "open_now": row.get("open_now") if timed else None,
             "opens_at": row.get("opens_at") if timed else None,

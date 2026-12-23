@@ -6,6 +6,7 @@ from functools import lru_cache
 
 from ..shared.config import policy
 from ..shared.messages import response
+from ..shared.neo4j import execute_cypher
 from ..shared.text import contains_phrase, normalize_query_text
 from .cypher_generation import load_vocabulary
 
@@ -37,7 +38,6 @@ WEATHER_REQUEST = re.compile(
 
 UNSUPPORTED_CAPABILITY_PATTERNS = (
     (r"\brecipes?\b", "recipes"),
-    (r"\bhow\s+to\s+(?:cook|make|prepare)\b", "cooking instructions"),
     (r"\b(?:calories?|nutrition|nutritional)\b", "nutrition information"),
     (r"\b(?:allergens?|allergies)\b", "allergen information"),
     (r"\brevenue\b", "revenue"),
@@ -127,4 +127,41 @@ def _fnb_scope(normalized: str, conversation_context: str, fnb_signal: bool) -> 
 
 
 def _unsupported_capabilities(normalized: str) -> list[str]:
-    return sorted({label for pattern, label in UNSUPPORTED_CAPABILITY_PATTERNS if re.search(pattern, normalized)})
+    found = _capabilities(normalized)
+    return _capabilities(_without_names(normalized)) if found else found
+
+
+def _capabilities(text: str) -> list[str]:
+    return sorted({label for pattern, label in UNSUPPORTED_CAPABILITY_PATTERNS if re.search(pattern, text)})
+
+
+RESTAURANT_NAMES = "MATCH (r:Restaurant) WHERE r.name IS NOT NULL RETURN DISTINCT r.name AS name"
+_NAMES: list = []
+
+
+def _name_words(text: str) -> tuple[str, ...]:
+    return tuple(re.findall(r"[a-z0-9]+", str(text).casefold().replace("'", "").replace("’", "")))
+
+
+def _restaurant_names() -> list[tuple[str, ...]]:
+    if not _NAMES:
+        found = execute_cypher(RESTAURANT_NAMES, {}, timeout_seconds=10, purpose="restaurant names")
+        if found.status == "success":
+            _NAMES.extend({words for row in found.records if len(words := _name_words(row["name"])) > 1})
+    return _NAMES
+
+
+# Restaurant names are removed so "Secret Recipe" is never a recipe request.
+def _without_names(normalized: str) -> str:
+    said = _name_words(normalized)
+    named = set()
+    for name in _restaurant_names():
+        for start in range(len(said)):
+            for offset in range(len(name)):
+                length = 0
+                while start + length < len(said) and offset + length < len(name) \
+                        and said[start + length] == name[offset + length]:
+                    length += 1
+                if length > 1:
+                    named.update(range(start, start + length))
+    return " ".join(word for index, word in enumerate(said) if index not in named)

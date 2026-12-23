@@ -1,10 +1,14 @@
 import re
 from typing import Any
 
+from ..shared.messages import response
 from .answer_prompts import CARD_FIELDS
 from .answer_text import _sentence, _without_markers, _without_technical, area_label, clean_opening
 from .presentation import distance_label, hours_label, money_label
 from .restaurant_card import _profile_card
+
+BRANCH_ONLY = ("area", "address", "nearest_station", "station", "station_type", "station_distance_m", "hours",
+               "hours_today", "open_now", "opens_at", "weekly_hours", "facilities", "phone", "website", "brand_figures")
 
 
 def _key_words(text: str) -> set[str]:
@@ -35,7 +39,7 @@ def _render_model_answer(payload: dict | None, rows: list[dict[str, Any]], card:
     conclusion = payload.get("conclusion") if isinstance(payload.get("conclusion"), str) else ""
     if card:
         introduction = _direct_answer(clean_opening(payload["introduction"].strip()), question)
-        default = "" if note else f"Here's what I have on {rows[0]['restaurant_name']}."
+        default = "" if note else response("answer_intro.card", name=rows[0]["restaurant_name"])
         introduction = _without_technical(introduction, default) or default
         conclusion = _without_sources(conclusion)
         fields = _card_fields(payload.get("fields"))
@@ -43,10 +47,10 @@ def _render_model_answer(payload: dict | None, rows: list[dict[str, Any]], card:
     conclusion = _without_sources(conclusion)
     if compare:
         introduction = clean_opening(_without_sources(payload["introduction"].strip()))
-        introduction = _without_technical(introduction, "Here's how they compare.")
+        introduction = _without_technical(introduction, response("answer_intro.compare"))
         return render_restaurants(rows, introduction, descriptions, conclusion, compare=True)
-    default = "Here are a few places you might like."
-    introduction = clean_opening(_without_sources(payload["introduction"].strip()), default) or ("" if note else default)
+    default = "" if note else response("answer_intro.list", count=len(rows))
+    introduction = clean_opening(_without_sources(payload["introduction"].strip()), default) or default
     return render_restaurants(rows, introduction, descriptions, conclusion)
 
 
@@ -59,15 +63,16 @@ def render_restaurants(rows: list[dict[str, Any]], introduction: str, descriptio
         conclusion = _sentence(conclusion) if keep else ""
         if fields is None:
             sections = body.partition("\n")[2]
-            ending = _worth_visiting(conclusion) if conclusion else ""
+            ending = _labelled(response("answer_closing.card"), conclusion) if conclusion else ""
             parts = [_without_markers(introduction), sections.strip(), _without_markers(ending)]
             return "\n\n".join(part for part in parts if part and part.strip())
         body = _not_in(body, introduction).partition("\n")[2]
     elif compare:
         body = "\n\n".join(_compare_entry(row, descriptions.get(index)) for index, row in enumerate(rows, 1))
-        conclusion = f"**My recommendation:** {_sentence(conclusion)}" if conclusion and conclusion.strip() else ""
+        conclusion = _labelled(response("answer_closing.compare"), conclusion) if conclusion.strip() else ""
     else:
         body = "\n".join(_list_entry(row, descriptions.get(index)) for index, row in enumerate(rows, 1))
+        conclusion = _labelled(response("answer_closing.list"), conclusion) if conclusion.strip() else ""
     parts = [_without_markers(introduction), body, _without_markers(conclusion or "")]
     return "\n\n".join(part for part in parts if part and part.strip())
 
@@ -98,6 +103,28 @@ def _brand_branches(rows: list[dict[str, Any]], places: list[list[str]] | None =
     return picked
 
 
+def brand_view(row: dict[str, Any]) -> dict[str, Any]:
+    figures = row.get("brand_figures")
+    if not figures:
+        return row
+    count, halal = figures["branches"], figures.get("halal") or {}
+    own = isinstance(row.get("average_rating"), (int, float)) and isinstance(row.get("review_count"), int)
+    return {**{key: value for key, value in row.items() if key not in BRANCH_ONLY},
+            "average_rating": figures["average_rating"], "review_count": figures["review_count"],
+            "average_price": figures["average_price"],
+            "branches": response("brand.branches", count=count, where=figures["where"]),
+            "figures_cover_all_branches": True,
+            "halal_status": next(iter(halal)) if len(halal) == 1
+            else ", ".join(f"{status} at {number} of {count} branches" for status, number in halal.items()) or None,
+            "facilities_across_branches": [f"{name} ({number} of {count} branches)"
+                                           for name, number in (figures.get("facilities") or {}).items()] or None,
+            "top_branch": response("brand.top_branch", area=area_label(row.get("area")) or row["restaurant_name"],
+                                   rating=f"{row['average_rating']:.1f}", reviews=f"{row['review_count']:,}")
+            if own else None,
+            "top_branch_details": {key: row[key] for key in ("area", "address", "hours_today", "open_now", "opens_at")
+                                   if row.get(key) not in (None, "", [])} or None}
+
+
 WORDS = re.compile(r"[a-z0-9]+")
 SAME_FACT_SHARE = 0.8
 
@@ -116,21 +143,26 @@ def _not_in(body: str, introduction: str) -> str:
     return "\n".join([heading, *kept]) if any(line.strip() for line in kept) else ""
 
 
-def _worth_visiting(text: str) -> str:
-    text = re.sub(r"^worth visiting if:?\s*", "", text.strip(), flags=re.IGNORECASE)
-    return f"**Worth visiting if:** {text[:1].upper() + text[1:]}"
+def _labelled(label: str, text: str) -> str:
+    text = re.sub(rf"^{re.escape(label)}\s*:?\s*", "", _sentence(text), flags=re.IGNORECASE)
+    return f"**{label}:** {text[:1].upper() + text[1:]}"
 
 
 def _compare_entry(row: dict[str, Any], best_for: str | None) -> str:
     area = area_label(row.get("area"))
     lines = [f"**{row['restaurant_name']}" + (f" — {area}" if area else "") + "**"
              + (f" *(most-reviewed of {row['most_reviewed_branch']} branches found)*"
-                if row.get("most_reviewed_branch") else "")]
+                if row.get("most_reviewed_branch") else "")
+             + (f" *({row['branches']})*" if row.get("branches") else "")]
     if isinstance(row.get("average_rating"), (int, float)):
         reviews = f" ({row['review_count']:,} Google reviews)" if isinstance(row.get("review_count"), int) else ""
-        lines.append(f"- **Rating:** {row['average_rating']:.1f}/5{reviews}")
+        lines.append("- **Rating:** " + (response("brand.rating", rating=f"{row['average_rating']:.1f}",
+                                                    reviews=f"{row['review_count']:,}")
+                                           if row.get("branches") and reviews else f"{row['average_rating']:.1f}/5{reviews}"))
     if isinstance(row.get("average_price"), (int, float)):
         lines.append(f"- **Estimated price:** around {money_label(row['average_price'], 'MYR')} per person")
+    if row.get("top_branch"):
+        lines.append(f"- **{response('brand.top_branch_label')}:** {row['top_branch']}")
     if distance_label(row.get("distance_m")):
         lines.append(f"- **Distance:** about {distance_label(row['distance_m'])} away")
     if best_for and best_for.strip():
@@ -206,6 +238,6 @@ def _repeats_card(tip: str, row: dict[str, Any]) -> bool:
 
 
 def _restaurant_fallback(rows: list[dict[str, Any]], card: bool, question: str = "", compare: bool = False) -> str:
-    introduction = (f"Here's what I have on {rows[0]['restaurant_name']}:" if card
-                    else "Here's how they compare:" if compare else "Here are a few places you could try:")
+    introduction = (response("answer_intro.card", name=rows[0]["restaurant_name"]) if card
+                    else response("answer_intro.compare") if compare else response("answer_intro.list", count=len(rows)))
     return render_restaurants(rows, introduction, {}, card=card, compare=compare, question=question)

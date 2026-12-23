@@ -84,9 +84,112 @@
   "follow_up": {
     "none_of_shown": "None of the places I just showed match that. Ask me to search the whole area for it instead."
   },
+  "why_empty": {
+    "many": "I found {count} places that match the rest of your search, but none {requirement}{found}.",
+    "one": "The only place that matches the rest of your search {requirement}{found}.",
+    "shown_many": "None of the {count} places I just showed {requirement}{found}.",
+    "shown_one": "The place I just showed {requirement}{found}.",
+    "wider": "Would you like me to look across Petaling Jaya for it?",
+    "found": {"breakdown": " ({values})", "lowest": " (the lowest is {value})", "highest": " (the highest is {value})",
+              "unknown": "not recorded"},
+    "limits": {"<=": "{value} or less", "<": "under {value}", ">=": "{value} or more", ">": "over {value}"},
+    "requirements": {
+      "business_profile.halal_status": ["is listed as {values}", "is not listed as {values}"],
+      "business_profile.restaurant_type": ["is listed as {values}", "is not listed as {values}"],
+      "business_profile.service_style": ["is listed as {values}", "is not listed as {values}"],
+      "business_profile.business_style": ["is listed as {values}", "is not listed as {values}"],
+      "business_profile.target_segment": ["is marked as suiting {values}", "is not marked as suiting {values}"],
+      "business_profile.ambiance": ["is described as {values}", "is not described as {values}"],
+      "cuisine.name": ["serves {values}", "does not serve {values}"],
+      "cuisine.category": ["serves {values} food", "does not serve {values} food"],
+      "facility.name": ["lists {values} on Google", "does not list {values} on Google"],
+      "price_range.tier": ["is in the {values} price range", "is not in the {values} price range"],
+      "PriceRange.avg_meal_price": ["costs {values} per person", "does not cost {values} per person"],
+      "Rating.rating_score": ["is rated {values}", "is not rated {values}"],
+      "Rating.total_reviews": ["has {values} Google reviews", "does not have {values} Google reviews"],
+      "OperatingHours.is_24_7": ["is open 24 hours", "is not open 24 hours"]
+    }
+  },
+  "open_request": {
+    "note": "You didn't say what or where, so here are some of the top-rated places across Petaling Jaya.",
+    "suggestions": ["Something near me", "Cheap eats in PJ", "Halal food in PJ", "Nice cafes in PJ"]
+  },
+  "halal": {
+    "instead": "My data doesn't record pork or alcohol on menus, so I looked for halal places, the only sure sign a place serves neither."
+  },
+  "dish": {
+    "unconfirmed": "I couldn't confirm {count:that this place serves|that any of these places serve} {dish}: my data has no menus, and {count:its name and reviews don't|none of their names or reviews} show it, so {count:it is the closest match|these are the closest matches}.",
+    "one_confirmed": "Only {names} clearly offers {dish}, going by its name or reviews; the {others:other is a close match|others are close matches}.",
+    "some_confirmed": "Only {names} clearly offer {dish}, going by their names or reviews; the {others:other is a close match|others are close matches}.",
+    "none_in": "I couldn't find a place in {where} that serves {dish}: my data has no menus, and no place's name or reviews there mention it.",
+    "none_near": "I couldn't find a place close by that serves {dish}: my data has no menus, and no place's name or reviews nearby mention it.",
+    "none_meeting": "{count:The only place|None of the {count} places} in {where} whose name or reviews mention {dish} {requirement}.",
+    "none_meeting_near": "{count:The only place|None of the {count} places} close by whose name or reviews mention {dish} {requirement}.",
+    "not_open": "{count:is not|is} open at that time",
+    "no_budget": "I couldn't find a budget {dish} place, so these are the closest matches, cheapest first.",
+    "rest_unmet": "{count:does not match|matches} the rest of your search",
+    "evidence_named": "{dish}: in its name or description",
+    "evidence_reviews": "{dish}: {count} Google {count:review mentions|reviews mention} it",
+    "evidence_unconfirmed": "{dish}: neither its name nor its reviews mention it"
+  },
+  "wishes": {
+    "none": "I couldn't confirm {count:that this place offers|which of these places offer} {wish}, so {count:it is the closest match|these are the closest matches}.",
+    "some": "Only {names} clearly {count:offers|offer} {wish}; the {others:other is a close match|others are close matches}.",
+    "most": "All but {names} clearly offer {wish}; {others:it is a close match|they are close matches}.",
+    "wider": "Would you like me to look across Petaling Jaya for places that do?",
+    "labels": {
+      "chill": "a relaxed place to hang out",
+      "aesthetic": "aesthetic decor",
+      "quiet": "a quiet setting",
+      "nature": "greenery or a view",
+      "study": "a good setting for work or study",
+      "family": "a family-friendly setting",
+      "romantic": "a romantic setting",
+      "groups": "room for groups",
+      "breakfast": "breakfast",
+      "brunch": "brunch",
+      "lunch": "lunch",
+      "dinner": "dinner"
+    }
+  },
+  "answer_intro": {
+    "list": "Here {count:is a place|are a few places} you might like.",
+    "card": "Here's what I have on {name}.",
+    "compare": "Here's how they compare."
+  },
+  "answer_closing": {
+    "list": "My picks",
+    "card": "Worth visiting if",
+    "compare": "My recommendation"
+  },
+  "brand": {
+    "branches": "{count} branches in {where}",
+    "rating": "{rating}/5 from {reviews} Google reviews across its branches",
+    "top_branch_label": "Most-reviewed branch",
+    "top_branch": "{area}, {rating}/5 ({reviews} Google reviews)"
+  },
   "loosened": {
     "radius": "Little matched close by, so I also looked further out, up to {distance}.",
     "reviews": "Few places matched with at least {count} Google reviews, so I also included ones with fewer. Their ratings rest on fewer reviews, so judge them with care."
+  },
+  "price_asked": {
+    "above": "costs more than the price asked for ({range})",
+    "below": "costs less than the price asked for ({range})",
+    "under": "under {end}",
+    "between": "{start} to under {end}",
+    "from": "{start} or more"
+  },
+  "meal_time": {
+    "today": "today",
+    "on_day": "on {day}",
+    "closed_then": "closed at {time} {when}, so not open for {meal}",
+    "opens_late": "opens at {time} {when}, too late for {meal}",
+    "closed_on": "closed {when}",
+    "open_all_day": "open all day {when}",
+    "open_then": "open at {time} {when}",
+    "hours_then": "open at {time}, within {day}'s hours of {hours}",
+    "no_meal_place": "I couldn't find a place serving full meals that matches, so {count:this snack or dessert place is the closest match|these snack, drink and dessert places are the closest matches}.",
+    "opens_by": "opens at {time} {when}"
   },
   "alcohol": {
     "decline": "Sorry, I don't recommend pubs, bars or places for drinking alcohol, as drinking isn't good for your health. How about a cafe, a dessert place or a supper spot instead?"
@@ -94,8 +197,20 @@
   "analyst": {
     "at_a_glance": "Key facts",
     "residents_focus": "residents per restaurant",
+    "together_row": "Together",
+    "ranked_by_share": "Areas ranked by their share of {group}",
+    "ranked_by_number": "Areas ranked by their number of {group}",
+    "group_places": {
+      "target_segment": "places for {focus}",
+      "hours": "places {focus}",
+      "other": "{focus} places"
+    },
     "residents_table": "| Area | Restaurants | Residents | Residents per restaurant |",
     "residents_pj": "In PJ overall, there are about {count} residents per restaurant.",
+    "benchmark_across_pj": "{price}, the average across PJ, as no competitor here lists a price",
+    "most_in_number": "{areas} has the most in number ({count}), but a lower share because it is a bigger market.",
+    "pj_share": "Across PJ, {matching} make up {share} of {kind}.",
+    "most_in_number_tied": "{areas} have the most in number ({count} each), but lower shares because they are bigger markets.",
     "residents_label": "Residents",
     "residents_fact": "about {count} living here, {per} per restaurant (PJ overall: {pj})",
     "residents_row": "Residents per restaurant",
@@ -113,12 +228,20 @@
     "unlisted_facility": "A place without this listing may still offer it.",
     "too_few_known": "Too few places here have this recorded to compare with PJ.",
     "scorecard": "Concept scorecard",
+    "concept_known": "Shares count only the {known} of {count} {count:place|places} here with a known cuisine, and the same across PJ.",
     "sample": "Based on the {count} {kind} listed in {where}.",
     "top_pick": "Top pick: {group}",
-    "ladder": "Competitor price ladder in {where}",
-    "ladder_pj": "Competitor price ladder across PJ",
+    "pool": {
+      "competitors": {"one": "competitor", "many": "competitors", "ladder": "Competitor price ladder"},
+      "every_place": {"one": "place", "many": "places", "ladder": "Price ladder",
+                      "meaning": "every open place, since no kind of place was named"}
+    },
+    "ladder": "{ladder} in {where}",
+    "ladder_pj": "{ladder} across PJ",
+    "price_default": "Here is how the {many} in {where} price.",
+    "price_pj": "typically around {price} among {count} {many}",
     "price_points": "Price points",
-    "empty_tier": "No competitor is listed in the {tiers} tier.",
+    "empty_tier": "No {one} is listed in the {tiers} tier.",
     "no_price": "{count} without a listed price are left out.",
     "density_table": "Densest food areas in PJ",
     "density_compared": "The areas you asked about",
@@ -130,20 +253,25 @@
       "lower": "below",
       "about the same": "about the same as"
     },
+    "hours_groups": {
+      "true": "Open 24 hours",
+      "false": "Not open 24 hours"
+    },
     "density_fact": "{count} ({compared} a typical PJ area at {middle})",
     "density_spread": "{count} over {size} km²",
     "density_hotspots": "{count} of {total} ({share}) sit in {hotspots}. The largest hotspot has {largest} and can stretch into nearby areas",
     "density_rank": "{rank} densest of {total} areas",
-    "density_few": "not ranked: only {count} open places listed",
+    "density_few": "not ranked: only {count} open {count:place|places} listed",
     "competitors": "Main competitors",
     "compared": "How they compare",
     "counted_places": "Most reviewed of the {count}",
     "counted_all": "Which they are",
-    "competitors_across_pj": "Across PJ there are {count} direct competitors, the most being {names}.",
+    "competitors_across_pj": "Across PJ there {count:is|are} {count} direct {count:competitor|competitors}{count:: |, the most being }{names}.",
     "landscape_title": "How {where} compares with PJ overall",
     "landscape_stands": "**Verdict for {where}:** {group}, {meaning}.",
     "landscape_between": "**Verdict for {where}:** no clear call, as competition is {compared} and demand is {meaning}.",
     "nearest_outside": "No direct competitor is recorded in {where}, so these are the nearest ones outside it, measured from its centre.",
+    "not_meal_competitors": "I counted restaurants only, leaving out {names}.",
     "unrated": "No rating yet: {names}.",
     "themes": "What reviewers mention",
     "key_figures": "Key figures",
@@ -155,12 +283,14 @@
     "tone_praise": "Praise",
     "tone_complaint": "Complaint",
     "tone_mixed": "Mixed",
-    "few_priced_here": "only {count} direct competitors in {where} have a price, too few for a local ladder, so these are PJ-wide figures",
+    "few_priced_here": "only {count} {count:{one}|{many}} in {where} {count:has|have} a price{figures}, too few for a local ladder, so these are PJ-wide figures",
+    "few_priced_figures": " (around {average} on average, from {low} to {high})",
+    "one_priced_figure": " (around {average})",
     "none_here": "no direct competitors are recorded in {where}, so these are PJ-wide figures",
     "density_rank_as_one": "its {areas} areas together would rank {rank} densest of {total} areas",
     "competition_levels": [
       "saturated, far more of them than in PJ overall",
-      "crowded, more of them than in PJ overall",
+      "above average, more of them than in PJ overall",
       "a normal level of competition, in line with PJ overall",
       "room to grow, fewer of them than in PJ overall",
       "under-supplied, far fewer of them than in PJ overall",
@@ -198,7 +328,7 @@
       "quiet": "quieter than usual"
     },
     "calc_small": "if {where} had the same mix as PJ overall, it would have about {expected}. It has {places}. These counts are too small for a reliable percentage",
-    "places_known": "{places} of the {known} places whose {dimension} is known ({share}). PJ overall: {pj}",
+    "places_known": "{places} of the {known} places with known {dimension} ({share}). PJ overall: {pj}",
     "calc_label": "Expected vs actual",
     "expected_column": "Expected",
     "calc_none": "if {where} had the same mix as PJ overall, it would have about {expected}. It has none",
@@ -207,7 +337,10 @@
     "calc_fewer": "if {where} had the same mix as PJ overall, it would have about {expected}. It has {places}, which is {pct}% fewer than normal",
     "per_place_label": "Residents per place",
     "per_place": "about {here} residents for each one here. PJ overall: {pj}",
-    "price_middle": "around {typical} per person, the middle price of {count} competitors with a price. Half of them charge between {low} and {high}"
+    "price_middle": "around {typical} per person, the middle price of {count} {many} with a price{average}. Half of them charge between {low} and {high}",
+    "price_around": "around {typical} per person{average}",
+    "price_average": " ({average} on average)",
+    "area_average": "an average meal at any kind of place here is about {price}"
   },
   "landscape": {
     "levels": [
@@ -266,25 +399,30 @@
     "title": "How I worked this out",
     "mix_count": "Counted the {count} open {kind} listed in {where}, grouped by {dimension}.",
     "pj_compare": "Compared each group's share of places here with its share of all {count} open {kind} in PJ.",
-    "thresholds": "A group is more common when its share is at least {more}% higher than in PJ overall, and much more common at {crowded}% higher. It is less common at {under}% lower. If the actual count is within {gap} place of the expected count, it counts as normal.",
+    "thresholds": "A group is more common when its share is at least {more}% higher than in PJ overall, and much more common at {crowded}% higher. It is less common at {less}% lower, and much less common at {under}% lower. If the actual count is within {gap} place of the expected count, it counts as normal.",
     "focus_count": "Counted how many of the {count} open {kind} in {where} match {group}.",
+    "focus_count_known": "Counted how many of the {known} places in {where} with known {dimension} match {group}.",
+    "pj_compare_known": "Compared that share with the same share across PJ, also among places with known {dimension}.",
     "interest": "Used the typical number of Google reviews per place to show how popular places are online. It does not measure sales.",
     "demand": "Judged demand from Google reviews: a typical place here against the same kind across PJ, using only areas with at least {min} reviewed places. {busy}% more reviews counts as busier, {quiet}% fewer as quieter. With none here, this kind across PJ is compared with places in general.",
     "concepts": "Scored each cuisine with at least {min} places across PJ on three things: how much rarer it is here than in PJ overall ({gap}%), online interest in PJ overall ({demand}%) and room to stand out against local ratings ({room}%).",
-    "crowded": "A cuisine whose share here is already {crowded}% above PJ overall counts as crowded and is not suggested.",
-    "pricing_pool": "Took the {count} direct competitors of this concept across PJ, {here} of them in {where}.",
-    "pricing_pool_pj": "Took the {count} direct competitors of this concept across PJ.",
+    "crowded": "A cuisine counts as crowded, and is not suggested, when its share here is {crowded}% above PJ overall with at least {min} places, or {more}% above and {points} or more percentage points higher.",
+    "pricing_pool": "Took the {count} direct {count:competitor|competitors} of this concept across PJ, {here} of them in {where}.",
+    "pricing_pool_pj": "Took the {count} direct {count:competitor|competitors} of this concept across PJ.",
+    "pricing_every_place": "Took all {count} open places across PJ, {here} of them in {where}, as no kind of place was named.",
+    "pricing_every_place_pj": "Took all {count} open places across PJ, as no kind of place was named.",
     "pricing_tiers": "Placed each one in a price tier by its average meal price; places without a price are left out.",
     "compare": "Ranked the areas with at least {min} open {kind} by {focus}.",
+    "compare_all": "Ranked every area by {focus}.",
     "density": "Divided the open places listed in each area by the area's size, measured from its boundary.",
     "density_rank": "Ranked the {count} areas with at least {min} open places. The middle one of them is used as a typical PJ area.",
     "density_margin": "Two densities within {margin}% of each other count as about the same.",
     "hotspots": "Food hotspots are groups of places packed close together, found with the DBSCAN clustering method.",
-    "study_scope": "Scored {count} areas on data from the knowledge graph. Competition is compared with PJ overall; the other figures are compared across these areas.",
+    "study_scope": "Scored {count} {count:area|areas} on data from the knowledge graph. {count:Its figures are compared with PJ overall.|Competition is compared with PJ overall; the other figures are compared across these areas.}",
     "study_weights": "The score weighs {weights}.",
-    "study_competitors": "Direct competitors are open places serving the same concept; {count} were found across PJ.",
-    "reviews": "Read the {count} reviews the search returned and grouped what they mention into themes; each theme counts the reviews that mention it.",
-    "competitors": "Listed the {count} places that serve the concept, with their rating, Google reviews and price.",
+    "study_competitors": "Direct competitors are open places serving the same concept; {count} {count:was|were} found across PJ.",
+    "reviews": "Read the {count} {count:review|reviews} the search returned and grouped what {count:it mentions|they mention} into themes; each theme counts the reviews that mention it.",
+    "competitors": "{count:Listed the only place that serves|Listed the {count} places that serve} the concept, with {count:its|their} rating, Google reviews and price.",
     "study_dimensions": {
       "market": "diner interest",
       "competition": "competition",
@@ -297,6 +435,7 @@
       "competitor_strength": "competitor strength"
     },
     "compare_share": "the share of their places matching {focus}",
-    "thin_prices": "Only {count} of these competitors have a listed price, too few for a firm price point, so treat it as a rough guide."
+    "compare_number": "the number of their places matching {focus}",
+    "thin_prices": "Only {count} of these {many} have a listed price, too few for a firm price point, so treat it as a rough guide."
   }
 }

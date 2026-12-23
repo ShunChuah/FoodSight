@@ -46,10 +46,11 @@ def _mix(kinds: list[str]) -> str | None:
 NEARBY_SHOWN = 3
 
 
-def _nearby_customers(places: dict[str, int] | None) -> str | None:
-    nearby = market_settings()["nearby"]
+def _nearby_customers(places: dict[str, int] | None, first: list[str] | None = None) -> str | None:
+    nearby, first = market_settings()["nearby"], first or []
     kinds = sorted((kind for kind, count in (places or {}).items() if count and kind in nearby),
-                   key=lambda kind: -places[kind])[:NEARBY_SHOWN]
+                   key=lambda kind: (kind not in first, first.index(kind) if kind in first else 0,
+                                     -places[kind]))[:NEARBY_SHOWN]
     return _and([f"{places[kind]} {PLURALS.get(kind, kind + 's') if places[kind] > 1 else kind} "
                  f"({nearby[kind]['customers']})" for kind in kinds]) or None
 
@@ -62,14 +63,24 @@ def _against_pj(share: float | None, pj: float | None) -> str | None:
 
 
 # Price from the concept's competitors only. Fallback order: same positioning, the area's, then all of PJ.
-def _benchmark_price(row: dict[str, Any]) -> float | None:
+# Also returns whether the price is PJ's, not the area's.
+def _benchmark_price(row: dict[str, Any]) -> tuple[float | None, bool]:
     if row["target_price"]:
-        return row["target_price"]
+        return row["target_price"], False
     if row["price_position"] == "premium":
-        return row["premium_competitor_price"] or row["competitor_price_high"] or row["pj"].get("competitor_price")
-    if row["price_position"] == "budget":
-        return row["budget_competitor_price"] or row["competitor_price_low"] or row["pj"].get("competitor_price")
-    return row["competitor_price"] or row["pj"].get("competitor_price")
+        here = row["premium_competitor_price"] or row["competitor_price_high"]
+    elif row["price_position"] == "budget":
+        here = row["budget_competitor_price"] or row["competitor_price_low"]
+    else:
+        here = row["competitor_price"]
+    return (here, False) if here else (row["pj"].get("competitor_price"), True)
+
+
+def _benchmark_text(row: dict[str, Any]) -> str | None:
+    price, across_pj = _benchmark_price(row)
+    if not _money(price):
+        return None
+    return response("analyst.benchmark_across_pj", price=_money(price)) if across_pj else _money(price)
 
 
 def _competitor_text(place: dict[str, Any]) -> str:
@@ -84,6 +95,8 @@ def _study_evidence(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     evidence = []
     for row, highlights in zip(rows, _study_highlights(rows)):
         pj = row["pj"]
+        landscape = _landscape_evidence(row)
+        judged = len(rows) == 1 and bool(landscape.get("verdict on competition and demand"))
         prices = (f"{_money(row['competitor_price_low'])} to {_money(row['competitor_price_high'])}, around "
                   f"{_money(row['competitor_price'])} on average" if row["competitor_price"] is not None else None)
         item = {
@@ -97,21 +110,22 @@ def _study_evidence(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "estimated residents per restaurant": row.get("residents_per_restaurant"),
             "PJ estimated residents per restaurant": pj.get("residents_per_restaurant"),
             "likely customers (AI-inferred)": _and(row["customers"]) or None,
-            "nearby places and who they could bring": _nearby_customers(row["nearby_places"]),
+            "nearby places and who they could bring": _nearby_customers(row["nearby_places"], row.get("customer_kinds")),
             "food hotspots (restaurants packed within 200 m)": _hotspot_text(row["clusters"])
             if row.get("clusters") else "none recorded",
             "direct competitors": row["competitors"], "competitor share %": row["competitor_share"],
             "PJ competitor share %": pj["competitor_share"],
             "areas with the most direct competitors across PJ": _and([f"{count} in {area_label(area)}"
                                                                      for area, count in pj.get("competitors_most_in") or []]) or None,
-            "competition compared with PJ": _level(row) or _against_pj(row["competitor_share"], pj["competitor_share"]),
-            **_landscape_evidence(row),
+            "competition compared with PJ": None if judged else (
+                _level(row) or _against_pj(row["competitor_share"], pj["competitor_share"])),
+            **landscape,
             "average competitor rating": row["competitor_rating"],
             "competitor reviews in total": row["competitor_reviews"],
             "average reviews per competitor": row["competitor_reviews_avg"],
             "competitor prices (estimates)": prices,
             "area average price (estimate)": _money(row["area_price"]),
-            "price benchmark for a new outlet": _money(_benchmark_price(row)),
+            "price benchmark for a new outlet": _benchmark_text(row),
             "premium competitors' average price": _money(row["premium_competitor_price"]),
             "budget competitors' average price": _money(row["budget_competitor_price"]),
             "competitor price tiers": {TIER_WORDS.get(tier, tier): count
@@ -289,7 +303,7 @@ def _study_bullets(row: dict[str, Any]) -> list[tuple[str, str]]:
             else f"around {_money(row['competitor_price'])} (estimated)")) if row["competitor_price"] is not None else None,
         "competitor_reviews": ("Competitor reviews", f"{row['competitor_reviews']:,} in total")
         if row["competitor_reviews"] is not None else None,
-        "nearby": ("Nearby", _nearby_customers(row["nearby_places"]))
+        "nearby": ("Nearby", _nearby_customers(row["nearby_places"], row.get("customer_kinds")))
         if row.get("customer_focus") and row["nearby_places"] else None,
         "residents": (response("analyst.residents_label"), response(
             "analyst.residents_fact", count=f"{row['residents']:,}", per=f"{row['residents_per_restaurant']:,.0f}",
@@ -409,7 +423,7 @@ def _landscape_evidence(row: dict[str, Any]) -> dict[str, Any]:
     late, lunch = _clock(values["late_time"]), _clock(values["lunch_time"])
     both = lambda here, whole: f"{here} (all of PJ: {whole})" if here and whole else here  # noqa: E731
     return {
-        "verdict on competition and demand": f"{group['label']}: {group['meaning']}" if group else None,
+        "verdict on competition and demand": _stands(row).replace("**", "").partition(": ")[2],
         "demand (reviews per place, nearby places and residents per place)": _demand_word(row),
         "Google reviews per place": both(facts["reviews_per_restaurant"], pj["reviews_per_restaurant"]),
         f"places open after {late}": both(_pct(facts["late_share"]), _pct(pj["late_share"])),

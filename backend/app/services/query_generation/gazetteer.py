@@ -16,7 +16,9 @@ KNOWLEDGE = Path(__file__).resolve().parents[2] / "knowledge_graph"
 OSM_PATH = KNOWLEDGE / "osm_places.json"
 CITY_BOUNDARY = "MATCH (c:City) WHERE c.boundary_geojson IS NOT NULL RETURN c.boundary_geojson AS boundary LIMIT 1"
 AREA_BOUNDARIES = ("MATCH (a:Area) WHERE a.boundary_geojson IS NOT NULL "
-                   "RETURN a.name AS name, a.boundary_geojson AS boundary")
+                   "RETURN a.name AS name, a.boundary_geojson AS boundary, "
+                   "COUNT { MATCH (:Restaurant {counted_as_open: true})-[:LOCATED_IN]->(:Location)-[:IN_AREA]->(a) } "
+                   "AS places")
 LANDMARKS = ("MATCH (n:NearbyPlace) WHERE n.name IS NOT NULL AND n.latitude IS NOT NULL AND n.longitude IS NOT NULL "
              "RETURN n.name AS name, n.kind AS kind, n.latitude AS latitude, n.longitude AS longitude")
 KM_PER_DEGREE = 111.32
@@ -43,7 +45,7 @@ def _settings() -> dict:
 def words(text: str) -> tuple[str, ...]:
     spaced = re.sub(r"(?<=[a-z])(?=\d)|(?<=\d)(?=[a-z])", " ", str(text or "").casefold())
     short = _settings()["abbreviations"]
-    return tuple(short.get(word, word) for word in re.findall(r"[a-z0-9]+", spaced))
+    return tuple(part for word in re.findall(r"[a-z0-9]+", spaced) for part in short.get(word, word).split())
 
 
 def _rings(geojson: str) -> list[list[list[float]]]:
@@ -61,7 +63,8 @@ def _boundaries() -> dict:
         areas = execute_cypher(AREA_BOUNDARIES, {}, timeout_seconds=10, purpose="area boundaries")
         if city.status == "success" and city.records and areas.status == "success":
             _BOUNDARIES.update(city=_rings(city.records[0]["boundary"]),
-                               areas=[(row["name"], _rings(row["boundary"])) for row in areas.records])
+                               areas=[(row["name"], _rings(row["boundary"])) for row in areas.records],
+                               stocked={row["name"] for row in areas.records if row.get("places")})
     return _BOUNDARIES
 
 
@@ -156,21 +159,36 @@ def _matching(wanted: tuple[str, ...], exact_only: bool, entries: tuple, kind: s
     if own:
         return own
     if exact or exact_only:
-        return sorted(exact, key=_rank)
+        aliases = [{**row, "alias": True} for key, row in entries
+                   if row.get("source") == "landmark" and key != wanted and _within(key, wanted)] \
+            if exact and not exact_only else []
+        return sorted(exact, key=_rank) + aliases
     held = [(len(key), _rank(row), index, row) for index, (key, row) in enumerate(entries) if _within(key, wanted)]
     return [row for *_, row in sorted(held, key=lambda item: item[:3])]
 
 
+# "1U" is found only whole: inside a longer name it is a code ("1 U8/12A").
+def _whole_only(wanted: tuple[str, ...], exact_only: bool) -> bool:
+    return exact_only or not any(sum(char.isalpha() for char in word) >= 2 for word in wanted)
+
+
+def without_city(name: str) -> str:
+    city = policy("coverage")["city"].split()
+    forms = "|".join((r"\s+".join(map(re.escape, city)), re.escape("".join(word[0] for word in city))))
+    text = str(name or "").strip()
+    return re.sub(rf"(?i)[\s,]+(?:{forms})\W*$", "", text) or text
+
+
 def _rows(name: str, exact_only: bool = False, guess: bool = True) -> list[dict]:
-    wanted = words(name)
-    if not wanted:
-        return []
-    # A name with no word of two letters ("1U") is found only whole: inside a longer name it is a code ("1 U8/12A").
-    exact_only = exact_only or not any(sum(char.isalpha() for char in word) >= 2 for word in wanted)
     entries = _entries()
-    found = _matching(wanted, exact_only, entries)
-    if found or exact_only:
-        return found
+    names = list(dict.fromkeys(key for key in (words(name), words(without_city(name))) if key))
+    for wanted in names:
+        found = _matching(wanted, _whole_only(wanted, exact_only), entries)
+        if found:
+            return found
+    wanted = names[-1] if names else ()
+    if not wanted or _whole_only(wanted, exact_only):
+        return []
     kind, bare = _kind_word(wanted)
     if kind:
         found = _matching(bare, False, entries, kind) or _matching(bare, False, entries)
@@ -205,19 +223,43 @@ def _placed(row: dict) -> Place:
     if _inside(lon, lat, bounds["city"]):
         area = next((name for name, rings in bounds["areas"] if _inside(lon, lat, rings)), None)
         return replace(place, inside=True, area=area)
-    closest = sorted(bounds["areas"], key=lambda item: _km(lon, lat, item[1]))
+    stocked = bounds.get("stocked")
+    closest = sorted((item for item in bounds["areas"] if not stocked or item[0] in stocked),
+                     key=lambda item: _km(lon, lat, item[1]))
     nearby = tuple(dict.fromkeys(short_area(name) for name, _ in closest))[:_settings()["nearby_areas"]]
     return replace(place, inside=False, nearby=nearby)
 
 
+def _metres(first: Place, second: Place) -> float:
+    scale = math.cos(math.radians(first.latitude))
+    return math.hypot((first.longitude - second.longitude) * scale, first.latitude - second.latitude) \
+        * KM_PER_DEGREE * 1000
+
+
 def places_called(name: str, exact_only: bool = False, guess: bool = True) -> list[Place]:
     found: dict[tuple, Place] = {}
+    parts: dict[tuple, list[Place]] = {}
     for row in _rows(name, exact_only, guess):
         place = _placed(row)
         # A spelling guess may find a place in the city, never prove one is outside it.
         if row.get("guess") and place.inside is not True:
             continue
-        found.setdefault((words(place.name), place.area), place)
+        same = next((key for key, group in parts.items()
+                     if any(_metres(part, place) <= _settings()["same_place_m"]
+                            and (not row.get("alias") or part.kind == place.kind) for part in group)
+                     and not (place.source == "area" and any(part.source == "area" and part.area != place.area
+                                                             for part in group))), None)
+        if same is not None:
+            parts[same].append(place)
+            if SOURCES.index(place.source) < SOURCES.index(found[same].source):
+                found[same] = place
+            continue
+        if row.get("alias"):
+            continue
+        key = (words(place.name), place.area)
+        if key in found:
+            continue
+        found[key], parts[key] = place, [place]
         if len(found) >= _settings()["max_candidates"]:
             break
     return list(found.values())

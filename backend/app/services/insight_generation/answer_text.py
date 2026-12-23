@@ -5,12 +5,13 @@ TIER_WORDS = {"budget": "budget", "mid": "mid-range", "upscale": "upscale", "lux
 
 
 TECHNICAL_WORDS = re.compile(
-    r"\b(?:graph|vocabular\w*|schema|cypher|node|field|column)s?\b|\b[A-Z]\w+\.\w+\b|\$\w+"
+    r"\b(?:graph|vocabular\w*|schema|cypher|node|field|column)s?\b|\b[A-Z]\w+\.[A-Z_]\w*\b|\$\w+"
     r"|\b[a-z]+_[a-z_]+\b",
     re.IGNORECASE)
 SEARCH_MECHANICS = re.compile(
     r"\b(?:pattern|fuzzy|amenity_type|section(?: code)?|area names?|as the area|starting with|"
-    r"radius you|filters?|quer(?:y|ied)|database|dataset|operational|status|results?|returned|required|"
+    r"radius you|filters?|quer(?:y|ied)|database|dataset|operational|(?:business|operating) status|results?|"
+    r"returned|required|"
     r"search(?:ed|ing)?|no area filter|whole city|treated|(?:options|info|information) (?:I|we) have|"
     r"I (?:picked|chose|selected|pulled|included|highlighted|focused on))\b", re.IGNORECASE)
 
@@ -26,9 +27,11 @@ def clean_opening(text: str, fallback: str | None = None) -> str:
     if match:
         rest = text[match.end():].lstrip()
         text = rest[:1].upper() + rest[1:] if rest else text
-    if fallback is not None and (SEARCH_MECHANICS.search(text) or TECHNICAL_WORDS.search(text)):
-        return fallback
-    return text
+    if fallback is None:
+        return text
+    kept = [sentence for sentence in re.split(r"(?<=[.!?])\s+", text.strip())
+            if not (SEARCH_MECHANICS.search(sentence) or TECHNICAL_WORDS.search(sentence))]
+    return " ".join(kept) or fallback
 
 
 def _and(items: list[str]) -> str:

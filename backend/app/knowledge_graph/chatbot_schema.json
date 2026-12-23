@@ -240,6 +240,14 @@
           "type": "STRING",
           "description": "Only for kind 'station'.",
           "vocabulary": "nearby_context.station_type"
+        },
+        "latitude": {
+          "type": "FLOAT",
+          "description": "WGS84 degrees"
+        },
+        "longitude": {
+          "type": "FLOAT",
+          "description": "WGS84 degrees"
         }
       }
     },
@@ -307,7 +315,7 @@
     },
     "NEAR": {
       "cardinality": "0 or more",
-      "description": "An office, school, university, hospital, mall or hotel counted near the restaurant, with distance_m: straight-line metres between the two pins."
+      "description": "An office, school, university, hospital, mall or hotel within its kind's distance of the restaurant (nearby_place.kind), with distance_m: straight-line metres between the two pins. Farther from a named place than that: measure from the place's latitude and longitude instead."
     },
     "NEAREST_STATION": {
       "cardinality": "exactly 1",

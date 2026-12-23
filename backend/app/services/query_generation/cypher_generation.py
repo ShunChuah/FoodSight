@@ -41,34 +41,43 @@ STUDY_OBJECTIVES = ["balanced", *policy("market_study")["objectives"]]
 PRICE_POSITIONS = ["none", "budget", "mid", "premium"]
 ANSWER_SHAPES = ("list", "pick_one")
 WEEKDAY_NAMES = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
-RANKING_CHOICES = ("relevance", "rating", "popularity", "price", "distance")
+RANKING_CHOICES = ("relevance", "rating", "popularity", "price", "distance", "closing")
 ANALYSES = ("none", "where_to_open", "mix", "what_to_open", "pricing", "compare_areas", "density")
 # Analyses the app computes itself from every open place; the model's query only names competitors (pricing).
 MARKET_ANALYSES = ("mix", "what_to_open", "pricing", "compare_areas", "density")
 # What a mix splits places by: a categories.json column each.
 MIX_BY = ("type", "cuisine", "business_style", "price_tier", "halal", "target_segment", "service_style", "ambiance",
-          "facility", "nearby", "residents")
+          "facility", "hours", "nearby", "residents")
+AREAS_BY = ("share", "number")
 # The intent used when a reply has none.
 INTENT_DEFAULTS = {"category": "none", "preferences": [], "budget": False, "location_study": False, "areas": [],
                    "objective": "balanced", "price_position": "none", "meal": False, "answer": "list",
                    "day": "today", "time": "", "ranking": "relevance", "best": False, "target_price": 0,
-                   "customer_focus": False, "analysis": "none", "mix_by": "type",
-                   "focus": [], "cuisines": [], "places": [], "near": {"kind": "none", "name": "", "which": "none"}}
+                   "customer_focus": [], "halal_instead": False, "all_day": False, "analysis": "none",
+                   "mix_by": "type", "areas_by": "share", "focus": [], "cuisines": [], "dish_spellings": [], "places": [],
+                   "near": {"kind": "none", "name": "", "which": "none"}}
 # What the question names, read from the question itself so later checks never parse the generated Cypher.
 NEAR_WHICH = ("none", "named", "any", "unnamed")
 MAX_PLACES = 4
+MAX_SPELLINGS = 4
 
 # What a restaurant search is after, named by the model so the app can rank by it.
 INTENT_SCHEMA = {
     "type": "object",
     "properties": {
         "category": {"type": "string", "enum": [*RECOMMENDATION["categories"], "none"],
-                     "description": "The kind of place the user names by its own name (a cafe, a mamak, fine dining); "
-                                    "none otherwise. How expensive a place is (fancy, upscale) is price_position, "
-                                    "never a category."},
+                     "description": "The kind of place the user names, or asks for by what it mainly sells, each by "
+                                    "the words that mean it: " + "; ".join(
+                                        f"{name} ({', '.join(entry['terms'])})"
+                                        for name, entry in RECOMMENDATION["categories"].items())
+                                    + ". Something sweet is dessert. None otherwise. How expensive a place is (fancy, "
+                                    "upscale) is price_position, never a category."},
         "preferences": {"type": "array", "items": {"type": "string", "enum": list(RECOMMENDATION["preferences"])},
-                        "description": "Only the moods and occasions the user names. Something not in the list "
-                                       "(dinner, lunch) is never mapped to the nearest one."},
+                        "description": "Only the moods, occasions and meals the user names, each by the words that "
+                                       "mean it: " + "; ".join(f"{name} ({', '.join(entry['terms'])})" for name, entry
+                                                               in RECOMMENDATION["preferences"].items())
+                                       + ". Something not in the list (supper, a snack) is never mapped to the "
+                                       "nearest one."},
         "budget": {"type": "boolean"},
         "areas": {"type": "array", "items": {"type": "string"},
                   "description": "Every area, section or neighbourhood the user names, as written (\"SS2\", "
@@ -88,11 +97,24 @@ INTENT_SCHEMA = {
         "meal": {"type": "boolean"},
         "answer": {"type": "string", "enum": list(ANSWER_SHAPES)},
         "day": {"type": "string", "enum": ["today", *WEEKDAY_NAMES]},
-        "time": {"type": "string"},
+        "time": {"type": "string", "description": (
+            "A time they want a place open before is the last minute before it (\"coffee before 8am\" = \"07:59\").")},
         "ranking": {"type": "string", "enum": list(RANKING_CHOICES)},
         "best": {"type": "boolean"},
         "target_price": {"type": "number"},
-        "customer_focus": {"type": "boolean"},
+        "customer_focus": {"type": "array", "items": {"type": "string"}, "description": (
+            "Who a business says its outlet is for, as business_profile.target_segment values (\"targeting "
+            "students\" = [\"students\"]); [] when they name no one, and always [] for a diner.")},
+        "halal_instead": {"type": "boolean", "description": (
+            "true when the Cypher asks for halal in place of something not recorded that the user asked for: no "
+            "pork, no lard or no alcohol; false when they ask for halal or Muslim-friendly food themselves.")},
+        "all_day": {"type": "boolean", "description": (
+            "true when the user wants places open 24 hours or that never close (24/7, round the clock, buka 24 "
+            "jam), in a search or an analysis; false for open now, late or any other time.")},
+        "areas_by": {"type": "string", "enum": list(AREAS_BY), "description": (
+            "For compare_areas, how areas are ranked: number when the user asks which areas have the most of a "
+            "group or to rank them by how many they have; share when they ask for the highest share, proportion "
+            "or concentration, or say neither.")},
         "analysis": {"type": "string", "enum": list(ANALYSES), "description": (
             "One choice by what the answer is. where_to_open: an area (where to open, which area suits a concept or has "
             "the least competition or strongest market for it, whether named areas suit it); none when they ask who "
@@ -103,15 +125,19 @@ INTENT_SCHEMA = {
             "what_to_open: a concept, cuisine or kind of place to open in an area (what kind of cafe would do well, "
             "what is missing), or the one with the least competition. pricing: the prices of a concept, cuisine or "
             "kind of place, planned or existing, from anyone (what to charge, what people spend, \"price range of mamak in PJ\", "
-            "average meal price); the cypher returns its direct competitors. compare_areas: areas ranked by one group, with mix_by its column and "
+            "average meal price), or of every place in an area when no kind is named (\"what does a meal usually cost in "
+            "SS2\"); the cypher returns its direct competitors, or every open place. The prices of places already shown "
+            "(\"what do they charge\") are none, returned by id. compare_areas: areas ranked by one group, with mix_by its column and "
             "focus the values asked. density: how packed with all food places an area or PJ is, also areas compared on it "
-            "(dense, food hubs, hotspots, \"is SS2 more packed than Uptown\"). These work on areas: the places near a landmark (a mall, a station) are none. none "
+            "(dense, packed, \"is SS2 more packed than Uptown\"); food hubs, hotspots and clusters are Cluster nodes, "
+            "so none. These work on areas: the places near a landmark (a mall, a station) are none. none "
             "otherwise. category narrows them (cafes).")},
         "mix_by": {"type": "string", "enum": list(MIX_BY), "description": (
             "The column a mix or compare_areas splits places by: type, cuisine, business_style (chains), price_tier "
             "(how all places split across price levels), halal, target_segment, service_style, ambiance, facility "
-            "(delivery, takeout, parking, kids menu and other facility.name values), nearby (offices, universities "
-            "and other nearby kinds) or residents (people living there per restaurant).")},
+            "(delivery, takeout, parking, kids menu and other facility.name values), hours (open 24 hours or not; "
+            "focus [\"open 24 hours\"]), nearby (offices, universities and other nearby kinds) or residents (people "
+            "living there per restaurant).")},
         "focus": {"type": "array", "items": {"type": "string"}, "description": (
             "For mix and compare_areas, the mix_by values the user asks about, lowercase (students; office, "
             "university; delivery; cafe); [] when they ask for the whole split. A cuisine that only narrows the "
@@ -121,6 +147,10 @@ INTENT_SCHEMA = {
             "Japanese restaurants\" = [\"Japanese\"] with price_tier; \"most halal Chinese places\" = the Chinese "
             "cuisines with halal; for pricing, every cuisine of the concept priced (a Thai seafood place = "
             "[\"Thai\", \"Seafood\"]); [] otherwise.")},
+        "dish_spellings": {"type": "array", "items": {"type": "string"}, "description": (
+            "The dish the user asks for (a named food, not a cuisine or taste), lowercase, first as they wrote it, "
+            "then the other ways it is spelt in Malaysia (\"sate\" = [\"sate\", \"satay\"]); [] when they ask for "
+            "no dish.")},
         "places": {"type": "array", "items": {"type": "array", "items": {"type": "string"}},
                    "description": "Each restaurant or brand the user names, as lowercase words without apostrophes "
                                   "or area (\"ZUS Coffee or Calibrate\" = [[\"zus\", \"coffee\"], [\"calibrate\"]]); "
@@ -137,7 +167,8 @@ INTENT_SCHEMA = {
     },
     "required": ["category", "preferences", "budget", "areas", "objective", "price_position",
                  "meal", "answer", "day", "time", "ranking", "best", "target_price", "customer_focus",
-                 "analysis", "mix_by", "focus", "cuisines", "places", "near"],
+                 "halal_instead", "all_day", "analysis", "mix_by", "areas_by", "focus", "cuisines", "dish_spellings",
+                 "places", "near"],
     "additionalProperties": False,
 }
 
@@ -146,7 +177,8 @@ RESPONSE_SCHEMA = {
     "properties": {
         "action": {"type": "string", "enum": list(ACTIONS), "description": (
             "decline only when nothing recorded bears on the question. Demand, interest or a place's weaknesses are "
-            "answered from what is recorded: how many places, their review counts and what their reviews say.")},
+            "answered from what is recorded: how many places, their review counts and what their reviews say. "
+            "Recipes and cooking steps are not recorded: decline them, never explain.")},
         "ambiguity": {"type": "string", "enum": list(AMBIGUITY)},
         "food_or_drink": {"type": "boolean"},
         "details": {"type": "boolean"},
@@ -207,11 +239,12 @@ OUTPUT_RULES = """# Writing the Cypher
   SS2, Petaling Jaya"). Match it word by word against the name and area together:
   WITH r, toLower(r.name + ' ' + coalesce(a.name, '')) AS label WHERE all(word IN $name_words WHERE label CONTAINS word),
   with $name_words the name in lowercase words (leave out "the", "restaurant", "restoran" and "cafe" unless they are
-  the only words). For several named places use $places, a list of word lists, with any(words IN $places ...).
+  the only words). For several named places use $places, a list of word lists, with any(words IN $places ...),
+  returning r.restaurant_id rows: the app works out each brand's branches, rating and prices.
 - A dish (roti canai, char kuey teow): menus are not recorded. Match the cuisine whose Covers list names it or the
   restaurant name: WHERE EXISTS {{ MATCH (r)-[:SERVES]->(:Cuisine {{name: 'Indian Muslim'}}) }} OR
-  toLower(r.name) CONTAINS $dish. A concept that is two cuisines (Korean BBQ = Korean and Hot Pot & BBQ) needs one
-  EXISTS per cuisine; IN [...] means any one of them.
+  toLower(r.name) CONTAINS $dish. A taste (spicy) is the cuisines known for it, with no $dish. A concept that is two
+  cuisines (Korean BBQ = Korean and Hot Pot & BBQ) needs one EXISTS per cuisine; IN [...] means any one of them.
 - Meanings: popular or famous = most reviews. Hidden gems = rating_score of at least 4.5 with 20 to 300 reviews.
   Competition in an area or cuisine = places of the same kind there; COMPETES_WITH only when the user names one
   restaurant.
@@ -515,7 +548,8 @@ def defaults_prompt() -> str:
         "",
         "# intent (fields that do not apply keep these defaults: category none, preferences [], budget false, "
         "areas [], objective balanced, price_position none, meal false, answer list, day today, "
-        "time \"\", ranking relevance, best false, target_price 0, customer_focus false, analysis none, mix_by type, focus [])",
+        "time \"\", ranking relevance, best false, target_price 0, customer_focus [], halal_instead false, all_day false, "
+        "analysis none, mix_by type, areas_by share, focus [])",
         "Read every field from the latest question (any language); earlier turns only fill its gaps.",
         "- category: a kind of place the user names (" + ", ".join(RECOMMENDATION["categories"]) + "); none for "
         "restaurants, food or places in general. preferences: moods, occasions and who it suits, only those the user "
@@ -528,15 +562,15 @@ def defaults_prompt() -> str:
         "part of the day that is not now (breakfast, dinner, tonight). day: today unless they name another day, worked "
         "out from today's weekday given with the question.",
         "- ranking: rating for top or highest rated, popularity for most popular or famous, price for cheapest, distance "
-        "for nearest or closest, otherwise relevance (also for best, good and near me). best: true when they want the "
-        "best or top places.",
+        "for nearest or closest, closing for open the latest or closes last (time stays \"\"), otherwise relevance "
+        "(also for best, good and near me). best: true when they want the best or top places.",
         f"- answer: pick_one when they want one place chosen from places already shown (which is cheapest, which one "
         f"is closest); otherwise list. For pick_one, return all those places by the restaurant_id values in the "
         f"conversation (never ids from the examples), in the order asked, LIMIT {RESTAURANT_LIMIT}.",
         "- analysis, mix_by and focus: as their descriptions say. For mix, what_to_open, compare_areas and density the "
         "cypher is MATCH (a:Area) RETURN count(a) AS areas.",
-        "- For where_to_open, objective is as its description says; target_price is the price per person they name (RM15 = 15); "
-        "customer_focus is true when they name who the outlet is for.",
+        "- For where_to_open, objective and customer_focus are as their descriptions say; target_price is the price per "
+        "person they name (RM15 = 15).",
         "",
         "# Locations",
         f"- Near the user or a restaurant they named, with no distance given: WHERE distance_m <= ${DEFAULT_RADIUS} (the "
@@ -595,7 +629,9 @@ def _property_line(prop: str, spec: dict, columns: dict, node: dict) -> str:
     line += f"\n  Vocabulary {column}: {_first_sentence(col['meaning'])}"
     values = col["values"]
     if column not in DEFINED_VOCABULARIES and not any(isinstance(d, dict) and d.get("includes") for d in values.values()):
-        return line + "\n    " + ", ".join(f"'{value}'" for value in values)
+        return line + "\n    " + ", ".join(
+            f"'{value}'" + (f" (within {_km(detail['radius_m'])})" if isinstance(detail, dict) and detail.get("radius_m")
+                            else "") for value, detail in values.items())
     for value, detail in values.items():
         line += f"\n    '{value}'"
         if column in DEFINED_VOCABULARIES:
@@ -748,7 +784,9 @@ def _read_reply(raw, question, conversation_context, location_context, want_titl
     coordinates = coordinates_from_context(location_context)
     if coordinates:
         parameters.update(coordinates)
-    cypher, parameters = lift_area_names(*apply_defaults(cypher, parameters, question, conversation_context))
+    intent = payload.get("intent") if isinstance(payload.get("intent"), dict) else None
+    cypher, parameters = lift_area_names(*apply_defaults(cypher, parameters, question, conversation_context,
+                                                         normalised_intent(intent)["all_day"]))
     if NAME_LABEL.search(payload["cypher"]) or "replace(replace(replace(" in cypher:
         parameters = _apostrophe_free_words(parameters, cypher)
     kg_debug("Cypher (unvalidated)", {"cypher": cypher, "parameters": parameters})
@@ -768,7 +806,6 @@ def _read_reply(raw, question, conversation_context, location_context, want_titl
     # Fixed after validation, so the check sees the model's own query.
     parameters = normalise_area_patterns(cypher, parameters)
     details = payload.get("details") is True
-    intent = payload.get("intent") if isinstance(payload.get("intent"), dict) else None
     if normalised_intent(intent)["answer"] == "pick_one":
         cypher = every_shown_place(cypher)
     plan = build_plan(cypher, parameters, details, business=payload.get("business") is True, intent=intent)
@@ -795,7 +832,7 @@ def lift_area_names(cypher: str, parameters: dict[str, Any]) -> tuple[str, dict[
 
 
 def apply_defaults(cypher: str, parameters: dict[str, Any], question: str,
-                   conversation_context: str = "") -> tuple[str, dict[str, Any]]:
+                   conversation_context: str = "", all_day: bool = False) -> tuple[str, dict[str, Any]]:
     parameters = {name: value for name, value in parameters.items() if name not in (DEFAULT_RADIUS, DEFAULT_MIN_REVIEWS)}
     stated = explicit_radius_meters(question)
     for name in dict.fromkeys(_radius_parameters(cypher)):
@@ -810,15 +847,12 @@ def apply_defaults(cypher: str, parameters: dict[str, Any], question: str,
         parameters[DEFAULT_RADIUS] = _default_radius(question, conversation_context)
     if re.search(rf"\${DEFAULT_MIN_REVIEWS}\b", cypher):
         parameters[DEFAULT_MIN_REVIEWS] = policy("ranking").get("rated_minimum_reviews", RATED_MINIMUM_REVIEWS)
-    return _without_unasked_24_7(cypher, question), parameters
+    return _without_unasked_24_7(cypher, all_day), parameters
 
 
-TWENTY_FOUR_HOURS = re.compile(r"\b24\s*(?:/\s*7|[- ]?h(?:ou)?rs?\b|h\b)|round[- ]the[- ]clock|all[- ]night|non[- ]?stop",
-                               re.IGNORECASE)
-
-
-def _without_unasked_24_7(cypher: str, question: str) -> str:
-    if "is_24_7" not in cypher or TWENTY_FOUR_HOURS.search(question or ""):
+# Open now or late is checked from the hours; only a 24-hour wish keeps the filter.
+def _without_unasked_24_7(cypher: str, all_day: bool) -> str:
+    if "is_24_7" not in cypher or all_day:
         return cypher
     flag = r"\w+\.is_24_7\s*=\s*true\b"
     cypher = re.sub(r"\s*\{\s*is_24_7\s*:\s*true\s*\}|,\s*is_24_7\s*:\s*true\b|\bis_24_7\s*:\s*true\s*,\s*", "", cypher,
@@ -968,7 +1002,7 @@ def whole_city(value: str) -> bool:
 def normalised_intent(intent: dict[str, Any] | None, business: bool = True) -> dict[str, Any]:
     intent = {**INTENT_DEFAULTS, **(intent if isinstance(intent, dict) else {})}
     choices = {"answer": ANSWER_SHAPES, "day": ("today", *WEEKDAY_NAMES), "ranking": RANKING_CHOICES}
-    choices["analysis"], choices["mix_by"] = ANALYSES, MIX_BY
+    choices["analysis"], choices["mix_by"], choices["areas_by"] = ANALYSES, MIX_BY, AREAS_BY
     focus = intent.get("focus") if isinstance(intent.get("focus"), list) else []
     intent["focus"] = [str(value).strip().lower() for value in focus if str(value).strip()][:5]
     # For a business, a group to rank areas by means compare_areas; a diner's "for my kids" is only a wish.
@@ -990,10 +1024,17 @@ def normalised_intent(intent: dict[str, Any] | None, business: bool = True) -> d
     time = str(intent.get("time") or "").strip().lower()
     clock = CLOCK_VALUE.fullmatch(time)
     intent["time"] = (f"{int(clock[1]):02d}:{clock[2]}" if clock else time if time in ("now", "late", "later") else "")
-    for name in ("meal", "budget", "customer_focus", "best"):
+    # Sorting by closing time already puts late places first.
+    if intent["ranking"] == "closing" and intent["time"] == "late":
+        intent["time"] = ""
+    for name in ("meal", "budget", "best", "halal_instead", "all_day"):
         intent[name] = intent.get(name) is True
+    intent["customer_focus"] = _segments(intent.get("customer_focus")) if business else []
     intent["places"] = _named(intent.get("places"))
     intent["cuisines"] = _cuisines(intent.get("cuisines"))
+    spelt = intent.get("dish_spellings") if isinstance(intent.get("dish_spellings"), list) else []
+    intent["dish_spellings"] = list(dict.fromkeys(" ".join(str(value).lower().split()) for value in spelt
+                                                  if str(value).strip()))[:MAX_SPELLINGS]
     areas = intent.get("areas") if isinstance(intent.get("areas"), list) else []
     intent["areas"] = [area for area in areas if str(area).strip() and not whole_city(area)]
     intent["near"] = _landmark(intent.get("near"))
@@ -1004,6 +1045,12 @@ def normalised_intent(intent: dict[str, Any] | None, business: bool = True) -> d
     price = intent.get("target_price")
     intent["target_price"] = float(price) if isinstance(price, (int, float)) and not isinstance(price, bool) and price > 0 else 0
     return intent
+
+
+def _segments(values: Any) -> list[str]:
+    known = load_vocabulary()["columns"]["business_profile.target_segment"]["values"]
+    names = [str(value).strip().lower() for value in values] if isinstance(values, list) else []
+    return list(dict.fromkeys(name for name in names if name in known))
 
 
 # Known cuisine names only.
@@ -1266,11 +1313,46 @@ def check_cypher(cypher: str, parameters: dict[str, Any]) -> str | None:
     if valid:
         issues = (limit_issues(cypher) + order_by_issues(cypher) + optional_match_filter_issues(cypher)
                   + vocabulary_issues(cypher, parameters) + aggregate_issues(cypher) + undirected_pattern_issues(cypher)
-                  + parameter_issues(cypher, parameters) + hidden_property_issues(cypher))
+                  + parameter_issues(cypher, parameters) + hidden_property_issues(cypher)
+                  + near_radius_issues(cypher, parameters))
         if issues:
             valid, error = False, " ".join(issues)
     log_timing("cypher.validation", started_at, status="success" if valid else "invalid")
     return None if valid else error
+
+
+NEAR_PATTERN = re.compile(r"\[\s*(\w+)\s*:\s*NEAR\s*\]\s*->\s*\(\s*(\w*)\s*:\s*NearbyPlace\b([^)]*)\)")
+
+
+# NEAR only links within a kind's radius_m, so a longer distance finds too few.
+def near_radius_issues(cypher: str, parameters: dict[str, Any]) -> list[str]:
+    radii = {kind: detail["radius_m"] for kind, detail in load_vocabulary()["columns"]["nearby_place.kind"]["values"].items()
+             if isinstance(detail, dict) and detail.get("radius_m")}
+    issues = []
+    for relationship, place, inside in NEAR_PATTERN.findall(cypher):
+        kinds = set(re.findall(r"kind\s*:\s*'(\w+)'", inside))
+        for equal, listed in re.findall(rf"\b{re.escape(place)}\.kind\s*(?:=\s*'(\w+)'|IN\s*\[([^\]]*)\])", cypher) \
+                if place else []:
+            kinds |= {equal} if equal else set(re.findall(r"'(\w+)'", listed))
+        known = {kind: radii[kind] for kind in kinds if kind in radii}
+        names = [rf"\b{re.escape(relationship)}\.distance_m\b", *(
+            rf"(?<![\w.]){re.escape(alias)}\b" for alias in
+            re.findall(rf"\b{re.escape(relationship)}\.distance_m\s*\)?\s*AS\s+(\w+)", cypher, flags=re.IGNORECASE))]
+        for value in re.findall(rf"(?:{'|'.join(names)})\s*<=?\s*(\$\w+|\d+(?:\.\d+)?)", cypher):
+            given = parameters.get(value[1:]) if value.startswith("$") and value[1:] != DEFAULT_RADIUS else \
+                None if value.startswith("$") else value
+            if not known or not re.fullmatch(r"\d+(?:\.\d+)?", str(given or "").strip()):
+                continue
+            kind, radius = min(known.items(), key=lambda item: item[1])
+            pin = place or "np"
+            if float(given) > radius:
+                issues.append(
+                    f"NEAR links a {kind} only within {_km(radius)}, so {_km(float(given))} from it finds too few. "
+                    f"Keep the {kind} as ({pin}:NearbyPlace) with its name filter, drop NEAR, and measure from its "
+                    f"pin: MATCH (r)-[:LOCATED_IN]->(l:Location) WITH r, point.distance(point({{latitude: l.latitude, "
+                    f"longitude: l.longitude}}), point({{latitude: {pin}.latitude, longitude: {pin}.longitude}})) "
+                    f"AS distance_m WHERE distance_m <= {value}.")
+    return list(dict.fromkeys(issues))
 
 
 QUOTED = r"'((?:[^'\\]|\\.)*)'|\"((?:[^\"\\]|\\.)*)\""

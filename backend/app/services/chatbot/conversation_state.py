@@ -31,6 +31,17 @@ def search_state(plan: QueryPlan, rows: list[dict[str, Any]], place: str | None 
     return {key: value for key, value in state.items() if value not in (None, [], {})}
 
 
+# Remembers the filters that emptied a search, so a follow-up drops them.
+def after_empty(state: dict | None, plan: QueryPlan) -> dict | None:
+    if not state or state.get("version") != STATE_VERSION:
+        return None
+    kept = state.get("filters") or {}
+    added = {column: [value for value in values if value not in kept.get(column, [])]
+             for column, values in query_filters(plan.cypher, plan.parameters).items()}
+    added = {column: values for column, values in added.items() if values}
+    return {**state, "found_nothing": added} if added else None
+
+
 def shown_places(state: dict | None) -> tuple[str, ...]:
     return tuple(place["name"] for place in (state or {}).get("shown") or [] if place.get("name"))
 
@@ -53,6 +64,10 @@ def state_prompt(state: dict | None) -> str:
              f"- Asked as: {'a business owner or analyst' if state.get('business') else 'a diner'}"]
     for column, values in (state.get("filters") or {}).items():
         lines.append(f"- {column}: {', '.join(values)}")
+    if state.get("found_nothing"):
+        lines.append("- Not kept, as adding it last turn found no place: " + "; ".join(
+            f"{column}: {', '.join(values)}" for column, values in state["found_nothing"].items())
+            + ". Add it again only if the latest question asks for it again or to search wider for it.")
     if state.get("area"):
         lines.append(f"- Area: {state['area']}")
     if state.get("places_named"):

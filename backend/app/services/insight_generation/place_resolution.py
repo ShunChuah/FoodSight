@@ -6,7 +6,8 @@ from typing import Callable
 
 from ...contracts import QueryPlan, RetrievalResult
 from ..query_generation.coverage import OutsidePlace, coverage_reply
-from ..query_generation.gazetteer import Place, area_names, areas_named, describe, known_area, places_called, words
+from ..query_generation.gazetteer import (Place, area_names, areas_named, describe, known_area, places_called,
+                                          without_city, words)
 from ..shared.config import policy
 from ..shared.diagnostics import note_turn
 from ..shared.messages import response
@@ -23,12 +24,25 @@ PLACE_FACTS = ("\"{name}\" is not an area name in the graph. Known places called
 NO_PLACE_FACTS = ("\"{name}\" is not an area in the graph, and no known place (graph landmarks, OpenStreetMap for "
                   "Selangor and Kuala Lumpur) is called that. If it is a place outside {city}, decline; otherwise "
                   "clarify which area in {city} they mean.")
+NEIGHBOURHOOD_FACTS = "\"{name}\" is a neighbourhood in {city}, whatever else shares its name:\n{places}"
+ONE_AREA_FACTS = ("\"{name}\" is not an area name in the graph. Known places called that (graph areas and landmarks, "
+                  "OpenStreetMap):\n{places}\nEvery one of them in {city} is in the area \"{area}\": query that area, "
+                  "unless the user clearly means a place outside {city}.")
 
 
 def place_facts(name: str, places: list[Place]) -> str:
-    city = policy("coverage")["city"]
+    city, area = policy("coverage")["city"], one_area(places)
+    if area:
+        return ONE_AREA_FACTS.format(name=name, places=describe(places), city=city, area=area)
     return PLACE_FACTS.format(name=name, places=describe(places), city=city) if places \
         else NO_PLACE_FACTS.format(name=name, city=city)
+
+
+def neighbourhood_facts(name: str | None) -> str:
+    areas = areas_named(name) if name else []
+    if not areas or any(words(name) in (words(area), words(area.partition(" (")[0])) for area in areas):
+        return ""
+    return NEIGHBOURHOOD_FACTS.format(name=name, city=policy("coverage")["city"], places=describe(places_called(name)))
 
 
 def named_place(name: str | None, deadline: float | None) -> tuple[str, list[Place]] | None:
@@ -57,6 +71,9 @@ def from_model_area(plan: QueryPlan, generate: Callable, question: str, conversa
     if respelt:
         note_turn(gazetteer={"name": name, "places": [place.name for place in places], "decision": "area"})
         return respelt
+    if one_area(places):
+        note_turn(gazetteer={"name": name, "places": [place.name for place in places], "decision": "one area"})
+        return searched_place(plan, name, places, deadline)
     decided = generate(previous=(plan.cypher, place_facts(name, places)), may_clarify=may_clarify)
     note_turn(gazetteer={"name": name, "places": [place.name for place in places], "decision": decided.status})
     if decided.status == "clarify":
@@ -82,17 +99,32 @@ def _outside_reply(question: str, place: OutsidePlace, conversation_context: str
 
 def _respelt_area(plan: QueryPlan, name: str, places: list[Place],
                   deadline: float | None) -> tuple[QueryPlan, str | None] | None:
-    inside = [place for place in places if place.inside]
-    if not inside or len(inside) != len(places) or any(place.source != "area" for place in inside) \
-            or len({place.area for place in inside}) != 1:
+    area = own_area(places)
+    if not area:
         return None
     searched, note = searched_place(plan, name, places, deadline)
-    return (searched, note) if _filters_on(searched, inside[0].area) else None
+    return (searched, note) if _filters_on(searched, area) else None
+
+
+# An area written another way ("Section 14", "uptown damansara").
+def own_area(places: list[Place]) -> str | None:
+    inside = [place for place in places if place.inside]
+    if not inside or len(inside) != len(places) or any(place.source != "area" for place in inside):
+        return None
+    return one_area(inside)
 
 
 def _filters_on(plan: QueryPlan, area: str) -> bool:
     return any(re.fullmatch(value, area) if how == "pattern" else value.casefold() in area.casefold()
                for _, value, how in _area_parameters(plan))
+
+
+def one_area(places: list[Place]) -> str | None:
+    inside = [place for place in places if place.inside]
+    areas = {place.area for place in inside}
+    if not inside or len(areas) != 1 or None in areas or any(place.source == "landmark" for place in inside):
+        return None
+    return areas.pop()
 
 
 def searched_place(plan: QueryPlan, name: str, places: list[Place],
@@ -104,11 +136,20 @@ def searched_place(plan: QueryPlan, name: str, places: list[Place],
     area = areas.pop()
     fixed = {parameter: area for parameter, value, how in _area_parameters(plan)
              if how != "pattern" and known_area(value, _query_time(deadline)) is False}
-    plan = replace(plan, parameters={**plan.parameters, **fixed})
+    # Analyses read the area from the intent, so it gets the area's name too.
+    asked = words(name)
+    named = [area if words(str(value)) == asked else value for value in plan.intent.get("areas") or []]
+    plan = replace(plan, parameters={**plan.parameters, **fixed}, intent={**plan.intent, "areas": named})
     # The graph's own area spelt another way ("Section 14") needs no note.
     respelt = all(place.source == "area" for place in places if place.inside)
-    return plan, response("clarify.place_in_area", place=name, area=area_label(area)) \
-        if _filters_on(plan, area) and not respelt else None
+    return plan, response("clarify.place_in_area", place=_written(name, places), area=area_label(area)) \
+        if (_filters_on(plan, area) or area in named) and not respelt else None
+
+
+def _written(name: str, places: list[Place]) -> str:
+    pattern = r"\W+".join(re.escape(word) for word in words(without_city(name)))
+    return next((found.group(0) for place in places if (found := re.search(rf"(?i)\b{pattern}\b", place.name))),
+                name)
 
 
 def shared_name(places: list[Place]) -> str | None:
@@ -132,7 +173,7 @@ def with_place_name(plan: QueryPlan, name: str, places: list[Place]) -> QueryPla
     found, asked = shared_name(places), words(name)
     if not found or words(found) == asked:
         return plan
-    same = lambda value: isinstance(value, str) and words(value) == asked  # noqa: E731
+    same = lambda value: _names_the_place(value, asked, places)  # noqa: E731
     parameters = {key: found if same(value) else value for key, value in plan.parameters.items()}
     near = plan.intent.get("near") or {}
     intent = {**plan.intent, "near": {**near, "name": found}} if same(near.get("name")) else plan.intent
@@ -140,6 +181,16 @@ def with_place_name(plan: QueryPlan, name: str, places: list[Place]) -> QueryPla
         return plan
     note_turn(place_name={"asked": name, "searched": found})
     return replace(plan, parameters=parameters, intent=intent)
+
+
+def _names_the_place(value: object, asked: tuple, places: list[Place]) -> bool:
+    if not isinstance(value, str) or not words(value):
+        return False
+    given = words(value)
+    if given == asked:
+        return True
+    return _inside_words(asked, given) and bool({words(place.name) for place in places_called(value, guess=False)}
+                                                & {words(place.name) for place in places})
 
 
 # Applies a tapped option: the intent gets its name, area filters match its exact areas.
@@ -158,6 +209,9 @@ def exact_area_filters(plan: QueryPlan) -> QueryPlan:
         found = {name for name in names if _matches(name, value, how)}
         asked = list(dict.fromkeys(area for name in plan.intent.get("areas") or [] for area in areas_named(str(name))))
         meant = areas_named(value) if how != "pattern" else asked if not found and len(filters) == 1 else []
+        if not meant and names and not found and how != "pattern":
+            area = own_area(places_called(value))
+            meant = [area] if area else []
         if not meant:
             continue
         cypher = _as_pattern(plan.cypher, parameter)
@@ -167,6 +221,11 @@ def exact_area_filters(plan: QueryPlan) -> QueryPlan:
         note_turn(area_filter={"asked": value, "areas": meant})
         plan = replace(plan, cypher=cypher, parameters={**plan.parameters, parameter: f"(?i)^{exact}$"})
     return plan
+
+
+def searched_areas(plan: QueryPlan) -> list[str]:
+    filters = _area_parameters(plan)
+    return [name for name in area_names() if any(_matches(name, value, how) for _, value, how in filters)]
 
 
 def _matches(name: str, value: str, how: str) -> bool:

@@ -146,6 +146,8 @@ class RetrievalResult:
     # Why the turn failed, so the app can offer Try again; None when it did not fail.
     failure: "FailureReason | None" = None
     evidence: EvidenceScope | None = None
+    # The dish isn't where the user looked, but is elsewhere in PJ.
+    dish_elsewhere: bool = False
 
 
 FailureReason = Literal["timeout", "model", "search", "unexpected", "stopped"]
