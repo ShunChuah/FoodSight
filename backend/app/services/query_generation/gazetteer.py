@@ -179,10 +179,19 @@ def without_city(name: str) -> str:
     return re.sub(rf"(?i)[\s,]+(?:{forms})\W*$", "", text) or text
 
 
+# "Bandar Damansara Perdana" where the sources only have "Damansara Perdana". A word left alone must be long enough
+# to be a name ("Taman Tropicana" is Tropicana, "Taman Megah" is never just "megah").
+def without_settlement(key: tuple[str, ...]) -> tuple[str, ...] | None:
+    if len(key) < 2 or key[0] not in _settings()["settlement_words"]:
+        return None
+    return key[1:] if len(key) > 2 or len(key[1]) >= _settings()["fuzzy_min_length"] else None
+
+
 def _rows(name: str, exact_only: bool = False, guess: bool = True) -> list[dict]:
     entries = _entries()
     names = list(dict.fromkeys(key for key in (words(name), words(without_city(name))) if key))
-    for wanted in names:
+    shorter = [] if exact_only else [key for key in map(without_settlement, names) if key and key not in names]
+    for wanted in names + shorter:
         found = _matching(wanted, _whole_only(wanted, exact_only), entries)
         if found:
             return found

@@ -75,6 +75,8 @@ def _validate(data: dict) -> None:
             raise ValueError(f"gazetteer.{key} must be a positive integer")
     if not all(isinstance(kind, str) and _names(kind_words) for kind, kind_words in gazetteer["kind_words"].items()):
         raise ValueError("gazetteer.kind_words must list words for each kind")
+    if not _names(gazetteer["settlement_words"]):
+        raise ValueError("gazetteer.settlement_words must list words")
     cutoff = gazetteer["fuzzy_cutoff"]
     if isinstance(cutoff, bool) or not isinstance(cutoff, (int, float)) or not 0 < cutoff < 1:
         raise ValueError("gazetteer.fuzzy_cutoff must be between 0 and 1")

@@ -1422,9 +1422,11 @@ def _resolve_places(plan: QueryPlan, named, picked: dict | None, generate: Calla
     if named and not settled:
         note_turn(gazetteer={"name": named[0], "places": [place.name for place in named[1]], "decision": "first call"})
         plan, place_note = place_resolution.searched_place(plan, *named, deadline)
-    elif not settled:
+    # The lookup can catch part of the name ("bandar damansara" of "bandar damansara perdana"), so the area the
+    # model wrote is looked up too.
+    if not settled and not place_note:
         placed = place_resolution.from_model_area(plan, generate, user_query, conversation_context, deadline, replies,
-                                                  may_clarify)
+                                                  may_clarify, resolved=named[0] if named else None)
         if isinstance(placed, Clarification):
             return _ask(replies, placed)
         if isinstance(placed, RetrievalResult):

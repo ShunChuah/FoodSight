@@ -7,7 +7,7 @@ from typing import Callable
 from ...contracts import QueryPlan, RetrievalResult
 from ..query_generation.coverage import OutsidePlace, coverage_reply
 from ..query_generation.gazetteer import (Place, area_names, areas_named, describe, known_area, places_called,
-                                          without_city, words)
+                                          without_city, without_settlement, words)
 from ..shared.config import policy
 from ..shared.diagnostics import note_turn
 from ..shared.messages import response
@@ -53,11 +53,13 @@ def named_place(name: str | None, deadline: float | None) -> tuple[str, list[Pla
 
 
 # An area the model wrote that the graph lacks: a plan with a note, an outside reply, a Clarification or None.
+# resolved: the name the lookup before the model call already placed, which needs no second look.
 def from_model_area(plan: QueryPlan, generate: Callable, question: str, conversation_context: str,
-                    deadline: float | None, replies: dict, may_clarify: bool
+                    deadline: float | None, replies: dict, may_clarify: bool, resolved: str | None = None
                     ) -> tuple[QueryPlan, str | None] | RetrievalResult | Clarification | None:
+    done = words(resolved) if resolved else None
     name = next((str(area).strip() for area in plan.intent.get("areas") or []
-                 if known_area(area, _query_time(deadline)) is False), None)
+                 if words(str(area)) != done and known_area(area, _query_time(deadline)) is False), None)
     if not name:
         return None
     places = places_called(name)
@@ -147,9 +149,13 @@ def searched_place(plan: QueryPlan, name: str, places: list[Place],
 
 
 def _written(name: str, places: list[Place]) -> str:
-    pattern = r"\W+".join(re.escape(word) for word in words(without_city(name)))
-    return next((found.group(0) for place in places if (found := re.search(rf"(?i)\b{pattern}\b", place.name))),
-                name)
+    asked = words(without_city(name))
+    for wanted in filter(None, (asked, without_settlement(asked))):
+        pattern = r"\W+".join(re.escape(word) for word in wanted)
+        found = next((hit.group(0) for place in places if (hit := re.search(rf"(?i)\b{pattern}\b", place.name))), None)
+        if found:
+            return found
+    return name
 
 
 def shared_name(places: list[Place]) -> str | None:
