@@ -74,7 +74,7 @@ export default function ChangeShareChart({ points, threshold }) {
   return (
     <div ref={box} className="relative w-full" style={{ height }}>
       {size.width > 0 && (
-        <svg width={size.width} height={height} role="img" aria-label={`Share of records changed per extraction; the ${formatShare(threshold)} line is the scheduler's rule`}>
+        <svg width={size.width} height={height} role="img" aria-label={`Share of records changed per extraction; the ${formatShare(threshold)} line is the most that may be out of date at the next extraction`}>
           {ticks.map((value) => (
             <g key={value}>
               <line x1={pad.left} x2={pad.left + plotWidth} y1={y(value)} y2={y(value)} strokeWidth={1}
@@ -103,7 +103,7 @@ export default function ChangeShareChart({ points, threshold }) {
           })}
           <line x1={pad.left} x2={pad.left + plotWidth} y1={y(threshold)} y2={y(threshold)} strokeDasharray="5 4" strokeWidth={1.5} className="stroke-gray-500 dark:stroke-muted-dark" />
           <text x={pad.left + plotWidth + 6 * unit} y={y(threshold)} dy="0.32em" style={text} className="fill-gray-600 dark:fill-muted-dark">
-            {formatShare(threshold).replace(".0%", "%")} rule
+            {formatShare(threshold).replace(".0%", "%")} limit
           </text>
           {/* The values, over the dashed line: a halo in the card's colour keeps one near it readable */}
           {points.map((point, index) => (points.length - 1 - index) % labelEvery === 0 && (

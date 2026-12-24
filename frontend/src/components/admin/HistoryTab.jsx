@@ -30,13 +30,13 @@ function countText(counts) {
   return parts.length ? parts.join(", ") : null;
 }
 
-// The interval the scheduler set from this extraction and who set it: "every 7 → 14 days (AI)"
+// The interval the scheduler set from this extraction and who set it: "every 21 → 30 days (calculated)"
 function intervalText(decision) {
   if (!decision) return null;
-  // A decision set by hand says why here (its note); its reason has a line of its own, like the AI's
+  // A decision set by hand says why here (its note); its reason has a line of its own, like any other
   const who = decision.decided_by === "hand"
     ? decision.note || "set by hand"
-    : { ai: "AI", default: "default", runner: "runner" }[decision.decided_by] || decision.decided_by;
+    : { ai: "AI", formula: "calculated", default: "default", runner: "runner" }[decision.decided_by] || decision.decided_by;
   const interval = decision.interval_before != null && decision.interval_before !== decision.interval_after
     ? `every ${decision.interval_before} → ${decision.interval_after} days`
     : `every ${decision.interval_after} days`;
@@ -174,7 +174,7 @@ function ReportDetail({ name }) {
   );
 }
 
-// One extraction, only what matters: how much changed, the interval set from it (with the AI's
+// One extraction, only what matters: how much changed, the interval set from it (with its
 // reason, shortened), what changed per file, and the changed records on request
 function ExtractionItem({ item, source }) {
   const [open, setOpen] = useState(false);
@@ -193,7 +193,7 @@ function ExtractionItem({ item, source }) {
   } else if (isLookup(item, source)) {
     summary = !changedFiles.length && !newReviews ? "Nothing new" : null;
   } else if (item.change_share != null) {
-    summary = <><strong>{formatShare(item.change_share)} changed</strong> ({formatNumber(item.changes)} of {formatNumber(item.records)} records)</>;
+    summary = <>{formatShare(item.change_share)} changed ({formatNumber(item.changes)} of {formatNumber(item.records)} records)</>;
   } else {
     summary = "No change figures";
   }
@@ -206,7 +206,7 @@ function ExtractionItem({ item, source }) {
         <Badge tone={kind.tone}>{kind.label}</Badge>
       </div>
       {(summary || interval) && (
-        <p className="mt-1 text-[1rem]">
+        <p className="mt-1 text-[1rem] font-semibold text-gray-700 dark:text-zinc-300">
           {summary}{summary && interval && " · "}{interval}
         </p>
       )}
@@ -248,8 +248,8 @@ function SourceView({ source, data, threshold }) {
       )}
       <Card title={`Records changed per ${source === "google" ? "refresh" : "extraction"}`}>
         <p className="-mt-2 mb-3 text-[0.9375rem] text-gray-500 dark:text-muted-dark">
-          At or above the dashed {formatShare(threshold).replace(".0%", "%")} line the AI makes the next extraction come sooner; below it, later.
-          {source === "google" && " Only full refreshes count; lookups for new restaurants on OpenStreetMap days are listed below but do not move Google's date."}
+          The dashed line is the limit: no more than {formatShare(threshold).replace(".0%", "%")} of the {source === "google" ? "places" : "records"} should be out of date when the next {source === "google" ? "refresh" : "extraction"} runs. The next date is worked out from how fast they changed recently, to stay within this limit.
+          {source === "google" && " Only full refreshes count; lookups for new restaurants are listed below but do not change the next refresh date."}
         </p>
         {points.length
           ? <ChangeShareChart points={points} threshold={threshold} />
