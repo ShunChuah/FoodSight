@@ -112,7 +112,9 @@ export function cinematicScenes(mapData) {
   const overlays = mapOverlays(mapData);
   const places = mapPlaces(mapData).filter((place) => Number.isFinite(place.latitude) && Number.isFinite(place.longitude));
   const areas = focusAreas(overlays);
-  const radius = overlays.find((overlay) => overlay.kind === "radius");
+  // Landmarks the places are near are not where the search started.
+  const circles = overlays.filter((overlay) => overlay.kind === "radius" && !overlay.properties?.reference);
+  const radius = circles.find((overlay) => overlay.properties?.radius_m > 0) ?? circles[0];
   const ranked = areas.filter((area) => Number.isInteger(area.properties?.rank));
   const scenes = [];
 
@@ -137,13 +139,19 @@ export function cinematicScenes(mapData) {
 
   if (radius) {
     const metres = radius.properties?.radius_m;
-    const centre = radius.label === "Your location" ? "your location" : radius.label;
-    scenes.push({ id: "radius", focus: { type: "radius", id: radius.id },
+    // Several named places each have a circle; between two places, one circle sits halfway with a pin for each.
+    const around = circles.filter((overlay) => metres > 0 && overlay.properties?.radius_m === metres).map((overlay) => overlay.label);
+    const pins = circles.filter((overlay) => overlay.id !== radius.id && !(overlay.properties?.radius_m > 0)).map((overlay) => overlay.label);
+    const centre = radius.id === "radius:user" ? "your location"
+      : radius.id === "radius:between" ? `the point halfway between ${spokenList(pins)}`
+        : spokenList(around.length ? around : [radius.label]);
+    const several = around.length > 1;
+    scenes.push({ id: "radius", focus: { type: "radius", id: several ? null : radius.id },
       title: metres > 0 ? `I searched within ${radiusText(metres)}` : "I searched around this point",
-      caption: metres > 0 ? `The circle is ${radiusText(metres)} around ${radius.label.toLowerCase() === "your location" ? "your location" : radius.label}.`
-        : `The search started from ${radius.label === "Your location" ? "your location" : radius.label}.`,
-      narration: metres > 0 ? `I searched within ${spokenRadius(metres)} of ${centre}. Only places inside this circle were considered.`
-        : `I searched around ${centre}, the blue point on the map.`,
+      caption: metres > 0 ? `${several ? "Each circle is" : "The circle is"} ${radiusText(metres)} around ${centre}.`
+        : `The search started from ${centre}.`,
+      narration: metres > 0 ? `I searched within ${spokenRadius(metres)} of ${centre}. Only places inside ${several ? "these circles" : "this circle"} were considered.`
+        : `I searched around ${centre}, the ${radius.id === "radius:user" ? "blue" : "green"} point on the map.`,
       places: false });
   }
 
@@ -196,6 +204,11 @@ export function shortOpening(scenes) {
   if (!scenes.length) return scenes;
   const [first, ...rest] = scenes;
   return [{ ...first, narration: firstSentence(first.narration), caption: firstSentence(first.caption) }, ...rest];
+}
+
+// The scenes a tour plays: the app's own, with the model's words where it gave them, opening with one short line.
+export function tourScenes(mapData, script) {
+  return shortOpening(applyTourScript(cinematicScenes(mapData), script));
 }
 
 export function hasCinematic(mapData) {

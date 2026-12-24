@@ -12,12 +12,22 @@ export const OVERLAY_GROUPS = [
 // Every area on a map takes the app's orange; the areas an answer only suggests are dashed or dotted.
 export const AREA_COLOR = "#ff6129";
 export const RADIUS_COLOR = "#2563eb";
-// The user's own position is blue; a place searched around (a mall, a bank) is green, so the two are never confused.
+// The user's own position is blue. Every other circle takes its own colour, the places searched around first (green)
+// and then the landmarks the places are near, so no two are confused.
 export const PLACE_COLOR = "#15803d";
+export const PLACE_COLORS = [PLACE_COLOR, "#7e22ce", "#a16207", "#991b1b", "#c026d3", "#65a30d"];
 
-export function radiusColor(overlay) {
-  return overlay.id === "radius:user" ? RADIUS_COLOR : PLACE_COLOR;
+function placeCircles(overlays) {
+  const circles = overlays.filter((item) => item.kind === "radius" && item.id !== "radius:user");
+  return [...circles.filter((item) => !item.properties?.reference), ...circles.filter((item) => item.properties?.reference)];
 }
+
+export function radiusColor(overlay, overlays = []) {
+  if (overlay.id === "radius:user") return RADIUS_COLOR;
+  const index = placeCircles(overlays).findIndex((item) => item.id === overlay.id);
+  return PLACE_COLORS[Math.max(index, 0) % PLACE_COLORS.length];
+}
+
 // Food hotspots use the classic heat ramp: blue (few places) to red (packed). The legend swatch shows the same ramp.
 export const CLUSTER_STOPS = [{ ratio: 0, color: "rgba(37, 99, 235, 0)" }, { ratio: 0.15, color: "rgba(37, 99, 235, 0.55)" },
   { ratio: 0.4, color: "rgba(34, 197, 94, 0.65)" }, { ratio: 0.7, color: "rgba(250, 204, 21, 0.75)" }, { ratio: 1, color: "rgba(220, 38, 38, 0.85)" }];
@@ -62,7 +72,7 @@ export function areaShadeColor(overlay, shading) {
   return areaShade(+(SHADE_ALPHA[0] + ratio * (SHADE_ALPHA[1] - SHADE_ALPHA[0])).toFixed(3));
 }
 // The role ("Area Assessment", "Best Fit") is the answer's own label; the card shows the figures only.
-const HIDDEN_FACTS = new Set(["role", "rank", "named", "alternative", "whole"]);
+const HIDDEN_FACTS = new Set(["role", "rank", "named", "alternative", "whole", "reference"]);
 
 // Same as the app's dark surface (--color-surface-dark).
 export const MARKED_OUTLINE = "#181818";
@@ -93,7 +103,8 @@ export function mapOverlays(mapData) {
 export function overlayGroups(mapData) {
   const kinds = new Set(mapOverlays(mapData).map((overlay) => overlay.kind));
   const groups = OVERLAY_GROUPS.filter((group) => kinds.has(group.kind));
-  return [...groups, ...contextGroups({ areas: kinds.has("area"), places: pointFeatures(mapData).length > 0 })];
+  return [...groups, ...contextGroups({ areas: kinds.has("area"), places: pointFeatures(mapData).length > 0,
+    about: Array.isArray(mapData?.context) ? mapData.context : [] })];
 }
 
 function humanise(key) {
@@ -102,8 +113,10 @@ function humanise(key) {
 }
 
 export function overlayFacts(properties = {}) {
+  // A landmark's circle only reaches its farthest listed place; it is not a search radius.
   return Object.entries(properties)
-    .filter(([key, value]) => !HIDDEN_FACTS.has(key) && value !== null && value !== undefined && value !== "")
+    .filter(([key, value]) => !HIDDEN_FACTS.has(key) && !(properties.reference && key === "radius_m")
+      && value !== null && value !== undefined && value !== "")
     .map(([key, value]) => {
       const [label, format] = FACTS[key] ?? [humanise(key), (item) => (typeof item === "number" ? item.toLocaleString() : String(item))];
       return [label, format(value)];
@@ -117,7 +130,7 @@ export function legendEntries(mapData) {
     const { alternative, named } = overlay.properties ?? {};
     // The area name alone; its role and figures are on its card.
     if (overlay.kind === "area" && !alternative && !named) entries.push({ id: overlay.id, color: AREA_COLOR, label: overlay.label });
-    if (overlay.kind === "radius") entries.push({ id: overlay.id, color: radiusColor(overlay), label: overlay.properties?.radius_m ? `${overlay.label} (${FACTS.radius_m[1](overlay.properties.radius_m)})` : overlay.label });
+    if (overlay.kind === "radius") entries.push({ id: overlay.id, color: radiusColor(overlay, overlays), label: overlay.properties?.radius_m ? `${overlay.label} (${FACTS.radius_m[1](overlay.properties.radius_m)})` : overlay.label });
     if (overlay.kind === "clusters") entries.push({ id: overlay.id, color: CLUSTER_COLOR, label: overlay.label });
   }
   const shading = areaShading(overlays);
