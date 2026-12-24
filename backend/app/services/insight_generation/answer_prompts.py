@@ -65,9 +65,9 @@ Return JSON only with exactly this shape:
   fact into every description. Never write the place's name, brand or area in a description: the app shows them.
   No two descriptions make the same point. No citations or list markers.
 - conclusion: one sentence, shown after '""" + response("answer_closing.list") + """:', that says which place suits
-  which need, based only on the evidence ("Soooka Cafe for the highest rating, Chase for affordable coffee and Dough!
-  for brunch."). Always call each place by its name, never "the cafe with 1,066 reviews" or a record id such as R1. Use "" when
-  the places cannot be told apart.
+  which need, based only on the evidence ("R1 for the highest rating, R3 for affordable coffee and R2 for brunch.").
+  Call each place only by its record id, never by its name or as "the cafe with 1,066 reviews": the app writes the
+  names in. Use "" when the places cannot be told apart.
 """.strip()
 
 # Only one of these is sent, so what couldn't be confirmed is said once: by the app's note, else by the model.

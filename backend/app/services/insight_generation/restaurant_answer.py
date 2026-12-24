@@ -36,7 +36,7 @@ def _render_model_answer(payload: dict | None, rows: list[dict[str, Any]], card:
             match = re.fullmatch(r"R(\d+)", str(item.get("record_id", "")))
             if match and 1 <= int(match.group(1)) <= len(rows):
                 descriptions[int(match.group(1))] = text
-    conclusion = payload.get("conclusion") if isinstance(payload.get("conclusion"), str) else ""
+    conclusion = _named(payload.get("conclusion") if isinstance(payload.get("conclusion"), str) else "", rows)
     if card:
         introduction = _direct_answer(clean_opening(payload["introduction"].strip()), question)
         default = "" if note else response("answer_intro.card", name=rows[0]["restaurant_name"])
@@ -52,6 +52,17 @@ def _render_model_answer(payload: dict | None, rows: list[dict[str, Any]], card:
     default = "" if note else response("answer_intro.list", count=len(rows))
     introduction = clean_opening(_without_sources(payload["introduction"].strip()), default) or default
     return render_restaurants(rows, introduction, descriptions, conclusion)
+
+
+RECORD = re.compile(r"\[?\bR(\d+)\b\]?")
+
+
+# The model names its picks by record id, so the names shown are always places in the list.
+def _named(text: str, rows: list[dict[str, Any]]) -> str:
+    sentences = [sentence for sentence in re.split(r"(?<=[.!?])\s+", text)
+                 if all(1 <= int(number) <= len(rows) for number in RECORD.findall(sentence))]
+    return " ".join(RECORD.sub(lambda match: str(rows[int(match[1]) - 1]["restaurant_name"]), sentence)
+                    for sentence in sentences)
 
 
 def render_restaurants(rows: list[dict[str, Any]], introduction: str, descriptions: dict[int, str],
