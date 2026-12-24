@@ -20,14 +20,31 @@ GENERIC_PLACES = re.compile(
 DISTANCE_PATTERN = r"(?<![\w.])(-?\d+(?:\.\d+)?)\s*(km|kilomet(?:er|re)s?|m|met(?:er|re)s?)\b"
 
 
+# The position a search measures from: the user's, or a place they named ("Search point: CIMB Bank (bank, in SS 2)").
+POSITION = re.compile(r"(User browser coordinates|Search point: (.+?)):\s*latitude\s+(-?\d+(?:\.\d+)?),\s*"
+                      r"longitude\s+(-?\d+(?:\.\d+)?)\.?", re.I)
+
+
+# One line per position; several search points when the user named several places.
+def _positions(context: str) -> list[re.Match]:
+    lines = [line.strip() for line in (context or "").strip().splitlines() if line.strip()]
+    found = [POSITION.fullmatch(line) for line in lines]
+    return found if found and all(found) else []
+
+
+def search_points_from_context(context: str) -> list[str]:
+    return [match.group(2) for match in _positions(context) if match.group(2)]
+
+
+def search_point_from_context(context: str) -> str | None:
+    return next(iter(search_points_from_context(context)), None)
+
+
 def coordinates_from_context(context: str) -> dict[str, float] | None:
-    match = re.fullmatch(
-        r"User browser coordinates:\s*latitude\s+(-?\d+(?:\.\d+)?),\s*longitude\s+(-?\d+(?:\.\d+)?)\.?",
-        context.strip(), re.I,
-    )
+    match = next(iter(_positions(context)), None)
     if not match:
         return None
-    latitude, longitude = map(float, match.groups())
+    latitude, longitude = map(float, match.groups()[2:])
     if not (math.isfinite(latitude) and math.isfinite(longitude) and abs(latitude) <= 90 and abs(longitude) <= 180):
         return None
     return {"latitude": latitude, "longitude": longitude}
@@ -55,7 +72,8 @@ def mode_for(query: str) -> str | None:
     return None
 
 
-def default_radius(query: str) -> int | None:
+# spot: around a place the user named (a bank), not the user.
+def default_radius(query: str, spot: bool = False) -> int | None:
     settings = policy("proximity")
     mode = mode_for(query)
     if mode == "distance_measurement":
@@ -69,6 +87,8 @@ def default_radius(query: str) -> int | None:
         return settings["walking_radius_meters"]
     if mode == "delivery_search":
         return settings["delivery_radius_meters"]
+    if spot:
+        return policy("search_point")["radius_meters"]
     for venue, radius in settings["venue_radius_meters"].items():
         if re.search(rf"\b{re.escape(venue)}s?\b", query, re.I):
             return radius
@@ -80,14 +100,20 @@ def _time_words() -> str:
     return "".join(f"{re.escape(word)}|" for word in policy("proximity").get("time_words", []))
 
 
+PLACE_WORDS = ("near", "in", "at", "around", "within", "close to")
+
+
 # The words after each "in", "near", "at"... up to punctuation; the place lookup decides where the name ends.
-def place_phrases(user_query: str) -> list[str]:
+# before: only after these words ("near", "close to"); commas: a list's commas are kept.
+def place_phrases(user_query: str, before: list[str] | tuple[str, ...] | None = None, commas: bool = False) -> list[str]:
     phrases = []
-    for match in re.finditer(r"\b(?:near|in|at|around|within|close to)\s+", user_query, flags=re.IGNORECASE):
+    starts = "|".join(r"\s+".join(map(re.escape, word.split())) for word in before or PLACE_WORDS)
+    end = r"[?!.;:]|[^\w\s'’&/,-]" if commas else r"[?!.,;:]|[^\w\s'’&/-]"
+    for match in re.finditer(rf"\b(?:{starts})\s+", user_query, flags=re.IGNORECASE):
         rest = user_query[match.end():]
         if re.match(rf"(?:{_time_words()}\d{{1,2}}(?::\d{{2}})?\s*(?:am|pm)|\d{{1,2}}:\d{{2}})\b", rest, re.I):
             continue
-        phrase = " ".join(re.split(r"[?!.,;:]|[^\w\s'’&/-]", rest, maxsplit=1)[0].split())
+        phrase = " ".join(re.split(end, rest, maxsplit=1)[0].split())
         if not phrase or GENERIC_PLACES.match(phrase) or is_user_reference(phrase) \
                 or re.match(r"^\d+(?:\.\d+)?\s*(?:km|m|kilometres?|kilometers?|metres?|meters?)\b", phrase, re.I):
             continue

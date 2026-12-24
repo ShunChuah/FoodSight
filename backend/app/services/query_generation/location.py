@@ -9,7 +9,7 @@ from ..shared.config import policy
 from ..shared.text import contains_phrase, normalize_query_text
 from .coverage import OutsidePlace
 from .cypher_generation import load_vocabulary, whole_city
-from .gazetteer import is_place, outside_place
+from .gazetteer import is_place, outside_place, words
 from .proximity import explicit_radius_meters, place_phrases
 
 LocationKind = Literal["near_user", "named", "outside", "anywhere"]
@@ -32,10 +32,15 @@ class Location:
     text: str = ""
 
 
-def resolve_location(question: str) -> Location:
+def near_text(question: str) -> str:
     text = question
     for pattern, replacement in NEAR_PHRASES:
         text = pattern.sub(replacement, text)
+    return text
+
+
+def resolve_location(question: str) -> Location:
+    text = near_text(question)
     normalized = normalize_query_text(text)
     modes = policy("proximity")["modes"]
     terms = {term for mode in POSITION_MODES for term in modes.get(mode, {}).get("terms", [])}
@@ -43,9 +48,10 @@ def resolve_location(question: str) -> Location:
     phrases = [phrase for phrase in place_phrases(text)
                if not _starts_with(normalize_query_text(phrase), terms | USER_POSITION_TERMS)]
     named = named_place(phrases)
-    # Answered before any LLM call only when every known place of exactly that name is outside the city.
-    outside = outside_place(named) if named else None
-    if outside:
+    # Answered before any LLM call only when every known place of exactly that name is outside the city, and no other
+    # place is named with it: "near KLCC or KFC" goes to the query model, which lists both, and KLCC is left out.
+    outside = outside_named(named) if named else None
+    if outside and not _joined(question, named):
         return Location("outside", outside.name, outside, text)
     # A place the lookup does not know is still a place: the query model reads it, the user is not asked for GPS.
     if phrases and not near_user:
@@ -56,8 +62,30 @@ def resolve_location(question: str) -> Location:
     return Location(text=text)
 
 
+def outside_named(name: str) -> OutsidePlace | None:
+    return outside_place(name) or outside_place(_core(name))
+
+
+# The name is followed by a comma or a join word ("KLCC or KFC"): another place may be named with it.
+def _joined(question: str, name: str) -> bool:
+    joins, size = {",", *(word.casefold() for word in policy("search_point")["join_words"])}, len(name.split())
+    for phrase in place_phrases(near_text(question), commas=True):
+        tokens = re.findall(r",|[^\s,]+", phrase)
+        if words(" ".join(tokens[:size])) == words(name) and len(tokens) > size and tokens[size].casefold() in joins:
+            return True
+    return False
+
+
 def _starts_with(text: str, terms: set[str]) -> bool:
     return any(text == term or text.startswith(term + " ") for term in terms)
+
+
+# "subang jaya city" -> "subang jaya".
+def _core(name: str) -> str:
+    descriptors, tokens = set(policy("gazetteer")["place_descriptors"]), name.split()
+    while len(tokens) > 1 and tokens[-1].casefold() in descriptors:
+        tokens.pop()
+    return " ".join(tokens)
 
 
 def named_place(phrases: list[str]) -> str | None:
@@ -72,12 +100,15 @@ def named_place(phrases: list[str]) -> str | None:
     return None
 
 
-# "offices nearby" or "near a university" is about NearbyPlace kinds (categories.json), not the user's position.
+# "offices nearby" or "how far from the mrt" is about NearbyPlace kinds, not the user's position.
 @lru_cache(maxsize=1)
 def _nearby_kinds() -> re.Pattern:
-    kinds = "|".join(re.escape(kind) for kind in load_vocabulary()["columns"]["nearby_place.kind"]["values"])
+    words = [*load_vocabulary()["columns"]["nearby_place.kind"]["values"],
+             *(word for kind_words in policy("gazetteer")["kind_words"].values() for word in kind_words)]
+    kinds = "|".join(re.escape(word) for word in dict.fromkeys(words))
     return re.compile(rf"\b(?:{kinds})(?:e?s)?\s+(?:nearby|around|close by)\b"
-                      rf"|\b(?:near|around|close to)\s+(?:a|an|the|any)?\s*(?:\w+\s+)?(?:{kinds})", re.IGNORECASE)
+                      rf"|\b(?:near|around|close to|from)\s+(?:a|an|the|any)?\s*(?:\w+\s+)?(?:{kinds})(?:e?s)?\b",
+                      re.IGNORECASE)
 
 
 def _about_nearby_places(normalized: str) -> bool:

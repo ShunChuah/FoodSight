@@ -12,15 +12,13 @@ from ..shared.config import policy
 from ..shared.graph_facts import area_density, rating_range
 from ..shared.neo4j import execute_cypher
 
-# All of PJ in one pass: each area's restaurants, reviews and prices, and the direct competitors among them.
-AREA_MARKET = """
-MATCH (r:Restaurant {counted_as_open: true})-[:LOCATED_IN]->(l:Location)-[:IN_AREA]->(a:Area)
+# Each group's restaurants, reviews and prices, and the direct competitors among them.
+_FIGURES = """
 OPTIONAL MATCH (r)-[:HAS_RATING]->(rt:Rating)
 OPTIONAL MATCH (r)-[:PRICED_AT]->(p:PriceRange)
 OPTIONAL MATCH (r)-[:HAS_PROFILE]->(bp:BusinessProfile)
-WITH a, r, l, rt, p, bp, r.restaurant_id IN $competitor_ids AS rival
-RETURN a.name AS area_name,
-       a.residents AS residents,
+WITH area_name, residents, r, l, rt, p, bp, r.restaurant_id IN $competitor_ids AS rival
+RETURN area_name, residents,
        count(DISTINCT r) AS restaurants,
        sum(coalesce(rt.total_reviews, 0)) AS reviews,
        count(rt.rating_score) AS rated,
@@ -36,13 +34,30 @@ RETURN a.name AS area_name,
                                      sentiments: COLLECT { MATCH (r)-[:HAS_REVIEW]->(v:Review) RETURN v.sentiment }}
                END) AS rivals
 """.strip()
-NEARBY = """
-UNWIND $areas AS area_name
-MATCH (r:Restaurant {counted_as_open: true})-[:LOCATED_IN]->(:Location)-[:IN_AREA]->(:Area {name: area_name})
+# All of PJ in one pass, by area.
+AREA_MARKET = """
+MATCH (r:Restaurant {counted_as_open: true})-[:LOCATED_IN]->(l:Location)-[:IN_AREA]->(a:Area)
+WITH a.name AS area_name, a.residents AS residents, r, l
+""".strip() + "\n" + _FIGURES
+# The open places within $radius_m of each named place, as a group like an area.
+IN_CIRCLE = """
+UNWIND $circles AS circle
+MATCH (r:Restaurant {counted_as_open: true})-[:LOCATED_IN]->(l:Location)
+WHERE point.distance(point({latitude: l.latitude, longitude: l.longitude}),
+                     point({latitude: circle.latitude, longitude: circle.longitude})) <= $radius_m
+""".strip()
+CIRCLE_MARKET = IN_CIRCLE + "\nWITH circle.name AS area_name, null AS residents, r, l\n" + _FIGURES
+CIRCLE_MEMBERS = IN_CIRCLE + "\nRETURN circle.name AS name, collect(r.restaurant_id) AS ids"
+_NEARBY_COUNT = """
 MATCH (r)-[:NEAR]->(np:NearbyPlace)
 WITH area_name, np.kind AS kind, count(DISTINCT np) AS places
 RETURN area_name, collect([kind, places]) AS nearby
 """.strip()
+NEARBY = """
+UNWIND $areas AS area_name
+MATCH (r:Restaurant {counted_as_open: true})-[:LOCATED_IN]->(:Location)-[:IN_AREA]->(:Area {name: area_name})
+""".strip() + "\n" + _NEARBY_COUNT
+CIRCLE_NEARBY = IN_CIRCLE + "\nWITH circle.name AS area_name, r\n" + _NEARBY_COUNT
 
 DIMENSIONS = ("market", "competition", "generators", "residents", "price", "differentiation", "confidence",
               "competitor_strength", "density")
@@ -342,40 +357,82 @@ def _roles(order: list[dict[str, Any]], objective: str, named: bool,
     return picks
 
 
+# The restaurant ids within radius_m of each circle ({name, latitude, longitude}), by name. None when unread.
+def circle_members(circles: list[dict[str, Any]], radius_m: float,
+                   timeout_seconds: float | None = None) -> dict[str, set[Any]] | None:
+    found = execute_cypher(CIRCLE_MEMBERS, {"circles": _plain_circles(circles), "radius_m": radius_m},
+                           timeout_seconds=timeout_seconds, purpose="places around named places")
+    if found.status != "success":
+        return None
+    return {circle["name"]: set(next((row["ids"] for row in found.records if row["name"] == circle["name"]), []))
+            for circle in circles}
+
+
+def _plain_circles(circles: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{key: circle[key] for key in ("name", "latitude", "longitude")} for circle in circles]
+
+
+# Drinks shops and cafes are not a restaurant's rivals, unless they are most of what serves it (a salad bar).
+def _not_rivals(rows: list[dict[str, Any]], intent: dict[str, Any]) -> set[str]:
+    values = settings()
+    if intent.get("meal") is not True or intent.get("category") not in (None, "none"):
+        return set()
+    excluded = set(values["not_restaurant_competitors"])
+    rivals = [place for row in rows for place in row.get("rivals") or [] if place]
+    if not rivals:
+        return set()
+    share = 100 * sum(place.get("kind") in excluded for place in rivals) / len(rivals)
+    return excluded if share <= values["not_restaurant_competitors_max_share"] else set()
+
+
+def _without_rivals(rows: list[dict[str, Any]], kinds: set[str]) -> list[dict[str, Any]]:
+    return [{**row, "rivals": [place for place in row.get("rivals") or [] if place and place.get("kind") not in kinds]}
+            for row in rows] if kinds else rows
+
+
 # The compared areas, best first, each with its role, figures, dimension scores and the PJ benchmark;
-# the competitors to put on the map. None when the graph could not be read.
+# the competitors to put on the map. Given circles (places the user named), the places within radius_m of each are
+# compared instead, with no residents or hotspots, which are only known by area. None when the graph could not be read.
 def study(competitor_ids: list[Any], intent: dict[str, Any], question: str,
-          timeout_seconds: float | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]] | None:
+          timeout_seconds: float | None = None, circles: list[dict[str, Any]] | None = None,
+          radius_m: float | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]] | None:
     values = settings()
     market = execute_cypher(AREA_MARKET, {"competitor_ids": competitor_ids}, timeout_seconds=timeout_seconds,
                             purpose="area market")
     if market.status != "success":
         return None
-    rows = market.records
-    # Drinks shops and cafes are not a restaurant's rivals, unless they are most of what serves it (a salad bar).
-    if intent.get("meal") is True and intent.get("category") in (None, "none"):
-        excluded = set(values["not_restaurant_competitors"])
-        rivals = [place for row in rows for place in row.get("rivals") or [] if place]
-        if rivals and 100 * sum(place.get("kind") in excluded for place in rivals) / len(rivals) \
-                <= values["not_restaurant_competitors_max_share"]:
-            rows = [{**row, "rivals": [place for place in row.get("rivals") or []
-                                       if place and place.get("kind") not in excluded]} for row in rows]
-    named = named_areas(intent.get("areas") or [], [row["area_name"] for row in rows])
-    # Named areas that match nothing never fall back to all of PJ.
-    if intent.get("areas") and not named:
-        return [], []
-    eligible = [row for row in rows if row["area_name"] in named] if named else \
-        [row for row in rows if (row.get("restaurants") or 0) >= values["min_restaurants"]]
+    local = None
+    if circles:
+        found = execute_cypher(CIRCLE_MARKET, {"competitor_ids": competitor_ids, "circles": _plain_circles(circles),
+                                               "radius_m": radius_m}, timeout_seconds=timeout_seconds,
+                               purpose="market around named places")
+        if found.status != "success":
+            return None
+        local = found.records
+    excluded = _not_rivals(market.records, intent)
+    rows = _without_rivals(market.records, excluded)
+    if local is not None:
+        named = [circle["name"] for circle in circles]
+        eligible = [row for row in _without_rivals(local, excluded) if row.get("restaurants")]
+    else:
+        named = named_areas(intent.get("areas") or [], [row["area_name"] for row in rows])
+        # Named areas that match nothing never fall back to all of PJ.
+        if intent.get("areas") and not named:
+            return [], []
+        eligible = [row for row in rows if row["area_name"] in named] if named else \
+            [row for row in rows if (row.get("restaurants") or 0) >= values["min_restaurants"]]
     if not eligible:
         return [], []
     nearby = execute_cypher(NEARBY, {"areas": [row["area_name"] for row in eligible]}, timeout_seconds=timeout_seconds,
-                            purpose="nearby places")
+                            purpose="nearby places") if local is None else \
+        execute_cypher(CIRCLE_NEARBY, {"circles": _plain_circles(circles), "radius_m": radius_m},
+                       timeout_seconds=timeout_seconds, purpose="nearby places")
     around = ({row["area_name"]: dict(row.get("nearby") or []) for row in nearby.records}
               if nearby.status == "success" else {})
     price_position = intent.get("price_position") if intent.get("price_position") in PRICE_POSITIONS else "none"
     tiers = tuple(policy("recommendation")["price_positions"].get(price_position, []))
     areas = [_area(row, around.get(row["area_name"]), tiers) for row in eligible]
-    density = area_density(timeout_seconds=timeout_seconds)
+    density = area_density(timeout_seconds=timeout_seconds) if local is None else None
     for area in areas:
         area["clusters"] = (density or {}).get(area["area_name"])
         area["density_known"] = density is not None
@@ -383,11 +440,13 @@ def study(competitor_ids: list[Any], intent: dict[str, Any], question: str,
 
     objective = intent.get("objective") if intent.get("objective") in OBJECTIVES else "balanced"
     target_price = float(intent["target_price"]) if isinstance(intent.get("target_price"), (int, float))         and intent["target_price"] > 0 else None
-    boosted = {kind for name in intent.get("preferences") or [] for kind in values["preference_nearby"].get(name, [])}
+    boosted = list(dict.fromkeys(
+        [kind for name in intent.get("customer_focus") or [] for kind in values["segment_nearby"].get(name, [])]
+        + [kind for name in intent.get("preferences") or [] for kind in values["preference_nearby"].get(name, [])]))
     weights = _weights(objective, price_position, target_price)
     ratings = rating_range(values["rated_minimum_reviews"], timeout_seconds=timeout_seconds)
     pj = _benchmark(rows)
-    for area, dimensions in zip(areas, _dimensions(areas, price_position, target_price, boosted, objective, ratings,
+    for area, dimensions in zip(areas, _dimensions(areas, price_position, target_price, set(boosted), objective, ratings,
                                                    pj["competitor_share"])):
         area["dimensions"] = {name: round(value, 3) for name, value in dimensions.items() if value is not None}
         area["score"] = _score(dimensions, weights)
@@ -396,9 +455,10 @@ def study(competitor_ids: list[Any], intent: dict[str, Any], question: str,
     # A score is only worth showing when it compares enough areas on enough data.
     show = len(eligible) >= 3 and all(area["dimensions"]["confidence"] >= values["show_score_min_confidence"]
                                       for area, _ in chosen)
-    focus = bool(boosted) or intent.get("customer_focus") is True
+    focus = bool(boosted) or bool(intent.get("customer_focus"))
     picked = [{**area, "role": role, "show_score": show, "pj": pj, "objective": objective, "weights": weights,
-               "areas_scored": len(eligible),
-               "price_position": price_position, "target_price": target_price, "customer_focus": focus}
+               "areas_scored": len(eligible), **({"around_m": radius_m} if circles else {}),
+               "price_position": price_position, "target_price": target_price, "customer_focus": focus,
+               "customer_kinds": boosted}
               for area, role in chosen]
     return picked, [place for area in picked for place in area["main_competitors"]]

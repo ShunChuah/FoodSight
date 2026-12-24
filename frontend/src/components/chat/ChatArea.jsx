@@ -11,6 +11,7 @@ import { prefetchLocation, sendErrorText, submitChatQuery } from "../../services
 import { detailTabs, isGraphPending } from "../../services/detailsPresentation";
 import { hasMapView } from "../../services/mapPresentation";
 import { answerPlaces } from "../../services/mapPlaces";
+import { narrator } from "../../services/narrator";
 import { openReplies, repliesFor } from "../../services/quickReplies";
 import { failureText, questionBefore, withoutRetried } from "../../services/failures";
 import "../../styles/chat.css";
@@ -73,6 +74,8 @@ function ChatArea({
 
   const handleSubmit = async (query) => {
     if (!query.trim() || isSending || submissionInFlight.current) return false;
+    // A new question quiets the voice: an answer read aloud can resume later, and the tour pauses.
+    narrator.interrupt();
     submissionInFlight.current = true;
     setFailedSend(null);
     try {

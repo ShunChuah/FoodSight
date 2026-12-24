@@ -28,6 +28,9 @@ CHAT_LIMIT_PER_DAY = int(os.getenv("CHAT_LIMIT_PER_DAY") or 200)
 # New spoken lines for the map tour one user may have made (lines already saved are free); 0 turns a limit off.
 NARRATION_LIMIT_PER_HOUR = int(os.getenv("NARRATION_LIMIT_PER_HOUR") or 60)
 NARRATION_LIMIT_PER_DAY = int(os.getenv("NARRATION_LIMIT_PER_DAY") or 200)
+# Characters of new answers read aloud one user may have made (about 1,300 an answer); 0 turns a limit off.
+READ_ALOUD_CHARACTERS_PER_HOUR = int(os.getenv("READ_ALOUD_CHARACTERS_PER_HOUR") or 20000)
+READ_ALOUD_CHARACTERS_PER_DAY = int(os.getenv("READ_ALOUD_CHARACTERS_PER_DAY") or 60000)
 
 SMTP_HOST = os.getenv("SMTP_HOST") or "smtp.gmail.com"
 SMTP_PORT = int(os.getenv("SMTP_PORT") or 587)

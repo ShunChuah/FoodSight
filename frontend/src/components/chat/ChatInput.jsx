@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CircleStop, ExternalLink, Mic, Send } from "lucide-react";
 import "../../styles/chat.css";
+import { narrator } from "../../services/narrator";
 import { QUICK_QUERY_COUNT, quickQueries } from "../../../data/quickQueriesTemplate";
 
 const MAX_MESSAGE_CHARACTERS = 1000;
@@ -102,6 +103,7 @@ function ChatInput({
     };
 
     try {
+      narrator.interrupt();  // the mic must not hear the app's own voice
       recognition.start();
       recognitionRef.current = recognition;
       setMicPermissionTooltip("");

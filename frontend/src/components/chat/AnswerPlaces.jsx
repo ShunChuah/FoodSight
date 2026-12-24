@@ -7,7 +7,7 @@ function AnswerPlaces({ places, onOpenPlace }) {
     <ul className="answer-places" aria-label="Places in this answer">
       {places.map((place) => (
         <li key={place.id} className="map-place-card is-inline">
-          <PlaceCardBody place={place} actions={false} onOpen={() => onOpenPlace?.(place.id)} />
+          <PlaceCardBody place={place} onOpen={() => onOpenPlace?.(place.id)} />
         </li>
       ))}
     </ul>

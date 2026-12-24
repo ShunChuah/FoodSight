@@ -1,9 +1,12 @@
 import json
 import logging
+import math
 import re
 from typing import Any
 
 from ...contracts import MapOverlay, QueryPlan
+from ..query_generation.cypher_generation import landmarks, load_vocabulary
+from ..shared.config import policy
 from ..shared.graph_facts import landmark
 from ..shared.messages import response
 from ..shared.neo4j import execute_cypher
@@ -104,8 +107,14 @@ def _whole(boundaries: dict[str, Any]) -> MapOverlay | None:
 
 
 # The areas an answer names (focus) and the other areas it suggests; hotspots only where the answer talks about them.
+# circles: the places the answer studied around ({name, place, latitude, longitude}), each a circle of radius_m.
 def site_overlays(focus: list[str], marks: dict[str, dict[str, Any]], alternatives: list[dict[str, Any]],
-                  timeout_seconds: float | None = None, whole: bool = False, hotspots: bool = True) -> list[MapOverlay]:
+                  timeout_seconds: float | None = None, whole: bool = False, hotspots: bool = True,
+                  circles: list[dict[str, Any]] | None = None, radius_m: float | None = None) -> list[MapOverlay]:
+    if circles:
+        size = {"radius_m": radius_m} if radius_m else {}
+        return _place_circles([(circle["place"], _point(circle.get("latitude"), circle.get("longitude")),
+                                {**marks.get(circle["name"], {}), **size}) for circle in circles])
     boundaries = _area_boundaries(timeout_seconds)
     shapes = [_whole(boundaries) if whole and not focus else None]
     shapes += [_area(name, boundaries, {**marks.get(name, {}), "named": True}) for name in focus]
@@ -139,9 +148,9 @@ def answer_overlays(plan: QueryPlan, rows: list[dict[str, Any]], *, area_filter:
         searched = list(dict.fromkeys(row["area"] for row in rows if isinstance(row.get("area"), str))) \
             if area_filter else []
     clusters = bool(READS_CLUSTERS.search(plan.cypher or ""))
-    centre = _search_centre(plan, rows, timeout_seconds)
+    centres = _search_centres(plan, rows, timeout_seconds)
     # Food clusters across PJ with no ranked area, asked area or search point sit on all of PJ as one region.
-    whole = clusters and not compared and not searched and not area_filter and not centre
+    whole = clusters and not compared and not searched and not area_filter and not centres
     if compared or searched or whole:
         boundaries = _area_boundaries(timeout_seconds)
         found = [_whole(boundaries) if whole else None]
@@ -155,16 +164,61 @@ def answer_overlays(plan: QueryPlan, rows: list[dict[str, Any]], *, area_filter:
         hotspots = cluster_overlay([], timeout_seconds)
         if hotspots:
             overlays.append(hotspots)
-    if centre:
-        overlays.append(centre)
-    return overlays
+    return [*overlays, *centres, *_reference_pins(rows, {overlay.label for overlay in centres})]
 
 
-def _search_centre(plan: QueryPlan, rows: list[dict[str, Any]], timeout_seconds: float | None) -> MapOverlay | None:
+# Each landmark the answer says its places are near (a hospital, an MRT station): a green pin with its name and a
+# circle out to its farthest result listed.
+def _reference_pins(rows: list[dict[str, Any]], shown: set[str]) -> list[MapOverlay]:
+    pins: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        for place in row.get("near_landmarks") or []:
+            point = _point(place.get("latitude"), place.get("longitude"))
+            if point and place.get("name") and place["name"] not in shown:
+                pin = pins.setdefault(place["name"], {"point": point, "farthest": 0})
+                if isinstance(place.get("distance_m"), (int, float)):
+                    pin["farthest"] = max(pin["farthest"], place["distance_m"])
+    step = policy("search_point")["step_m"]
+    return [MapOverlay(f"radius:reference:{index}", "radius", name, pin["point"],
+                       {"reference": True, **({"radius_m": math.ceil(pin["farthest"] / step) * step} if pin["farthest"] else {})})
+            for index, (name, pin) in enumerate(pins.items(), start=1)]
+
+
+# The places named, in green, each with its circle; between two places, one circle halfway and a pin for each.
+def _named_centres(plan: QueryPlan, properties: dict[str, Any]) -> list[MapOverlay]:
+    pins = [(centre["name"], _point(centre.get("latitude"), centre.get("longitude"))) for centre in plan.centres]
+    pins = [(name, point) for name, point in pins if point]
+    if plan.joined == "between":
+        middle = _point(plan.parameters.get("latitude"), plan.parameters.get("longitude"))
+        label = response("search_point.between_label", places=" and ".join(name for name, _ in pins))
+        halfway = [MapOverlay("radius:between", "radius", label, middle, properties)] if middle else []
+        return halfway + _place_circles([(name, point, {}) for name, point in pins])
+    if len(pins) == 1:
+        return [MapOverlay("radius:place", "radius", pins[0][0], pins[0][1], properties)]
+    return _place_circles([(name, point, properties) for name, point in pins])
+
+
+# A green circle for each named place: (name, point, properties).
+def _place_circles(places: list[tuple[str, dict[str, Any] | None, dict[str, Any]]]) -> list[MapOverlay]:
+    return [MapOverlay(f"radius:place:{index}", "radius", name, point, properties)
+            for index, (name, point, properties) in enumerate(places, start=1) if point]
+
+
+def _search_centres(plan: QueryPlan, rows: list[dict[str, Any]], timeout_seconds: float | None) -> list[MapOverlay]:
+    centre = _search_centre(plan, rows, timeout_seconds)
+    return centre if isinstance(centre, list) else [centre] if centre else []
+
+
+def _search_centre(plan: QueryPlan, rows: list[dict[str, Any]],
+                   timeout_seconds: float | None) -> MapOverlay | list[MapOverlay] | None:
     radius = next((plan.parameters[name] for name in RADIUS_PARAMETERS
                    if isinstance(plan.parameters.get(name), (int, float))), None)
     properties = {"radius_m": radius} if radius else {}
-    point = _point(plan.parameters.get("latitude"), plan.parameters.get("longitude"))
+    # The shared position is the centre only when the query measures from it, not for "near Starling Mall".
+    measured = re.search(r"\$latitude\b", plan.cypher or "")
+    point = _point(plan.parameters.get("latitude"), plan.parameters.get("longitude")) if measured else None
+    if point and plan.centres:
+        return _named_centres(plan, properties)
     if point:
         return MapOverlay("radius:user", "radius", "Your location", point, properties)
     anchors = list(dict.fromkeys(row["anchor_id"] for row in rows if row.get("anchor_id") is not None))
@@ -175,8 +229,12 @@ def _search_centre(plan: QueryPlan, rows: list[dict[str, Any]], timeout_seconds:
             if point else None
     # A named landmark ("near 1 Utama"): the one the results are near, the same one the dish search keeps to.
     ids = list(dict.fromkeys(row["restaurant_id"] for row in rows if row.get("restaurant_id") is not None))
-    found = landmark((plan.intent or {}).get("near"), ids, timeout_seconds) if ids else None
+    near = next(iter(landmarks(plan.intent)), {})
+    found = landmark(near, ids, timeout_seconds) if ids else None
     point = _point(found.get("latitude"), found.get("longitude")) if found else None
+    # NEAR links reach as far as the kind's counting radius (categories.json).
+    reach = (load_vocabulary()["columns"]["nearby_place.kind"]["values"].get(near.get("kind")) or {}).get("radius_m")
+    properties = properties or ({"radius_m": reach} if reach and re.search(r":NEAR\b", plan.cypher or "") else {})
     return MapOverlay("radius:landmark", "radius", found["name"], point, properties) if point else None
 
 

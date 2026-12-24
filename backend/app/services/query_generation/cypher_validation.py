@@ -32,7 +32,8 @@ def validate_cypher(
 ) -> tuple[bool, str | None]:
     if not cypher.strip():
         return False, "The generated query was empty."
-    if not re.match(r"^\s*(OPTIONAL\s+)?MATCH\b", cypher, flags=re.IGNORECASE):
+    # A list parameter may be unwound first: it reads nothing.
+    if not re.match(r"^\s*(?:UNWIND\s+\$\w+\s+AS\s+\w+\s+)?(OPTIONAL\s+)?MATCH\b", cypher, flags=re.IGNORECASE):
         return False, "The query must begin with MATCH or OPTIONAL MATCH."
     if not re.search(r"\bRETURN\b", cypher, flags=re.IGNORECASE):
         return False, "The query must contain a RETURN clause."
@@ -117,7 +118,13 @@ def validate_cypher(
             f"({source})-[:{relationship}]->({target})"
             for source, relationship, target in sorted(invalid_patterns)
         )
-        return False, f"Invalid relationship patterns: {rendered}."
+        types = {relationship for _, relationship, _ in invalid_patterns}
+        allowed = ", ".join(dict.fromkeys(
+            f"({item.source})-[:{item.type}]->({item.target})"
+            for item in schema.relationships if item.type in types
+        ))
+        return False, (f"Invalid relationship patterns: {rendered}. The graph has only {allowed}: "
+                       "start each one from a node with that label.")
 
     unknown_properties = []
     property_accesses = re.findall(
@@ -152,7 +159,7 @@ def validate_cypher(
             "column naming its group: WITH tier, collect(r)[0..1] AS picks UNWIND picks AS r "
             "RETURN r.restaurant_id AS restaurant_id, tier.",
         )
-    if _searches_text_for_a_word(cypher, variable_labels):
+    if searched_words(cypher):
         return False, STAND_IN_SEARCH
     doubled = _one_node_two_names(cypher, variable_labels)
     if doubled:
@@ -171,20 +178,49 @@ STAND_IN_SEARCH = (
     "Do not search restaurant names or review text for a written word: that stands in for information the graph does "
     "not record (an award, a guide, a feature) and finds nothing. A place or dish the user names goes in a parameter "
     "($name_words, $places, $dish).")
-TEXT_MATCH = r"\s*(?:CONTAINS|STARTS\s+WITH|ENDS\s+WITH|=~)\s*'[^']"
+WRITTEN_NAME = ("{words} is written into the query, but restaurant names in the graph contain it, so it is the user's "
+                "value: a named place goes in $name_words (several in $places) and a dish in $dish.")
+TEXT_PROPERTIES = {"Restaurant": "name|brand", "Review": "text"}
+QUOTED = re.compile(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"")
+BOUNDARY = re.compile(r"\b(?:OPTIONAL\s+MATCH|MATCH|WITH|UNWIND|RETURN|WHERE|DISTINCT|AND|OR|XOR|NOT|WHEN|THEN|ELSE)\b",
+                      flags=re.IGNORECASE)
+WORD_MATCH = re.compile(r"(?:CONTAINS|STARTS\s+WITH|ENDS\s+WITH|=~)\s*'([^']+)'", flags=re.IGNORECASE)
 
 
-# Free text matched against a word written into the query ("michelin"): a stand-in for a fact the graph lacks.
-def _searches_text_for_a_word(cypher: str, variable_labels: dict[str, str]) -> bool:
-    for variable, label in variable_labels.items():
-        v = re.escape(variable)
-        if label == "Restaurant" and re.search(rf"\b{v}\.(?:name|brand)\s*(?:,\s*''\s*)?\)*{TEXT_MATCH}", cypher,
-                                               flags=re.IGNORECASE):
-            return True
-        if label == "Review" and re.search(rf"\b{v}\.text\b", cypher) and re.search(TEXT_MATCH, cypher,
-                                                                                  flags=re.IGNORECASE):
-            return True
-    return False
+def searched_words(cypher: str) -> list[str]:
+    labels = dict(re.findall(r"\(\s*([A-Za-z_]\w*)\s*:\s*([A-Za-z_]\w*)", cypher))
+    text = [rf"\b{re.escape(variable)}\.(?:{TEXT_PROPERTIES[label]})\b" for variable, label in labels.items()
+            if label in TEXT_PROPERTIES]
+    if not text:
+        return []
+    blank = QUOTED.sub(lambda quoted: quoted[0][0] + " " * (len(quoted[0]) - 2) + quoted[0][-1], cypher)
+    depths = _depths(blank)
+    starts = {found.end(): depths[found.start()] for found in BOUNDARY.finditer(blank)}
+    made = [(name[1], _before(blank, depths, starts, name.start())) for name in
+            re.finditer(r"\bAS\s+(\w+)", blank, flags=re.IGNORECASE)]
+    made += [(item[1], item[2]) for item in re.finditer(r"\b(\w+)\s+IN\s+(\w+)\b", blank, flags=re.IGNORECASE)]
+    while new := {rf"(?<![\w.]){re.escape(name)}\b" for name, expression in made
+                  if rf"(?<![\w.]){re.escape(name)}\b" not in text and re.search("|".join(text), expression)}:
+        text += new
+    return [cypher[found.start(1):found.end(1)] for found in WORD_MATCH.finditer(blank)
+            if re.search("|".join(text), _before(blank, depths, starts, found.start()))]
+
+
+def _depths(text: str) -> list[int]:
+    depth, depths = 0, []
+    for character in text:
+        depth -= character in ")]}"
+        depths.append(depth)
+        depth += character in "([{"
+    return depths
+
+
+def _before(text: str, depths: list[int], starts: dict[int, int], end: int) -> str:
+    level, start = depths[end], end
+    while start > 0 and depths[start - 1] >= level and starts.get(start) != level \
+            and not (text[start - 1] == "," and depths[start - 1] == level):
+        start -= 1
+    return text[start:end]
 
 
 # "f.name IN [parking...]" and later "'Good for Children' IN [f.name]" ask one node to have two names at once.
@@ -255,7 +291,7 @@ def _top_level_items(clause: str) -> list[str]:
 
 
 def _is_safe_read_query(cypher: str) -> bool:
-    normalized = re.sub(r"\s+", " ", cypher).upper()
+    normalized = re.sub(r"^UNWIND \$\w+ AS \w+ ", "", re.sub(r"\s+", " ", cypher.strip()).upper())
     return (
         bool(normalized.startswith(("MATCH ", "OPTIONAL MATCH ")))
         and "CYPHER |" not in normalized

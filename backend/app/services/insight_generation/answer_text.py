@@ -5,12 +5,13 @@ TIER_WORDS = {"budget": "budget", "mid": "mid-range", "upscale": "upscale", "lux
 
 
 TECHNICAL_WORDS = re.compile(
-    r"\b(?:graph|vocabular\w*|schema|cypher|node|field|column)s?\b|\b[A-Z]\w+\.\w+\b|\$\w+"
+    r"\b(?:graph|vocabular\w*|schema|cypher|node|field|column)s?\b|\b[A-Z]\w+\.[A-Z_]\w*\b|\$\w+"
     r"|\b[a-z]+_[a-z_]+\b",
     re.IGNORECASE)
 SEARCH_MECHANICS = re.compile(
     r"\b(?:pattern|fuzzy|amenity_type|section(?: code)?|area names?|as the area|starting with|"
-    r"radius you|filters?|quer(?:y|ied)|database|dataset|operational|status|results?|returned|required|"
+    r"radius you|filters?|quer(?:y|ied)|database|dataset|operational|(?:business|operating) status|results?|"
+    r"returned|required|"
     r"search(?:ed|ing)?|no area filter|whole city|treated|(?:options|info|information) (?:I|we) have|"
     r"I (?:picked|chose|selected|pulled|included|highlighted|focused on))\b", re.IGNORECASE)
 
@@ -26,9 +27,29 @@ def clean_opening(text: str, fallback: str | None = None) -> str:
     if match:
         rest = text[match.end():].lstrip()
         text = rest[:1].upper() + rest[1:] if rest else text
-    if fallback is not None and (SEARCH_MECHANICS.search(text) or TECHNICAL_WORDS.search(text)):
-        return fallback
-    return text
+    if fallback is None:
+        return text
+    kept = [sentence for sentence in re.split(r"(?<=[.!?])\s+", text.strip())
+            if not (SEARCH_MECHANICS.search(sentence) or TECHNICAL_WORDS.search(sentence))]
+    return " ".join(kept) or fallback
+
+
+LAID_OUT = re.compile(r"[-*|#>]|\d+\.\s")
+
+
+# The note and the opening share one paragraph; a list or table stays apart, and the note's question ends the answer.
+def lead_with(note: str | None, text: str | None) -> str | None:
+    if not note or not text:
+        return note or text
+    said = re.split(r"(?<=[.!?])\s+", note.strip())
+    ask = said.pop() if said[-1].endswith("?") else ""
+    note = " ".join(said)
+    first, gap, rest = text.partition("\n\n")
+    if LAID_OUT.match(first.lstrip()):
+        text = f"{note}\n\n{text}" if note else text
+    else:
+        text = " ".join(part for part in (note, first.strip()) if part) + gap + rest
+    return text if not ask else f"{text}\n\n{ask}" if "\n\n" in text else f"{text} {ask}"
 
 
 def _and(items: list[str]) -> str:
@@ -52,6 +73,12 @@ def area_label(area: Any) -> Any:
     code, first = match[1], match[2].split(",")[0].strip()
     # A neighbourhood that only repeats the code ("Seksyen 16 (Seksyen 16 (Petaling Jaya))") adds nothing.
     return code if first.casefold().startswith(code.casefold()) else f"{code} ({first})"
+
+
+# At the start of a heading or table cell ("The 1 km around The Curve").
+def area_title(area: Any) -> Any:
+    label = area_label(area)
+    return label[:1].upper() + label[1:] if isinstance(label, str) else label
 
 
 def _without_technical(text: str, fallback: str) -> str:

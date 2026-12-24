@@ -1,5 +1,5 @@
 {
-  "description": "Map context layers from the stakeholder's OpenStreetMap service.",
+  "description": "Map context layers from the stakeholder's OpenStreetMap service. about: the kinds of place (nearby_place.kind, a map place type or a facility.category) an answer can be about; a layer whose kind the answer is about starts on.",
   "service": "https://gis.afedholdings.com/server/rest/services/OSM/MapServer",
   "field": "fclass",
   "name_field": "name",
@@ -16,10 +16,17 @@
     },
     {
       "id": "car_parks", "title": "Car parks", "layer": 13, "maps": "all", "minScale": 25000, "geometry": "polygon", "opacity": 0.8,
+      "about": ["parking"],
       "classes": [{ "value": "parking", "label": "Car parks", "item": "Car park", "color": "#0ea5e9", "icon": { "osm": "amenity=parking" } }]
     },
     {
+      "id": "petrol", "title": "Petrol stations", "layer": 13, "maps": "all", "minScale": 50000, "geometry": "polygon", "opacity": 0.9,
+      "about": ["petrol station"],
+      "classes": [{ "value": "fuel", "label": "Petrol stations", "item": "Petrol station", "color": "#be185d", "icon": { "osm": "amenity=fuel" } }]
+    },
+    {
       "id": "rail", "title": "Train stations", "layer": 12, "maps": "all", "geometry": "polygon", "opacity": 0.9,
+      "about": ["station"],
       "classes": [{ "value": "railway_station", "label": "Train stations", "item": "Train station", "color": "#0f766e", "icon": { "lucide": "train-front" } }]
     },
     {

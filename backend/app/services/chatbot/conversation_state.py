@@ -14,7 +14,9 @@ LITERAL = r"'((?:[^'\\]|\\.)*)'"
 VALUE = rf"(?:{LITERAL}|\[([^\]]*)\]|\$(\w+))"
 
 
-def search_state(plan: QueryPlan, rows: list[dict[str, Any]], place: str | None = None) -> dict:
+# near: the places the search measured from, kept for follow-ups that name no place.
+def search_state(plan: QueryPlan, rows: list[dict[str, Any]], place: str | None = None,
+                 near: list[dict] | None = None) -> dict:
     places = [{"restaurant_id": row["restaurant_id"], "name": row["restaurant_name"], "area": row.get("area")}
               for row in rows if row.get("restaurant_id") is not None and row.get("restaurant_name")]
     state = {
@@ -22,6 +24,7 @@ def search_state(plan: QueryPlan, rows: list[dict[str, Any]], place: str | None 
         "business": plan.business,
         "filters": query_filters(plan.cypher, plan.parameters),
         "area": _area(plan, rows) or place,
+        "near": near,
         "places_named": [" ".join(words) for words in named_places(plan)],
         "shown": places[:MAX_SHOWN],
         "areas_shown": [row["area_name"] for row in rows if row.get("area_name") and not places][:MAX_SHOWN],
@@ -29,6 +32,17 @@ def search_state(plan: QueryPlan, rows: list[dict[str, Any]], place: str | None 
         if rows and not places else [],
     }
     return {key: value for key, value in state.items() if value not in (None, [], {})}
+
+
+# Remembers the filters that emptied a search, so a follow-up drops them.
+def after_empty(state: dict | None, plan: QueryPlan) -> dict | None:
+    if not state or state.get("version") != STATE_VERSION:
+        return None
+    kept = state.get("filters") or {}
+    added = {column: [value for value in values if value not in kept.get(column, [])]
+             for column, values in query_filters(plan.cypher, plan.parameters).items()}
+    added = {column: values for column, values in added.items() if values}
+    return {**state, "found_nothing": added} if added else None
 
 
 def shown_places(state: dict | None) -> tuple[str, ...]:
@@ -53,6 +67,10 @@ def state_prompt(state: dict | None) -> str:
              f"- Asked as: {'a business owner or analyst' if state.get('business') else 'a diner'}"]
     for column, values in (state.get("filters") or {}).items():
         lines.append(f"- {column}: {', '.join(values)}")
+    if state.get("found_nothing"):
+        lines.append("- Not kept, as adding it last turn found no place: " + "; ".join(
+            f"{column}: {', '.join(values)}" for column, values in state["found_nothing"].items())
+            + ". Add it again only if the latest question asks for it again or to search wider for it.")
     if state.get("area"):
         lines.append(f"- Area: {state['area']}")
     if state.get("places_named"):

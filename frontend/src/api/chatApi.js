@@ -95,8 +95,8 @@ export async function fetchTourScript(chatId, messageId, steps) {
 }
 
 // The map tour's spoken line as MP3; the server makes it once and keeps it.
-export async function fetchNarration(text) {
-  const response = await api.post("/narration", { text }, { responseType: "blob", timeout: 25000 });
+export async function fetchNarration(text, purpose = "tour") {
+  const response = await api.post("/narration", { text, purpose }, { responseType: "blob", timeout: 25000 });
   return response.data;
 }
 

@@ -74,13 +74,15 @@
       }
     },
     {
-      "question": "Cafes near Village Park Restaurant",
-      "cypher": "MATCH (t:Restaurant)\nOPTIONAL MATCH (t)-[:LOCATED_IN]->(:Location)-[:IN_AREA]->(ta:Area)\nWITH t, toLower(t.name + ' ' + coalesce(ta.name, '')) AS label\nWHERE all(word IN $name_words WHERE label CONTAINS word)\nMATCH (t)-[:LOCATED_IN]->(tl:Location)\nMATCH (r:Restaurant {counted_as_open: true, amenity_type: 'cafe'})-[:LOCATED_IN]->(l:Location)\nWHERE r <> t\nWITH t, r, point.distance(point({latitude: l.latitude, longitude: l.longitude}),\n                          point({latitude: tl.latitude, longitude: tl.longitude})) AS distance_m\nWHERE distance_m <= $default_radius_m\nRETURN r.restaurant_id AS restaurant_id, round(distance_m) AS distance_m,\n       t.restaurant_id AS anchor_id, t.name AS near_place\nORDER BY distance_m\nLIMIT 5",
-      "parameters": {
-        "name_words": [
-          "village",
-          "park"
-        ]
+      "question": "Cafes near Village Park Restaurant or Paradigm Mall",
+      "cypher": "MATCH (r:Restaurant {counted_as_open: true, amenity_type: 'cafe'})-[:LOCATED_IN]->(l:Location)\nWITH r, point.distance(point({latitude: l.latitude, longitude: l.longitude}),\n                       point({latitude: $latitude, longitude: $longitude})) AS distance_m\nWHERE distance_m <= $default_radius_m\nRETURN r.restaurant_id AS restaurant_id, round(distance_m) AS distance_m\nORDER BY distance_m\nLIMIT 5",
+      "parameters": {},
+      "intent": {
+        "near": [
+          {"name": "Village Park Restaurant", "kind": "restaurant", "which": "named"},
+          {"name": "Paradigm Mall", "kind": "mall", "which": "named"}
+        ],
+        "places_joined": "any"
       }
     },
     {
@@ -89,14 +91,13 @@
       "parameters": {}
     },
     {
-      "question": "Lunch near Paradigm Mall",
-      "cypher": "MATCH (r:Restaurant {counted_as_open: true})-[n:NEAR]->(np:NearbyPlace {kind: 'mall'})\nWHERE toLower(np.name) CONTAINS toLower($place)\nWITH r, min(n.distance_m) AS nearest, collect(np.name)[0] AS near_place\nRETURN r.restaurant_id AS restaurant_id, near_place, round(nearest) AS distance_m\nORDER BY distance_m\nLIMIT 5",
-      "parameters": {
-        "place": "paradigm mall"
-      },
+      "question": "Lunch near a mall",
+      "cypher": "MATCH (r:Restaurant {counted_as_open: true})-[n:NEAR]->(np:NearbyPlace {kind: 'mall'})\nWITH r, min(n.distance_m) AS nearest, collect(np.name)[0] AS near_place\nRETURN r.restaurant_id AS restaurant_id, near_place, round(nearest) AS distance_m\nORDER BY distance_m\nLIMIT 5",
+      "parameters": {},
       "intent": {
         "meal": true,
-        "time": "later"
+        "time": "later",
+        "near": [{"name": "mall", "kind": "mall", "which": "any"}]
       }
     },
     {

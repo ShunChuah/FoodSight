@@ -20,25 +20,33 @@ class RateLimiter:
         self.limits = tuple((count, seconds) for count, seconds in limits if count > 0)
         self.window = max((seconds for _, seconds in self.limits), default=0)
         self.clock = clock
-        self._hits: dict[str, deque[float]] = {}
+        self._hits: dict[str, deque[tuple[float, int]]] = {}
         self._lock = threading.Lock()
 
-    # Counts the request and returns 0, or returns the whole seconds to wait without counting it.
-    def hit(self, key: str) -> int:
+    # Counts the request (as cost units, such as characters) and returns 0, or returns the whole seconds to wait
+    # without counting it.
+    def hit(self, key: str, cost: int = 1) -> int:
         now = self.clock()
         with self._lock:
             hits = self._hits.setdefault(key, deque())
-            while hits and hits[0] <= now - self.window:
+            while hits and hits[0][0] <= now - self.window:
                 hits.popleft()
             wait = 0.0
             for count, seconds in self.limits:
-                recent = [moment for moment in hits if moment > now - seconds]
-                if len(recent) >= count:
-                    # A slot frees up when the oldest request that still counts leaves the window.
-                    wait = max(wait, recent[-count] + seconds - now)
+                recent = [(moment, used) for moment, used in hits if moment > now - seconds]
+                over = sum(used for _, used in recent) + cost - count
+                # Room frees up as the oldest requests that still count leave the window.
+                for moment, used in recent:
+                    if over <= 0:
+                        break
+                    over -= used
+                    if over <= 0:
+                        wait = max(wait, moment + seconds - now)
+                if over > 0:  # more than the whole limit at once
+                    wait = max(wait, seconds)
             if wait > 0:
                 return max(1, math.ceil(wait))
-            hits.append(now)
+            hits.append((now, cost))
             return 0
 
 

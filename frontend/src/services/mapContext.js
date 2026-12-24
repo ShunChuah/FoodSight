@@ -56,10 +56,12 @@ export function contextName(layer, attributes) {
   return layer.classes.find((item) => item.value === attributes?.[config.field])?.item ?? null;
 }
 
-const contextGroup = (layer) => ({ id: layer.id, label: layer.title, startsOff: true });
+// A layer starts on when the answer is about one of its kinds of place (mapContext.json "about").
+const contextGroup = (layer, about = []) => ({ id: layer.id, label: layer.title,
+  startsOff: !(layer.about ?? []).some((kind) => about.includes(kind)) });
 
-export const CONTEXT_GROUPS = CONTEXT_LAYERS.map(contextGroup);
+export const CONTEXT_GROUPS = CONTEXT_LAYERS.map((layer) => contextGroup(layer));
 
-export function contextGroups({ areas, places }) {
-  return CONTEXT_LAYERS.filter((layer) => areas || (places && layer.maps === "all")).map(contextGroup);
+export function contextGroups({ areas, places, about = [] }) {
+  return CONTEXT_LAYERS.filter((layer) => areas || (places && layer.maps === "all")).map((layer) => contextGroup(layer, about));
 }

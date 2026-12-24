@@ -75,9 +75,16 @@ def _validate(data: dict) -> None:
             raise ValueError(f"gazetteer.{key} must be a positive integer")
     if not all(isinstance(kind, str) and _names(kind_words) for kind, kind_words in gazetteer["kind_words"].items()):
         raise ValueError("gazetteer.kind_words must list words for each kind")
+    if not _names(gazetteer["settlement_words"]):
+        raise ValueError("gazetteer.settlement_words must list words")
     cutoff = gazetteer["fuzzy_cutoff"]
     if isinstance(cutoff, bool) or not isinstance(cutoff, (int, float)) or not 0 < cutoff < 1:
         raise ValueError("gazetteer.fuzzy_cutoff must be between 0 and 1")
+    point = settings["search_point"]
+    if not all(_names(point[key]) for key in ("area_kinds", "join_words")):
+        raise ValueError("search_point.area_kinds and join_words must list words")
+    if not all(_positive_int(point[key]) for key in ("radius_meters", "same_spot_m", "between_extra_m")):
+        raise ValueError("search_point.radius_meters, same_spot_m and between_extra_m must be positive whole numbers")
 
     alternatives = settings["alternatives"]
     if not isinstance(alternatives["enabled"], bool):

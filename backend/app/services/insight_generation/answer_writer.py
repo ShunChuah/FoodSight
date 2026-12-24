@@ -9,16 +9,17 @@ from ..shared.config import policy
 from ..shared.diagnostics import kg_debug, log_timing, note_turn
 from ..shared.progress import TurnCancelled
 from ..shared.messages import response
+from . import ledger
 from .analysis_answer import _analysis
-from .answer_checks import _checked_payload, _numbers, asked_dish, dish_note, supported_claims
+from .answer_checks import _checked_payload, _numbers, supported_claims
 from .answer_evidence import _restaurant_evidence, asked_day
 from .answer_model import _model_answer
-from .answer_prompts import ANSWER_INSTRUCTIONS, CARD_FORMAT, COMPARE_FORMAT, LIST_FORMAT, NOTE_SHOWN
-from .answer_text import _earlier_chat, _without_markers
-from .graph_query import few_area_matches, is_the_named_place, named_places
+from .answer_prompts import ANSWER_INSTRUCTIONS, CARD_FORMAT, COMPARE_FORMAT, LIST_FORMAT, NOT_CONFIRMED, NOTE_SHOWN
+from .answer_text import _earlier_chat, _without_markers, lead_with
+from .graph_query import few_area_matches, is_the_named_place, named_places, wish_unmet_in_area
 from .mix_answer import mix_answer
 from .opening_hours import weekday_today
-from .restaurant_answer import _brand_branches, _render_model_answer, _restaurant_fallback
+from .restaurant_answer import _brand_branches, _render_model_answer, _restaurant_fallback, brand_view
 
 
 def generate_answer(
@@ -109,10 +110,17 @@ def _answer(user_query: str, retrieval: RetrievalResult, conversation_context: s
         status = "unsupported" if retrieval.status == "unsupported" else "fallback"
         return AnswerResult(status=status, text=retrieval.message or response("errors.retrieval"))
 
-    note = retrieval.message
-    rows = retrieval.records
+    rows = [brand_view(row) for row in retrieval.records]
     layout = answer_layout(retrieval)
     note_turn(layout=layout)
+    if layout == "compare":
+        rows = _brand_branches(rows, named_places(retrieval.query_plan))
+    # A card or an analysis describes its places in full, so only what the whole search lacks is said up front.
+    needs = retrieval.needs if layout in ("list", "compare") else tuple(
+        need for need in retrieval.needs if not need.per_place)
+    plan, dish_elsewhere = retrieval.query_plan, retrieval.dish_elsewhere and any(need.kind == "dish" for need in needs)
+    wider = not dish_elsewhere and wish_unmet_in_area(plan, retrieval.records, needs)
+    note = lead_with(retrieval.message, ledger.opening(needs, rows, wider, dish_elsewhere))
     if layout == "mix":
         return mix_answer(user_query, rows, note, conversation_context, deadline, on_answer,
                           business=retrieval.query_plan.business, places=answer_places(rows, layout))
@@ -122,28 +130,21 @@ def _answer(user_query: str, retrieval: RetrievalResult, conversation_context: s
                          counted=retrieval.query_plan.cypher if layout in ("groups", "reviews") else "",
                          places=answer_places(rows, layout))
     card = layout == "card"
-    if layout == "compare":
-        rows = _brand_branches(rows, named_places(retrieval.query_plan))
-    dish = None if card else asked_dish(user_query, retrieval.query_plan.parameters)
-    unconfirmed = dish_note(rows, dish) if dish else None
-    if unconfirmed:
-        note = f"{note}\n\n{unconfirmed}" if note else unconfirmed
-    intent = retrieval.query_plan.intent
-    evidence = _restaurant_evidence(rows, card, day=asked_day(intent))
+    unmet = ledger.unmet(rows, needs)
+    evidence = _restaurant_evidence(rows, card, day=asked_day(plan.intent), asked_for=ledger.evidence(rows, needs))
     places = answer_places(rows, layout)
     fallback = _restaurant_fallback(rows, card, user_query, compare=layout == "compare")
     if note:
-        fallback = f"{note}\n\n{fallback}"
+        fallback = lead_with(note, fallback)
 
     context = _earlier_chat(conversation_context)
     if card:
         context += f"Today is {weekday_today().capitalize()}.\n\n"
     compare = layout == "compare"
-    if few_area_matches(retrieval.query_plan, rows):
+    if few_area_matches(plan, rows) and not wider and not dish_elsewhere:
         context += (f"Only {len(rows)} place{'s' if len(rows) > 1 else ''} in the area the user asked about "
                     "match. In the conclusion, say so in a few words and offer to look across Petaling Jaya.\n\n")
-    if note:
-        context += NOTE_SHOWN.format(note=note) + "\n\n"
+    context += (NOTE_SHOWN.format(note=note) if note else NOT_CONFIRMED) + "\n\n"
     prompt = context + f"Latest question: {user_query}\n\nEvidence:\n" + "\n".join(
         f"[R{index}] {json.dumps(item, ensure_ascii=False, default=str)}" for index, item in enumerate(evidence, 1))
     output_format = CARD_FORMAT if card else COMPARE_FORMAT if compare else LIST_FORMAT
@@ -152,10 +153,10 @@ def _answer(user_query: str, retrieval: RetrievalResult, conversation_context: s
         answer = _model_answer(
             prompt, ANSWER_INSTRUCTIONS + "\n\n" + output_format, deadline,
             lambda payload: _render_model_answer(
-                supported_claims(_checked_payload(_with_opening(payload), known), rows, dish),
+                supported_claims(_checked_payload(_with_opening(payload), known), rows, unmet),
                 rows, card, user_query, compare, note=note or ""),
             lambda payload: _render_model_answer(
-                supported_claims(_checked_payload(_with_opening(payload), known, streaming=True), rows, dish),
+                supported_claims(_checked_payload(_with_opening(payload), known, streaming=True), rows, unmet),
                 rows if card else _described_rows(payload, rows), card, user_query, compare, note=note or ""),
             note, on_answer)
         if answer is None:
@@ -169,5 +170,5 @@ def _answer(user_query: str, retrieval: RetrievalResult, conversation_context: s
         kg_debug("Answer used the written-out fallback", {"reason": f"{type(exc).__name__}: {exc}"})
         return AnswerResult(status="fallback", text=fallback, places=places)
     answer = _without_markers(answer)
-    return AnswerResult(status="success", text=f"{note}\n\n{answer}" if note else answer, used_llm=True,
+    return AnswerResult(status="success", text=lead_with(note, answer), used_llm=True,
                         places=places)

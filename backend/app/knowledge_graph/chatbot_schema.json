@@ -240,6 +240,14 @@
           "type": "STRING",
           "description": "Only for kind 'station'.",
           "vocabulary": "nearby_context.station_type"
+        },
+        "latitude": {
+          "type": "FLOAT",
+          "description": "WGS84 degrees"
+        },
+        "longitude": {
+          "type": "FLOAT",
+          "description": "WGS84 degrees"
         }
       }
     },
@@ -307,7 +315,7 @@
     },
     "NEAR": {
       "cardinality": "0 or more",
-      "description": "An office, school, university, hospital, mall or hotel counted near the restaurant, with distance_m: straight-line metres between the two pins."
+      "description": "An office, school, university, hospital, mall or hotel within its kind's distance of the restaurant (nearby_place.kind), with distance_m: straight-line metres between the two pins. Farther from a named place than that: measure from the place's latitude and longitude instead."
     },
     "NEAREST_STATION": {
       "cardinality": "exactly 1",
@@ -327,7 +335,7 @@
     "dessert shop": "MATCH (r)-[:HAS_PROFILE]->(bp:BusinessProfile) WHERE bp.restaurant_type = 'dessert_shop' OR r.amenity_type = 'ice_cream'",
     "market share": "round(100.0 * restaurants of one kind / all active restaurants in the same area, 1)",
     "chain / independent": "r.brand IS NOT NULL (an outlet of a brand with branches) / r.brand IS NULL",
-    "near a school, university, hospital, mall, hotel or office": "(r)-[n:NEAR]->(np:NearbyPlace {kind: '...'}) with n.distance_m, or the counts on NearbyContext",
+    "near any school, university, hospital, mall, hotel or office": "(r)-[n:NEAR]->(np:NearbyPlace {kind: '...'}) with n.distance_m, or the counts on NearbyContext; a named one is searched around $latitude and $longitude",
     "food hub or food cluster": "(c:Cluster) ranked by c.restaurant_count, or by c.density_score for the densest or most packed; (c)-[:SPANS]->(a:Area) gives the sections it reaches"
   },
   "query_expansions": {

@@ -508,7 +508,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .processing-icon.is-current {
+  .processing-icon.is-current,
+  .speak-action .is-spinning {
     animation: none;
   }
 }
@@ -655,6 +656,10 @@
 .speak-action:focus,
 .speak-action.selected {
   box-shadow: inset 0 0 0 1px currentColor;
+}
+
+.speak-action .is-spinning {
+  animation: processing-spin 0.9s linear infinite;
 }
 
 .speech-notice {

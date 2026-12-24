@@ -87,18 +87,15 @@ function Actions({ place }) {
   </div>;
 }
 
-export function PlaceCardBody({ place, onOpen, actions = true }) {
-  return <>
-    <button type="button" className="map-place-card-main" onClick={onOpen}>
-      <PlaceTile place={place} />
-      <span className="map-place-text">
-        <strong title={place.label}>{place.label}</strong>
-        <PlaceLines place={place} />
-        <Status place={place} />
-      </span>
-    </button>
-    {actions && <Actions place={place} />}
-  </>;
+export function PlaceCardBody({ place, onOpen }) {
+  return <button type="button" className="map-place-card-main" onClick={onOpen}>
+    <PlaceTile place={place} />
+    <span className="map-place-text">
+      <strong title={place.label}>{place.label}</strong>
+      <PlaceLines place={place} />
+      <Status place={place} />
+    </span>
+  </button>;
 }
 
 // Shown while the pointer is on a marker: only what decides whether to look closer.

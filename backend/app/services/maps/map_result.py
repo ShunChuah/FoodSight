@@ -14,7 +14,7 @@ MAP_PROPERTY_FIELDS = (
 
 
 def build_map_result(records: list[dict[str, Any]], overlays: list[MapOverlay] | tuple = (),
-                     overlay_failed: bool = False, tour: MapTour = "picks") -> MapResult:
+                     overlay_failed: bool = False, tour: MapTour = "picks", context: tuple[str, ...] = ()) -> MapResult:
     if not records and not overlays:
         return MapResult(status="empty")
     features, seen, missing_coordinates = [], set(), False
@@ -49,6 +49,7 @@ def build_map_result(records: list[dict[str, Any]], overlays: list[MapOverlay] |
         center=MapPoint(latitude=sum(latitudes) / len(latitudes), longitude=sum(longitudes) / len(longitudes)),
         bounds=MapBounds(south=min(latitudes), west=min(longitudes), north=max(latitudes), east=max(longitudes)),
         tour=tour,
+        context=tuple(context),
     )
 
 

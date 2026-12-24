@@ -1,5 +1,6 @@
 import { useEffect, useId, useSyncExternalStore } from "react";
-import { answerSpeech, answerToSpeechText, UNSUPPORTED_SPEECH } from "../services/answerSpeech";
+import { answerToSpeechText, UNSUPPORTED_SPEECH } from "../services/answerSpeech";
+import { answerSpeech } from "../services/narrator";
 
 export default function useAnswerSpeech(answer) {
   const answerId = useId();

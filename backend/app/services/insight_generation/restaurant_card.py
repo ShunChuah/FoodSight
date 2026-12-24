@@ -3,7 +3,7 @@ from typing import Any
 
 from ..query_generation.cypher_generation import load_vocabulary
 from .answer_text import _and, area_label
-from .presentation import distance_label, hours_label, money_label
+from .presentation import distance_phrase, hours_label, money_label
 
 
 def _heading(row: dict[str, Any]) -> str:
@@ -79,7 +79,7 @@ def _card_facts(row: dict[str, Any]) -> list[tuple[str | None, str, str | None, 
         ("Location and contact", "Address", "Address", clean_address(row.get("address"))),
         ("Location and contact", "Nearest station", "Nearest station", row.get("nearest_station")),
         ("Location and contact", "Distance", "Distance",
-         f"about {distance_label(row['distance_m'])} away" if distance_label(row.get("distance_m")) else None),
+         distance_phrase(row)),
         ("Location and contact", "Phone", "Phone", row.get("phone")),
         ("Location and contact", "Website", "Website", row.get("website")),
     ]

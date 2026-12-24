@@ -6,12 +6,14 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
-from ..query_generation.cypher_generation import PRICE_POSITIONS, load_vocabulary
+from ..query_generation.cypher_generation import DEFAULT_MIN_REVIEWS, PRICE_POSITIONS, load_vocabulary
 from ..shared.config import policy
+from ..shared.messages import response
 from ..shared.neo4j import execute_cypher
+from .opening_hours import WEEKDAYS, _yesterday, closes_at, hours_on, now_local, on_day, open_now
 from .presentation import money_label, time_label
 
-RANKINGS = ("relevance", "popularity", "rating", "price", "distance")
+RANKINGS = ("relevance", "popularity", "rating", "price", "distance", "closing")
 FALLBACK_PRIOR = 4.2
 PJ_RATING = "MATCH (:Restaurant {counted_as_open: true})-[:HAS_RATING]->(rt:Rating) RETURN avg(rt.rating_score) AS mean"
 
@@ -22,15 +24,22 @@ class Intent:
     types: tuple[str, ...] = ()
     venues: tuple[str, ...] = ()
     related: tuple[str, ...] = ()
+    # Each value with how directly it shows the wish (1: the wish itself).
     ambiance: tuple[tuple[str, float], ...] = ()
-    segments: tuple[str, ...] = ()
-    facilities: tuple[str, ...] = ()
+    segments: tuple[tuple[str, float], ...] = ()
+    facilities: tuple[tuple[str, float], ...] = ()
     opens_by: int | None = None
+    # Minutes of the day the place must be open at for the meal asked.
+    open_at: tuple[int, ...] = ()
+    meal_name: str | None = None
+    day: str | None = None
     # The price bands (0 budget ... 3 luxury) the user asked for without a number; () when price was not asked.
     price_bands: tuple[int, ...] = ()
     ranking: str = "relevance"
     # Tags that work against the request.
     conflicts: tuple[str, ...] = ()
+    # The user set their own minimum reviews.
+    own_review_floor: bool = False
 
     @property
     def explicit(self) -> bool:
@@ -43,7 +52,7 @@ class Intent:
     @property
     def active(self) -> bool:
         return bool(self.types or self.ambiance or self.segments or self.facilities or self.opens_by
-                    or self.price_bands or self.explicit)
+                    or self.open_at or self.price_bands or self.explicit)
 
 
 def _pattern(terms: list[str]) -> re.Pattern:
@@ -100,6 +109,10 @@ def candidate_pool(intent: "Intent | None" = None) -> int:
     return settings["mood_candidate_pool"] if mood else settings["candidate_pool"]
 
 
+# The app's own minimum is $default_min_reviews; any other was set by the user.
+REVIEW_FLOOR = re.compile(r"\btotal_reviews\s*(?:,\s*\d+\s*\))?\s*>=?\s*(?:\$(\w+)|\d+)")
+
+
 # The query model's intent; policy terms are only a fallback when a reply has none.
 def recommendation_intent(question: str, named: dict | None = None, cypher: str = "") -> Intent:
     settings, named = _policy(), named if isinstance(named, dict) else {}
@@ -113,9 +126,9 @@ def recommendation_intent(question: str, named: dict | None = None, cypher: str 
                                        if _pattern(entry["terms"]).search(question)}
     wished |= {name for name in named.get("preferences") or [] if name in settings["preferences"]}
 
-    types, venues, related, segments, facilities, conflicts = [], [], [], [], [], []
-    ambiance: dict[str, float] = {}
-    opens_by = None
+    types, venues, related, conflicts = [], [], [], []
+    wanted: dict[str, dict[str, float]] = {"ambiance": {}, "segments": {}, "facilities": {}}
+    opens_by, open_at, meal_name = None, [], None
     for name in [name for name in settings["categories"] if name in chosen]:
         entry = settings["categories"][name]
         types += entry["types"]
@@ -123,13 +136,16 @@ def recommendation_intent(question: str, named: dict | None = None, cypher: str 
         related += entry["related"]
     for name in [name for name in settings["preferences"] if name in wished]:
         entry = settings["preferences"][name]
-        for value, weight in entry["ambiance"].items():
-            ambiance[value] = max(weight, ambiance.get(value, 0))
-        segments += entry["segments"]
-        facilities += entry["facilities"]
+        for group, weights in wanted.items():
+            for value, weight in entry[group].items():
+                weights[value] = max(weight, weights.get(value, 0))
         conflicts += [*entry.get("conflicts", {}).get("ambiance", []), *entry.get("conflicts", {}).get("segments", [])]
         if entry.get("opens_by"):
             opens_by = min(filter(None, [opens_by, _minutes(entry["opens_by"])]))
+        if entry.get("open_at"):
+            open_at.append(_minutes(entry["open_at"]))
+        if entry.get("opens_by") or entry.get("open_at"):
+            meal_name = meal_name or name
     if from_model:
         ranking = named.get("ranking") if named.get("ranking") in RANKINGS else "relevance"
         position = named.get("price_position") if named.get("price_position") in settings["price_positions"] else \
@@ -144,12 +160,15 @@ def recommendation_intent(question: str, named: dict | None = None, cypher: str 
         category=next((name for name in settings["categories"] if name in chosen), None),
         types=tuple(dict.fromkeys(types)), venues=tuple(dict.fromkeys(venues)),
         related=tuple(value for value in dict.fromkeys(related) if value not in types),
-        ambiance=tuple(ambiance.items()), segments=tuple(dict.fromkeys(segments)),
-        facilities=tuple(dict.fromkeys(facilities)), opens_by=opens_by,
+        ambiance=tuple(wanted["ambiance"].items()), segments=tuple(wanted["segments"].items()),
+        facilities=tuple(wanted["facilities"].items()), opens_by=opens_by,
+        open_at=tuple(dict.fromkeys(open_at)), meal_name=meal_name,
+        day=named.get("day") if named.get("day") in WEEKDAYS else None,
         price_bands=price_bands, ranking=ranking,
         # A tag the request itself asks for never counts against it.
         conflicts=tuple(value for value in dict.fromkeys(conflicts)
-                        if value not in dict(ambiance) and value not in segments))
+                        if value not in wanted["ambiance"] and value not in wanted["segments"]),
+        own_review_floor=any(found[1] != DEFAULT_MIN_REVIEWS for found in REVIEW_FLOOR.finditer(cypher)))
 
 
 REQUIRED = re.compile(r"\b(?:only|must|need|needs|has to|have to)\b", re.IGNORECASE)
@@ -157,7 +176,7 @@ REQUIRED = re.compile(r"\b(?:only|must|need|needs|has to|have to)\b", re.IGNOREC
 
 # Mood and customer filters the query model wrote anyway become true, so the ranking, not the filter, decides.
 def without_soft_filters(cypher: str, intent: Intent, question: str) -> str:
-    values = [*dict(intent.ambiance), *intent.segments]
+    values = [*dict(intent.ambiance), *dict(intent.segments)]
     if not values or REQUIRED.search(question):
         return cypher
     choice = "|".join(re.escape(value) for value in values)
@@ -220,7 +239,20 @@ def _kind(row: dict[str, Any], intent: Intent) -> str:
     kind = row.get("restaurant_type")
     if kind in intent.types or (kind is None and row.get("venue_type") in intent.venues):
         return "exact"
-    return "related" if kind in intent.related else "other"
+    if kind not in intent.related:
+        return "other"
+    return "exact" if _names_the_kind(row, intent.category) else "related"
+
+
+# A related place named like the kind ("Dough! Bakery & Cafe") counts as that kind.
+def _names_the_kind(row: dict[str, Any], category: str | None) -> bool:
+    entry = _policy()["categories"].get(category or "")
+    if not entry:
+        return False
+    terms = "|".join(re.escape(term) for term in sorted(entry["terms"], key=len, reverse=True))
+    cuisines = {str(name).casefold() for name in row.get("cuisines") or []}
+    return bool(re.search(rf"(?<!\w)(?:{terms})(?!\w)", str(row.get("restaurant_name") or ""), re.IGNORECASE)) \
+        or _words(category).casefold() in cuisines
 
 
 TAG_SHARES = {
@@ -294,29 +326,28 @@ def _score(row: dict[str, Any], intent: Intent, kind: str) -> tuple[float, float
         parts.append((weights["ambiance"], value))
         fit_parts.append((weights["ambiance"], value))
         if found:
-            reasons.append(f"{' and '.join(_words(value) for value in found)} atmosphere (AI-inferred profile)")
-    if intent.segments or intent.facilities or intent.opens_by:
-        segments = [value for value in tags["segments"] if value in intent.segments] if profiled else []
+            reasons.append(f"described as {' and '.join(_words(value) for value in found)}")
+    if intent.segments or intent.facilities or intent.opens_by or intent.open_at:
+        groups, named = dict(intent.segments), dict(intent.facilities)
+        segments = [value for value in tags["segments"] if value in groups] if profiled else []
         # Facility names keep their spaces ("Kids Menu"); only profile tags use underscores.
         listed = row.get("facilities") if isinstance(row.get("facilities"), list) else []
-        facilities = [value for value in listed if value in intent.facilities]
-        opens = opens_at(row.get("hours_today"))
-        if intent.opens_by:
-            # A meal tag on a place that opens too late for it counts for little.
-            early = opens is not None and opens <= intent.opens_by
-            suits = 1.0 if early and facilities else 0.8 if early else 0.3 if facilities else 0.0
-            if early:
-                reasons.append("open all day today" if opens == 0
-                               else f"opens at {time_label(opens // 60, opens % 60)} today")
+        facilities = [value for value in listed if value in named]
+        if intent.opens_by or intent.open_at:
+            # A meal tag on a place that is not open for it counts for little.
+            served, said = meal_served(row, intent)
+            suits = (1.0 if served and facilities else 0.8 if served else 0.3 if facilities else 0.0) * keep
+            if served:
+                reasons.append(said)
         else:
-            suits = _combined([*(specificity("segments", tag) * trust for tag in segments),
-                               *(specificity("facilities", tag) for tag in facilities)]) * keep
+            suits = _combined([*(groups[tag] * specificity("segments", tag) * trust for tag in segments),
+                               *(named[tag] * specificity("facilities", tag) for tag in facilities)]) * keep
         parts.append((weights["suitability"], suits))
         fit_parts.append((weights["suitability"], suits))
         if facilities:
             reasons.append("Google lists " + " and ".join(facilities))
         if segments:
-            reasons.append(f"suits {' and '.join(_words(value) for value in segments)} (AI-inferred profile)")
+            reasons.append(f"described as suiting {' and '.join(_words(value) for value in segments)}")
     distance = row.get("distance_m")
     if isinstance(distance, (int, float)) and not isinstance(distance, bool):
         radius = policy("proximity")["default_radius_meters"]
@@ -341,6 +372,37 @@ def _score(row: dict[str, Any], intent: Intent, kind: str) -> tuple[float, float
     return score, fit, reasons
 
 
+def _clock(minute: int) -> str:
+    return time_label(minute // 60, minute % 60)
+
+
+def meal_time(row: dict[str, Any], intent: Intent) -> tuple[bool | None, str | None]:
+    if not (intent.opens_by or intent.open_at):
+        return None, None
+    day = on_day(intent.day, now_local())
+    when = response("meal_time.on_day", day=intent.day.capitalize()) if intent.day else response("meal_time.today")
+    hours, meal = hours_on(row, day), intent.meal_name
+    if isinstance(hours, str) and hours.strip().lower() == "closed":
+        return False, response("meal_time.closed_on", when=when)
+    opens = opens_at(hours)
+    if intent.opens_by and opens is not None and opens > intent.opens_by:
+        return False, response("meal_time.opens_late", time=_clock(opens), meal=meal, when=when)
+    known = opens is not None or not intent.opens_by
+    for minute in intent.open_at:
+        moment = day.replace(hour=minute // 60, minute=minute % 60, second=0, microsecond=0)
+        state = open_now(hours, moment, _yesterday(row.get("weekly_hours"), moment))
+        if state is False:
+            return False, response("meal_time.closed_then", time=_clock(minute), meal=meal, when=when)
+        known = known and state is True
+    if not known:
+        return None, None
+    if opens == 0:
+        return True, response("meal_time.open_all_day", when=when)
+    if intent.open_at:
+        return True, response("meal_time.open_then", time=_clock(intent.open_at[0]), when=when)
+    return True, response("meal_time.opens_by", time=_clock(opens), when=when)
+
+
 # 0 budget, 1 mid, 2 upscale, 3 luxury (the graph's tiers, cheapest first), from the tier or else the average price;
 # unpriced places come last.
 def price_band(row: dict[str, Any]) -> int:
@@ -360,6 +422,31 @@ def tiers_away(row: dict[str, Any], intent: Intent) -> int | None:
         min(abs(band - wanted) for wanted in intent.price_bands)
 
 
+def _asked_range(intent: Intent) -> tuple[float, float]:
+    starts = list(price_tiers().values())
+    ends = [*starts[1:], math.inf]
+    return min(starts[band] for band in intent.price_bands), max(ends[band] for band in intent.price_bands)
+
+
+def _price_gap(row: dict[str, Any], intent: Intent) -> float:
+    price = row.get("average_price")
+    if not isinstance(price, (int, float)) or isinstance(price, bool):
+        return math.inf
+    start, end = _asked_range(intent)
+    return max(start - price, price - end, 0.0)
+
+
+def _outside_price(row: dict[str, Any], intent: Intent) -> str | None:
+    price = row.get("average_price")
+    start, end = _asked_range(intent)
+    if not isinstance(price, (int, float)) or isinstance(price, bool) or start <= price < end:
+        return None
+    money = {"start": money_label(start, "MYR"), "end": money_label(end, "MYR") if end != math.inf else ""}
+    span = response("price_asked.under" if not start else "price_asked.from" if end == math.inf
+                    else "price_asked.between", **money)
+    return response("price_asked.above" if price >= end else "price_asked.below", range=span)
+
+
 # Fit groups come first, so a popular weak match never outranks a strong one.
 def fit_tier(fit: float | None) -> int:
     if fit is None:
@@ -368,16 +455,38 @@ def fit_tier(fit: float | None) -> int:
     return 2 if fit >= tiers["strong"] else 1 if fit >= tiers["some"] else 0
 
 
-# The order for an explicit ranking; distance keeps the query's own order (it holds the distances).
-def _explicit_key(row: dict[str, Any], ranking: str) -> float:
+# Google's features for a place list the meals it serves: features without this meal mean it doesn't, whatever its hours.
+def meal_listed(row: dict[str, Any], intent: Intent) -> bool | None:
+    meals = {name for entry in _policy()["preferences"].values() if entry.get("opens_by") or entry.get("open_at")
+             for name in entry["facilities"]}
+    wanted = meals & set(dict(intent.facilities))
+    listed = row.get("facilities") if isinstance(row.get("facilities"), list) else []
+    return bool(wanted.intersection(listed)) if wanted and listed else None
+
+
+# Whether the place serves the meal asked, and why: Google's meal list first, then its hours.
+def meal_served(row: dict[str, Any], intent: Intent) -> tuple[bool | None, str | None]:
+    if meal_listed(row, intent) is False:
+        return False, response("meal_time.not_listed", meal=intent.meal_name)
+    return meal_time(row, intent)
+
+
+def _explicit_key(row: dict[str, Any], intent: Intent) -> float:
+    ranking = intent.ranking
+    if ranking == "distance":
+        distance = row.get("distance_m")
+        return distance if isinstance(distance, (int, float)) else math.inf
     if ranking == "popularity":
         return -(row.get("review_count") or 0)
     if ranking == "rating":
-        rated = bayesian_rating(row)
-        return -rated if rated is not None else math.inf
+        rated = row.get("average_rating") if intent.own_review_floor else bayesian_rating(row)
+        return -rated if isinstance(rated, (int, float)) else math.inf
     if ranking == "price":
         price = row.get("average_price")
         return price if isinstance(price, (int, float)) else math.inf
+    if ranking == "closing":
+        closes = closes_at(hours_on(row, on_day(intent.day, now_local())))
+        return -closes if closes is not None else math.inf
     return 0.0
 
 
@@ -395,8 +504,10 @@ def _one_per_brand(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 # Best matches first, then up to max_alternatives related places, each labelled; unrelated kinds are dropped
 # unless nothing else is left. An explicit ranking (most popular, cheapest) orders by its metric instead of the score.
-def rank_for_intent(rows: list[dict[str, Any]], intent: Intent, branches: bool = False) -> list[dict[str, Any]]:
+def rank_for_intent(rows: list[dict[str, Any]], intent: Intent, branches: bool = False,
+                    later: tuple[str, ...] = ()) -> list[dict[str, Any]]:
     # branches: the user named the restaurant, so each of its branches is an answer, not a repeat.
+    # later: kinds of place that come after the others of the same fit group (cafes for a meal).
     one_each = (lambda found: found) if branches else _one_per_brand
     scored = []
     for index, row in enumerate(rows):
@@ -406,14 +517,18 @@ def rank_for_intent(rows: list[dict[str, Any]], intent: Intent, branches: bool =
         if kind != "exact":
             found = _words(row["restaurant_type"]) if row.get("restaurant_type") else "a different kind of place"
             alternative = f"{found}, not a {_words(intent.category or 'match')}"
-        # The wanted price tier first, then the nearest ones (unpriced last), then fit group, then score or the
-        # explicit ranking: a price level the user asked for is never jumped by a better-rated place in another tier.
+        # Places shut for the meal go last; a price level asked is never jumped by another tier.
+        served, said = meal_served(row, intent)
         steps = tiers_away(row, intent) if intent.price_bands else 0
         band = len(price_tiers()) if steps is None else steps
-        order = (band, -fit_tier(fit), _explicit_key(row, intent.ranking) if intent.explicit else -score)
+        gap = _price_gap(row, intent) if steps else 0.0
+        order = (served is False, band, -fit_tier(fit), gap, row.get("restaurant_type") in later,
+                 _explicit_key(row, intent) if intent.explicit else -score)
         # fit_tier stays so "open now first" never crosses fit groups.
         scored.append((kind, order, index, {**row, "why_it_matches": reasons, "alternative": alternative,
-                                            "fit_tier": fit_tier(fit)}))
+                                            "fit_tier": fit_tier(fit),
+                                            "outside_price_asked": _outside_price(row, intent) if steps else None,
+                                            "not_open_for_meal": said if served is False else None}))
     scored.sort(key=lambda item: item[1:3])
     exact = one_each([row for kind, _, _, row in scored if kind == "exact"])
     related = one_each([row for kind, _, _, row in scored if kind == "related"])
