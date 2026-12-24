@@ -388,8 +388,16 @@ def decision_step(state, runner, warn):
 
 
 def _alive(pid):
-    """True when a process with this ID is still running (Windows; elsewhere assumed)."""
+    """True when a process with this ID is still running."""
     if os.name != "nt":
+        # Linux (the server): signal 0 only asks whether the process exists; it sends nothing.
+        # Never on Windows, where os.kill would end the process instead.
+        try:
+            os.kill(int(pid), 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True  # it exists, run by another user
         return True
     handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
     if not handle:

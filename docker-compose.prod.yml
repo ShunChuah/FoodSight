@@ -1,0 +1,116 @@
+# FoodSight on the server: the website, the backend, Postgres and Neo4j in Docker, behind Caddy.
+# Caddy serves the website and passes /api to the backend, at one address with HTTPS
+# (deploy/Caddyfile). The nightly update (run_update.py) runs on the server itself, by cron.
+#
+# Used only on the server: its .env has COMPOSE_FILE=docker-compose.prod.yml, so plain
+# `docker compose up -d --build` starts this file. The laptop keeps using docker-compose.yml.
+#
+# Only Caddy has public ports (80 and 443). Postgres and Neo4j listen on 127.0.0.1 only:
+# the nightly update on the server reaches them (DB_HOST=localhost, NEO4J_URI=bolt://localhost:7687
+# in .env), the internet cannot.
+
+name: foodsight
+
+services:
+  caddy:
+    # Caddy with the built website inside (frontend/Dockerfile.prod).
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.prod
+      args:
+        # Written into the website when it is built: where it sends its requests.
+        VITE_API_BASE_URL: https://${DOMAIN:?Set DOMAIN in .env, such as foodsightt.com}/api/v1
+        VITE_ARCGIS_API_KEY: ${VITE_ARCGIS_API_KEY:-}
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      # The address of the website and its API. Its DNS records (@ and www) must point to this server.
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env, such as foodsightt.com}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # The HTTPS certificates, kept so a restart does not ask Let's Encrypt again.
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - backend
+
+  backend:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    # No --reload on the server. The backend has no public port, so only Caddy reaches it:
+    # its X-Forwarded-* headers (the visitor's address, https) can be trusted.
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000",
+              "--proxy-headers", "--forwarded-allow-ips", "*"]
+    env_file: .env
+    environment:
+      # Inside Docker the databases are found by their service names (these win over .env).
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      NEO4J_URI: bolt://neo4j:7687
+      NEO4J_EXECUTE_QUERIES: "true"
+      # The admin review page: where the two pipeline folders below are mounted.
+      PIPELINE_DATA_DIR: /pipeline/data
+      PIPELINE_REFERENCE_DIR: /pipeline/reference
+    volumes:
+      # The admin review page reads the pipeline's files (read-only)
+      # and writes the admin's decisions into the decision files in src/reference/.
+      - ./data:/pipeline/data:ro
+      - ./src/reference:/pipeline/reference
+    depends_on:
+      postgres:
+        condition: service_healthy
+      neo4j:
+        condition: service_started
+
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    # Malaysian time, as on the laptop (SHOW timezone: Asia/Kuala_Lumpur).
+    command: ["postgres", "-c", "timezone=Asia/Kuala_Lumpur", "-c", "log_timezone=Asia/Kuala_Lumpur"]
+    environment:
+      # Used only the first time, when the database is created.
+      POSTGRES_USER: ${DB_USER:?Set DB_USER in .env}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      POSTGRES_DB: ${DB_NAME:?Set DB_NAME in .env}
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    volumes:
+      # Postgres 18 images keep their data under /var/lib/postgresql.
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  neo4j:
+    # The same version as Neo4j Desktop on the laptop (2026.09), in the free Community edition.
+    image: neo4j:2026.09-community
+    restart: unless-stopped
+    environment:
+      # The user is always neo4j (NEO4J_USER=neo4j in .env). Used only the first time.
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:?Set NEO4J_PASSWORD in .env}
+      # Cypher 25, as Neo4j Desktop on the laptop (db.query.default_language).
+      NEO4J_db_query_default__language: CYPHER_25
+      # About 1.3 GB in all, so everything fits in 4 GB (the laptop gives it 1 GB + 512 MB).
+      NEO4J_server_memory_heap_initial__size: 512m
+      NEO4J_server_memory_heap_max__size: 768m
+      NEO4J_server_memory_pagecache_size: 256m
+    ports:
+      - "127.0.0.1:7687:7687"
+      # Neo4j Browser, reachable only through an SSH tunnel from the laptop.
+      - "127.0.0.1:7474:7474"
+    volumes:
+      - neo4j_data:/data
+      - neo4j_logs:/logs
+
+volumes:
+  pgdata:
+  neo4j_data:
+  neo4j_logs:
+  caddy_data:
+  caddy_config:
