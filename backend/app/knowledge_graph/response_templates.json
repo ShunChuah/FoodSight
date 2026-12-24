@@ -51,7 +51,8 @@
     "empty_title": "Please enter a title.",
     "rate_limited": "You’ve sent a lot of messages in a short time. Please try again in {wait}.",
     "narration_unavailable": "The spoken explanation isn’t available right now.",
-    "narration_limited": "You’ve played a lot of new map tours. Please try again in {wait}."
+    "narration_limited": "You’ve played a lot of new map tours. Please try again in {wait}.",
+    "read_aloud_limited": "You’ve had a lot of new answers read aloud. Please try again in {wait}."
   },
   "location": {
     "permission": "I can find {venue} near you if you share your location. Is that okay?",
