@@ -35,7 +35,10 @@ Thumbs.db
 backend/tests/
 backend/scripts/
 backend/requirements-dev.txt
+backend/pytest.ini
 docs/
 frontend/tests/
+/tests/
+/pytest.ini
 
 CLAUDE.md

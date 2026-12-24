@@ -4,7 +4,7 @@
     "table": "The PostgreSQL table (schema public) that a node, or a relationship made from a foreign key, is read from.",
     "key": "The node's key: its table's primary key. Each label has a uniqueness constraint on it.",
     "properties": "For a node: the columns copied onto it. For a relationship: the columns of its table, or the answers of its rule, copied onto it (NEAR carries distance_m). Foreign key columns are never copied onto a node: they become relationships.",
-    "required": "Properties that must have a value, as the NOT NULL columns in PostgreSQL. A node missing one is left out, with its relationships, and listed in data/quarantine/graph_invalid.json.",
+    "required": "Properties that must have a value, as the NOT NULL columns in PostgreSQL. A node missing one is left out, with its relationships, and listed in data/review/graph_invalid.json.",
     "indexes": "Properties with an ordinary index, for fast lookups by value.",
     "points": "Point values made from two columns, {name: [latitude column, longitude column]}. Each gets a point index. point.distance(a.pin, b.pin) gives the straight-line metres between two pins.",
     "list_properties": "Columns that PostgreSQL holds as text separated by a comma and a space (families, students), copied as a list in the same order ([\"families\", \"students\"]).",
@@ -39,6 +39,7 @@
       "table": "area",
       "key": "area_id",
       "properties": [
+        "osm_id",
         "name",
         "type",
         "residents",
@@ -46,6 +47,7 @@
         "boundary_geojson"
       ],
       "required": [
+        "osm_id",
         "name",
         "type"
       ],
@@ -103,6 +105,7 @@
       "table": "restaurant",
       "key": "restaurant_id",
       "properties": [
+        "source",
         "osm_id",
         "osm_type",
         "name",
@@ -119,6 +122,7 @@
         "updated_at"
       ],
       "required": [
+        "source",
         "name",
         "amenity_type",
         "business_status",
@@ -127,10 +131,11 @@
       ],
       "indexes": [
         "name",
-        "osm_id"
+        "osm_id",
+        "source"
       ],
       "derived": {
-        "counted_as_open": "true when business_status is one of counted_as_open in src/categories.json (OPERATIONAL and UNKNOWN): the restaurant may still be trading. Food clusters and COMPETES_WITH use the same list."
+        "counted_as_open": "true when business_status is one of counted_as_open in src/reference/categories.json (OPERATIONAL and UNKNOWN): the restaurant may still be trading. Food clusters and COMPETES_WITH use the same list."
       }
     },
     "Cuisine": {
@@ -442,7 +447,7 @@
       "rule": "competes_with",
       "rebuild": true,
       "undirected": true,
-      "description": "Two restaurants that may still be trading (business_status OPERATIONAL or UNKNOWN) in the same food cluster that share at least one cuisine and have the same price tier. A restaurant in no cluster has no competitors. Not from a column: worked out by the competes_with rule in extract_relationships.py. Deleted and made again on every run (\"rebuild\"), because the clusters are numbered again on every load and a pair that no longer shares a cluster must not stay. Stored once per pair, so query it without a direction: (a)-[:COMPETES_WITH]-(b)."
+      "description": "Two restaurants that may still be trading (business_status OPERATIONAL or UNKNOWN) in the same food cluster that share at least one cuisine and have the same price tier. Sharing only Other or Unknown does not count (not_for_competitors in categories.json): they say nothing about the food two places have in common. A restaurant in no cluster has no competitors. Not from a column: worked out by the competes_with rule in extract_relationships.py. Deleted and made again on every run (\"rebuild\"), because the clusters are numbered again on every load and a pair that no longer shares a cluster must not stay. Stored once per pair, so query it without a direction: (a)-[:COMPETES_WITH]-(b)."
     }
   },
   "fulltext_indexes": {
