@@ -4,6 +4,7 @@ import difflib
 import json
 import math
 import re
+from collections import Counter
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
@@ -35,6 +36,7 @@ class Place:
     area: str | None = None
     nearby: tuple[str, ...] = ()
     source: str = "map"
+    brand: str = ""
 
 
 def _settings() -> dict:
@@ -64,7 +66,8 @@ def _boundaries() -> dict:
         if city.status == "success" and city.records and areas.status == "success":
             _BOUNDARIES.update(city=_rings(city.records[0]["boundary"]),
                                areas=[(row["name"], _rings(row["boundary"])) for row in areas.records],
-                               stocked={row["name"] for row in areas.records if row.get("places")})
+                               stocked={row["name"] for row in areas.records if row.get("places")},
+                               sizes={row["name"]: row.get("places") or 0 for row in areas.records})
     return _BOUNDARIES
 
 
@@ -85,7 +88,7 @@ def _file_rows() -> tuple[dict, ...]:
     if not OSM_PATH.exists():
         return ()
     return tuple({"name": name, "type": place["type"], "lat": place["lat"], "lon": place["lon"],
-                  "source": "map"}
+                  "source": "map", "brand": place.get("brand", "")}
                  for place in json.loads(OSM_PATH.read_text(encoding="utf-8"))["places"]
                  for name in [place["name"], *place.get("alt", [])])
 
@@ -222,7 +225,7 @@ def _km(longitude: float, latitude: float, rings: list) -> float:
 
 def _placed(row: dict) -> Place:
     place = Place(str(row["name"]).strip(), str(row.get("type") or ""),
-                  float(row["lat"]), float(row["lon"]), source=row.get("source", "map"))
+                  float(row["lat"]), float(row["lon"]), source=row.get("source", "map"), brand=row.get("brand") or "")
     if row.get("area"):
         return replace(place, inside=True, area=row["area"])
     bounds = _boundaries()
@@ -274,6 +277,84 @@ def places_called(name: str, exact_only: bool = False, guess: bool = True) -> li
     return list(found.values())
 
 
+_SPOTS: dict = {}
+
+
+# Map places that are spots, each with the word forms a user may call it by: its names, its brand, its kind.
+def _spot_rows() -> list[tuple[dict, tuple, tuple, tuple]]:
+    files = _file_rows()
+    if _SPOTS.get("files") is not files:
+        areas = {kind.casefold() for kind in policy("search_point")["area_kinds"]}
+        rows = [(row, words(row["name"]), words(row.get("brand") or ""), words(row["type"]))
+                for row in files if str(row["type"]).casefold() not in areas]
+        _SPOTS.update(files=files, rows=rows, kinds={kind for *_, kind in rows})
+    return _SPOTS["rows"]
+
+
+# "banks" or "a petrol station": a kind of spot, not one by name.
+def names_kind(name: str) -> bool:
+    wanted = words(name)
+    _spot_rows()
+    return bool(wanted) and bool(_singular(wanted) & _SPOTS["kinds"])
+
+
+def _singular(wanted: tuple[str, ...]) -> set[tuple[str, ...]]:
+    *head, last = wanted
+    forms = {last, *([last[:-1]] if last.endswith("s") else []), *([last[:-2]] if last.endswith("es") else []),
+             *([last[:-3] + "y"] if last.endswith("ies") else [])}
+    return {(*head, form) for form in forms if form}
+
+
+# Spots to search around, never areas: one name ("Tropicana Avenue"), a chain ("cimb" or "cimb bank": every CIMB
+# Bank, and branches named after it) or a kind ("banks"); only those inside the city, one per spot.
+def spots_called(name: str, skip_kinds: tuple[str, ...] = ()) -> list[Place]:
+    wanted = words(name)
+    if not wanted:
+        return []
+    rows = _spot_rows()
+    named = [(row, key) for row, key, brand, kind in rows
+             if wanted in (key, brand) or (*wanted, *kind) in (key, brand)
+             or wanted in ((*key, *kind), (*brand, *kind))]
+    if named:
+        kinds = {row["type"] for row, _ in named}
+        chain = len({key for _, key in named}) > 1 or any(row.get("brand") for row, _ in named)
+        named += [(row, key) for row, key, _, _ in rows
+                  if chain and row["type"] in kinds and key[:len(wanted)] == wanted and (row, key) not in named]
+        found = [row for row, _ in named]
+    else:
+        skipped = {words(kind) for kind in skip_kinds}
+        found = [row for row, _, _, kind in rows if kind in _singular(wanted) and kind not in skipped]
+    return _one_per_spot([place for place in map(_placed_once, found) if place.inside])
+
+
+_PLACED: dict = {}
+
+
+# Kept only once the boundaries could be read, so a slow start never leaves a place unplaced.
+def _placed_once(row: dict) -> Place:
+    key = (row["name"], row["type"], row["lat"], row["lon"])
+    if key not in _PLACED:
+        place = _placed(row)
+        if place.inside is None:
+            return place
+        _PLACED[key] = place
+    return _PLACED[key]
+
+
+# A bank and its ATM at one branch are one spot; the chain's most common kind names it.
+def _one_per_spot(places: list[Place]) -> list[Place]:
+    common = {kind: index for index, (kind, _) in enumerate(Counter(place.kind for place in places).most_common())}
+    kept: list[Place] = []
+    for place in sorted(places, key=lambda item: common[item.kind]):
+        if not any(_metres(place, other) <= policy("search_point")["same_spot_m"] for other in kept):
+            kept.append(place)
+    return kept
+
+
+def area_sizes() -> dict[str, int]:
+    return _boundaries().get("sizes") or {}
+
+
 def is_place(name: str, guess: bool = False) -> bool:
     wanted = words(name)
     short = len(wanted) == 1 and len(wanted[0]) < _settings()["fuzzy_min_length"]
@@ -287,6 +368,13 @@ def area_names() -> list[str]:
 def areas_named(name: str) -> list[str]:
     wanted = words(name)
     return list(dict.fromkeys(row["area"] for row in _graph_rows() if row.get("area") and words(row["name"]) == wanted))
+
+
+# The graph areas a text names by any of their names ("SS2", "SEA Park"); the city's own name is no area.
+def areas_in(text: str) -> list[str]:
+    said, city = words(text), words(policy("coverage")["city"])
+    return list(dict.fromkeys(row["area"] for row in _graph_rows() if row.get("area") and words(row["name"])
+                              and words(row["name"]) != city and _within(said, words(row["name"]))))
 
 
 def known_area(name: str, timeout_seconds: float | None = None) -> bool | None:

@@ -80,6 +80,11 @@ def _validate(data: dict) -> None:
     cutoff = gazetteer["fuzzy_cutoff"]
     if isinstance(cutoff, bool) or not isinstance(cutoff, (int, float)) or not 0 < cutoff < 1:
         raise ValueError("gazetteer.fuzzy_cutoff must be between 0 and 1")
+    point = settings["search_point"]
+    if not all(_names(point[key]) for key in ("near_words", "lead_words", "area_kinds")):
+        raise ValueError("search_point.near_words, lead_words and area_kinds must list words")
+    if not _positive_int(point["radius_meters"]) or not _positive_int(point["same_spot_m"]):
+        raise ValueError("search_point.radius_meters and same_spot_m must be positive whole numbers")
 
     alternatives = settings["alternatives"]
     if not isinstance(alternatives["enabled"], bool):

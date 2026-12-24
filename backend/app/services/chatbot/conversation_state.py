@@ -14,7 +14,9 @@ LITERAL = r"'((?:[^'\\]|\\.)*)'"
 VALUE = rf"(?:{LITERAL}|\[([^\]]*)\]|\$(\w+))"
 
 
-def search_state(plan: QueryPlan, rows: list[dict[str, Any]], place: str | None = None) -> dict:
+# near: the spot the search measured from, kept for follow-ups that name no place.
+def search_state(plan: QueryPlan, rows: list[dict[str, Any]], place: str | None = None,
+                 near: dict | None = None) -> dict:
     places = [{"restaurant_id": row["restaurant_id"], "name": row["restaurant_name"], "area": row.get("area")}
               for row in rows if row.get("restaurant_id") is not None and row.get("restaurant_name")]
     state = {
@@ -22,6 +24,7 @@ def search_state(plan: QueryPlan, rows: list[dict[str, Any]], place: str | None 
         "business": plan.business,
         "filters": query_filters(plan.cypher, plan.parameters),
         "area": _area(plan, rows) or place,
+        "near": near,
         "places_named": [" ".join(words) for words in named_places(plan)],
         "shown": places[:MAX_SHOWN],
         "areas_shown": [row["area_name"] for row in rows if row.get("area_name") and not places][:MAX_SHOWN],

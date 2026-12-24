@@ -12,6 +12,12 @@ export const OVERLAY_GROUPS = [
 // Every area on a map takes the app's orange; the areas an answer only suggests are dashed or dotted.
 export const AREA_COLOR = "#ff6129";
 export const RADIUS_COLOR = "#2563eb";
+// The user's own position is blue; a place searched around (a mall, a bank) is green, so the two are never confused.
+export const PLACE_COLOR = "#15803d";
+
+export function radiusColor(overlay) {
+  return overlay.id === "radius:user" ? RADIUS_COLOR : PLACE_COLOR;
+}
 // Food hotspots use the classic heat ramp: blue (few places) to red (packed). The legend swatch shows the same ramp.
 export const CLUSTER_STOPS = [{ ratio: 0, color: "rgba(37, 99, 235, 0)" }, { ratio: 0.15, color: "rgba(37, 99, 235, 0.55)" },
   { ratio: 0.4, color: "rgba(34, 197, 94, 0.65)" }, { ratio: 0.7, color: "rgba(250, 204, 21, 0.75)" }, { ratio: 1, color: "rgba(220, 38, 38, 0.85)" }];
@@ -111,7 +117,7 @@ export function legendEntries(mapData) {
     const { alternative, named } = overlay.properties ?? {};
     // The area name alone; its role and figures are on its card.
     if (overlay.kind === "area" && !alternative && !named) entries.push({ id: overlay.id, color: AREA_COLOR, label: overlay.label });
-    if (overlay.kind === "radius") entries.push({ id: overlay.id, color: RADIUS_COLOR, label: overlay.properties?.radius_m ? `${overlay.label} (${FACTS.radius_m[1](overlay.properties.radius_m)})` : overlay.label });
+    if (overlay.kind === "radius") entries.push({ id: overlay.id, color: radiusColor(overlay), label: overlay.properties?.radius_m ? `${overlay.label} (${FACTS.radius_m[1](overlay.properties.radius_m)})` : overlay.label });
     if (overlay.kind === "clusters") entries.push({ id: overlay.id, color: CLUSTER_COLOR, label: overlay.label });
   }
   const shading = areaShading(overlays);

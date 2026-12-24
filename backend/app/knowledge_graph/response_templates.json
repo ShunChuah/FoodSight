@@ -63,6 +63,15 @@
     "outside_branch": "Sorry, I only know food and drink places in {city} for now, so I can’t look in {asked}. In PJ, {place} is in {areas}. Tap one below to see it.",
     "branch_reply": "{place} in {area}"
   },
+  "search_point": {
+    "searched": "I searched within {radius} of {place}.",
+    "around": "I searched around {place}.",
+    "nearest": "I searched within {radius} of {place}, the one nearest you ({distance} away).",
+    "where": "{place} in {area}",
+    "which": "I know {count} places for “{asked}” in {city}. Which one should I search around? You can also share your location to use the nearest.",
+    "option": "{place} ({area})",
+    "unknown": "I don't know where “{asked}” is in {city}, so I can't search around it. Which area should I search instead?"
+  },
   "clarify": {
     "conflict": "One place can't be all of that. Which matters most to you?",
     "several_branches": "I found a few places with that name. Which one do you mean?",

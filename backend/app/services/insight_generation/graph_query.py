@@ -35,7 +35,9 @@ from ..shared import progress
 from .answer_checks import asked_dish, serves_dish, spellings
 from .answer_text import TECHNICAL_WORDS, area_label, lead_with
 from . import clarification, ledger, place_resolution
+from . import search_point as search_point_module
 from .clarification import Clarification
+from .search_point import SearchPoint
 from .graph_reads import (
     _area_parameters,
     BRANCHES,
@@ -83,6 +85,7 @@ def query_graph(
     loosened_plan: QueryPlan | None = None,
     named_place: str | None = None,
     query_calls: list[int] | None = None,
+    search_point: SearchPoint | None = None,
 ) -> RetrievalResult:
     replies = replies if replies is not None else {}
     query_calls = query_calls if query_calls is not None else [0]
@@ -182,6 +185,8 @@ def query_graph(
     if isinstance(placed, RetrievalResult):
         return placed
     plan, place_note = placed
+    plan = _at_point(plan, search_point)
+    point_note = search_point.note(_radius(plan)) if search_point and plan.search_point else None
     analysis = plan.intent.get("analysis", "none")
     if analysis in MARKET_ANALYSES:
         return _with_note(_market_mix(plan, analysis, deadline, replies, generate), place_note)
@@ -212,12 +217,13 @@ def query_graph(
     if execution.status == "error" and execution.detail:
         retry = _keep_details(generate(previous=(plan.cypher, execution.detail)), generated)
         if retry.status == "success" and retry.plan:
-            plan = retry.plan
+            plan = _at_point(retry.plan, search_point)
             # Same wider pool, or filtering by hours can leave nothing.
             execution = _run(plan, deadline, more_candidates=widen and returns_restaurants(plan.cypher),
                      pool=candidates)
     note_turn(business=plan.business, cypher=plan.cypher, rows=len(execution.records),
-              parameters={key: value for key, value in plan.parameters.items() if key not in ("latitude", "longitude")})
+              parameters={key: value for key, value in plan.parameters.items()
+                          if plan.search_point or key not in ("latitude", "longitude")})
     if execution.status != "success":
         return RetrievalResult(status="execution_error", query_plan=plan, message=execution.message,
                                failure=_search_failure(execution.status))
@@ -294,11 +300,13 @@ def query_graph(
     for looser, mark in (_looser_plans(plan, user_query) if not rows and loosened_plan is None else ()):
         note_turn(**mark)
         rerun = query_graph(user_query, conversation_context, location_context, deadline=deadline, replies=replies,
-                            loosened_plan=looser, query_calls=query_calls)
+                            loosened_plan=looser, query_calls=query_calls, search_point=search_point)
         if rerun.records:
             return rerun
     if not rows:
-        unknown_area = clarification.after_empty(plan, user_query, conversation_context, deadline)
+        unknown_area = (search_point_module.unknown(user_query, plan, deadline)
+                        if may_clarify and loosened_plan is None else None) \
+            or clarification.after_empty(plan, user_query, conversation_context, deadline)
         if unknown_area:
             return _ask(replies, unknown_area)
         if dish_miss is not None:
@@ -319,12 +327,13 @@ def query_graph(
         near = near_miss_plan(plan, block) if block and loosened_plan is None and not among_shown else None
         if near is not None:
             rerun = query_graph(user_query, conversation_context, location_context, deadline=deadline,
-                                replies=replies, loosened_plan=near, query_calls=query_calls)
+                                replies=replies, loosened_plan=near, query_calls=query_calls, search_point=search_point)
             if rerun.records:
                 note_turn(near_miss=block.requirement.key)
                 return _with_note(rerun, near_note(block, len(rerun.records)))
         return _nothing_found(plan, block, among_shown, generated.options, replies, deadline)
-    notes = [note for note in (_halal_instead(plan, None), place_note, _widened_note(widened) if widened else None,
+    notes = [note for note in (_halal_instead(plan, None), place_note, point_note,
+                               _widened_note(widened) if widened else None,
                                response("open_request.note") if _open_request(plan) else None) if note]
     if fewer_reviews and rows:
         notes.append(response("loosened.reviews", count=fewer_reviews))
@@ -656,8 +665,9 @@ def _search_circle(plan: QueryPlan, rows: list[dict[str, Any]] | None = None, qu
     values = [plan.parameters.get(name) for name in ("latitude", "longitude", match.group(1) if match else "")]
     if all(number(value) for value in values):
         return values[0], values[1], values[2]
-    if "$latitude" in plan.cypher and number(values[0]) and number(values[1]) and default_radius(question):
-        return values[0], values[1], default_radius(question)
+    spot = bool(plan.search_point)
+    if "$latitude" in plan.cypher and number(values[0]) and number(values[1]) and default_radius(question, spot):
+        return values[0], values[1], default_radius(question, spot)
     ids = [row["restaurant_id"] for row in rows or [] if row.get("restaurant_id") is not None]
     near = plan.intent.get("near") or {}
     found = landmark(near, ids, _query_time(deadline))
@@ -955,7 +965,17 @@ def _missing_radius(plan: QueryPlan, user_query: str) -> int | None:
     limited = re.search(r"\bdistance_m\s*<=?", plan.cypher)
     if not measures or limited or plan.intent.get("ranking") == "distance" or not returns_restaurants(plan.cypher):
         return None
-    return default_radius(user_query) or policy("proximity")["default_radius_meters"]
+    return default_radius(user_query, spot=bool(plan.search_point)) or policy("proximity")["default_radius_meters"]
+
+
+# A search measured from a spot the user named carries its name, for the map and the note.
+def _at_point(plan: QueryPlan, point: SearchPoint | None) -> QueryPlan:
+    return replace(plan, search_point=point.name) if point and re.search(r"\$latitude\b", plan.cypher) else plan
+
+
+def _radius(plan: QueryPlan) -> Any:
+    return next((plan.parameters[name] for name in RADIUS_PARAMETERS
+                 if isinstance(plan.parameters.get(name), (int, float))), None)
 
 
 def _asks_best_rated(plan: QueryPlan) -> bool:

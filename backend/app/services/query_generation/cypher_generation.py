@@ -18,7 +18,7 @@ from ..shared.diagnostics import kg_debug, log_timing
 from ..shared.llm import LLMServiceError, call_llm, parse_json_object
 from ..shared.messages import response
 from .cypher_validation import GraphSchema, SchemaRelationship, validate_cypher
-from .proximity import coordinates_from_context, default_radius, explicit_radius_meters
+from .proximity import coordinates_from_context, default_radius, explicit_radius_meters, search_point_from_context
 
 RESTAURANT_DETAILS_FIELD = "restaurant_details"
 MIN_GENERATION_SECONDS = 2.5
@@ -587,8 +587,8 @@ def defaults_prompt() -> str:
         "and toLower(np.name) CONTAINS toLower($place) if named; per place np.name AS near_place, nearest first. "
         "Near a named train station: "
         "(r)-[s:NEAREST_STATION]->(st:NearbyPlace) WHERE toLower(st.name) CONTAINS toLower($place) AND s.distance_m "
-        f"<= ${DEFAULT_RADIUS}. Any other landmark has no pin: match restaurants whose name or area contains it, with "
-        "the spellings people use (1 Utama: '1 utama', '1utama', 'bandar utama').",
+        f"<= ${DEFAULT_RADIUS}. Any other landmark: around the position the app gives for it, else match restaurants "
+        "whose name or area contains it, with the spellings people use (1 Utama: '1 utama', '1utama', 'bandar utama').",
         f"- Never put ${DEFAULT_RADIUS} or ${DEFAULT_MIN_REVIEWS} in parameters: the app sets them.",
         "",
         "# Results",
@@ -664,7 +664,12 @@ def question_prompt(
     if chat_state:
         parts.append(chat_state)
     area = re.search(r"^User location area:\s*(.+)$", location_context or "", flags=re.IGNORECASE | re.MULTILINE)
-    if coordinates_from_context(location_context):
+    spot = search_point_from_context(location_context)
+    if spot:
+        parts.append(f"The search is around {spot}, the place the user named. Its position is $latitude and "
+                     "$longitude: measure distance_m from it as from the user's position, with no filter on the area "
+                     "it is in: an area in brackets after its name only says where it is.")
+    elif coordinates_from_context(location_context):
         parts.append("The user's position is available as $latitude and $longitude (WGS84). "
                      "Use it for 'near me' or distance questions.")
     elif area:
@@ -791,7 +796,8 @@ def _read_reply(raw, question, conversation_context, location_context, want_titl
         parameters.update(coordinates)
     intent = payload.get("intent") if isinstance(payload.get("intent"), dict) else None
     cypher, parameters = lift_area_names(*apply_defaults(cypher, parameters, question, conversation_context,
-                                                         normalised_intent(intent)["all_day"]))
+                                                         normalised_intent(intent)["all_day"],
+                                                         spot=search_point_from_context(location_context) is not None))
     if NAME_LABEL.search(payload["cypher"]) or "replace(replace(replace(" in cypher:
         parameters = _apostrophe_free_words(parameters, cypher)
     kg_debug("Cypher (unvalidated)", {"cypher": cypher, "parameters": parameters})
@@ -837,7 +843,8 @@ def lift_area_names(cypher: str, parameters: dict[str, Any]) -> tuple[str, dict[
 
 
 def apply_defaults(cypher: str, parameters: dict[str, Any], question: str,
-                   conversation_context: str = "", all_day: bool = False) -> tuple[str, dict[str, Any]]:
+                   conversation_context: str = "", all_day: bool = False,
+                   spot: bool = False) -> tuple[str, dict[str, Any]]:
     parameters = {name: value for name, value in parameters.items() if name not in (DEFAULT_RADIUS, DEFAULT_MIN_REVIEWS)}
     stated = explicit_radius_meters(question)
     for name in dict.fromkeys(_radius_parameters(cypher)):
@@ -849,7 +856,8 @@ def apply_defaults(cypher: str, parameters: dict[str, Any], question: str,
             cypher = re.sub(rf"\${name}\b", f"${DEFAULT_RADIUS}", cypher)
             parameters.pop(name, None)
     if re.search(rf"\${DEFAULT_RADIUS}\b", cypher):
-        parameters[DEFAULT_RADIUS] = _default_radius(question, conversation_context)
+        parameters[DEFAULT_RADIUS] = default_radius(question, spot=True) if spot \
+            else _default_radius(question, conversation_context)
     if re.search(rf"\${DEFAULT_MIN_REVIEWS}\b", cypher):
         parameters[DEFAULT_MIN_REVIEWS] = policy("ranking").get("rated_minimum_reviews", RATED_MINIMUM_REVIEWS)
     return _without_unasked_24_7(cypher, all_day), parameters

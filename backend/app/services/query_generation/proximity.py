@@ -20,14 +20,21 @@ GENERIC_PLACES = re.compile(
 DISTANCE_PATTERN = r"(?<![\w.])(-?\d+(?:\.\d+)?)\s*(km|kilomet(?:er|re)s?|m|met(?:er|re)s?)\b"
 
 
+# The position a search measures from: the user's, or a place they named ("Search point: CIMB Bank (bank, in SS 2)").
+POSITION = re.compile(r"(User browser coordinates|Search point: (.+?)):\s*latitude\s+(-?\d+(?:\.\d+)?),\s*"
+                      r"longitude\s+(-?\d+(?:\.\d+)?)\.?", re.I)
+
+
+def search_point_from_context(context: str) -> str | None:
+    match = POSITION.fullmatch((context or "").strip())
+    return match.group(2) if match else None
+
+
 def coordinates_from_context(context: str) -> dict[str, float] | None:
-    match = re.fullmatch(
-        r"User browser coordinates:\s*latitude\s+(-?\d+(?:\.\d+)?),\s*longitude\s+(-?\d+(?:\.\d+)?)\.?",
-        context.strip(), re.I,
-    )
+    match = POSITION.fullmatch((context or "").strip())
     if not match:
         return None
-    latitude, longitude = map(float, match.groups())
+    latitude, longitude = map(float, match.groups()[2:])
     if not (math.isfinite(latitude) and math.isfinite(longitude) and abs(latitude) <= 90 and abs(longitude) <= 180):
         return None
     return {"latitude": latitude, "longitude": longitude}
@@ -55,7 +62,8 @@ def mode_for(query: str) -> str | None:
     return None
 
 
-def default_radius(query: str) -> int | None:
+# spot: around a place the user named (a bank), not the user.
+def default_radius(query: str, spot: bool = False) -> int | None:
     settings = policy("proximity")
     mode = mode_for(query)
     if mode == "distance_measurement":
@@ -69,6 +77,8 @@ def default_radius(query: str) -> int | None:
         return settings["walking_radius_meters"]
     if mode == "delivery_search":
         return settings["delivery_radius_meters"]
+    if spot:
+        return policy("search_point")["radius_meters"]
     for venue, radius in settings["venue_radius_meters"].items():
         if re.search(rf"\b{re.escape(venue)}s?\b", query, re.I):
             return radius
@@ -81,9 +91,12 @@ def _time_words() -> str:
 
 
 # The words after each "in", "near", "at"... up to punctuation; the place lookup decides where the name ends.
-def place_phrases(user_query: str) -> list[str]:
+# before: only after these words ("near", "close to").
+def place_phrases(user_query: str, before: list[str] | None = None) -> list[str]:
     phrases = []
-    for match in re.finditer(r"\b(?:near|in|at|around|within|close to)\s+", user_query, flags=re.IGNORECASE):
+    starts = "|".join(r"\s+".join(map(re.escape, word.split())) for word in before) if before \
+        else r"near|in|at|around|within|close to"
+    for match in re.finditer(rf"\b(?:{starts})\s+", user_query, flags=re.IGNORECASE):
         rest = user_query[match.end():]
         if re.match(rf"(?:{_time_words()}\d{{1,2}}(?::\d{{2}})?\s*(?:am|pm)|\d{{1,2}}:\d{{2}})\b", rest, re.I):
             continue

@@ -32,10 +32,15 @@ class Location:
     text: str = ""
 
 
-def resolve_location(question: str) -> Location:
+def near_text(question: str) -> str:
     text = question
     for pattern, replacement in NEAR_PHRASES:
         text = pattern.sub(replacement, text)
+    return text
+
+
+def resolve_location(question: str) -> Location:
+    text = near_text(question)
     normalized = normalize_query_text(text)
     modes = policy("proximity")["modes"]
     terms = {term for mode in POSITION_MODES for term in modes.get(mode, {}).get("terms", [])}

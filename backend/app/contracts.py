@@ -45,6 +45,8 @@ class QueryPlan:
     result_limit: int = policy("results")["default_limit"]
     business: bool = False
     intent: dict[str, Any] = field(default_factory=dict)
+    # The named place $latitude and $longitude are ("CIMB Bank, SS 2"); "" when they are the user's.
+    search_point: str = ""
 
 
 @dataclass(frozen=True)

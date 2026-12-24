@@ -4,6 +4,7 @@ import re
 from typing import Any
 
 from ...contracts import MapOverlay, QueryPlan
+from ..query_generation.cypher_generation import load_vocabulary
 from ..shared.graph_facts import landmark
 from ..shared.messages import response
 from ..shared.neo4j import execute_cypher
@@ -164,7 +165,11 @@ def _search_centre(plan: QueryPlan, rows: list[dict[str, Any]], timeout_seconds:
     radius = next((plan.parameters[name] for name in RADIUS_PARAMETERS
                    if isinstance(plan.parameters.get(name), (int, float))), None)
     properties = {"radius_m": radius} if radius else {}
-    point = _point(plan.parameters.get("latitude"), plan.parameters.get("longitude"))
+    # The shared position is the centre only when the query measures from it, not for "near Starling Mall".
+    measured = re.search(r"\$latitude\b", plan.cypher or "")
+    point = _point(plan.parameters.get("latitude"), plan.parameters.get("longitude")) if measured else None
+    if point and plan.search_point:
+        return MapOverlay("radius:place", "radius", plan.search_point, point, properties)
     if point:
         return MapOverlay("radius:user", "radius", "Your location", point, properties)
     anchors = list(dict.fromkeys(row["anchor_id"] for row in rows if row.get("anchor_id") is not None))
@@ -175,8 +180,12 @@ def _search_centre(plan: QueryPlan, rows: list[dict[str, Any]], timeout_seconds:
             if point else None
     # A named landmark ("near 1 Utama"): the one the results are near, the same one the dish search keeps to.
     ids = list(dict.fromkeys(row["restaurant_id"] for row in rows if row.get("restaurant_id") is not None))
-    found = landmark((plan.intent or {}).get("near"), ids, timeout_seconds) if ids else None
+    near = (plan.intent or {}).get("near") or {}
+    found = landmark(near, ids, timeout_seconds) if ids else None
     point = _point(found.get("latitude"), found.get("longitude")) if found else None
+    # NEAR links reach as far as the kind's counting radius (categories.json).
+    reach = (load_vocabulary()["columns"]["nearby_place.kind"]["values"].get(near.get("kind")) or {}).get("radius_m")
+    properties = properties or ({"radius_m": reach} if reach and re.search(r":NEAR\b", plan.cypher or "") else {})
     return MapOverlay("radius:landmark", "radius", found["name"], point, properties) if point else None
 
 

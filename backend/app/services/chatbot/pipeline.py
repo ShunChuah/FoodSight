@@ -7,12 +7,14 @@ from time import perf_counter
 from typing import Callable
 
 from ...contracts import FailureReason, GuardrailDecision
-from ..insight_generation import clarification
+from ..insight_generation import clarification, search_point
 from ..insight_generation.answer_writer import generate_answer
+from ..insight_generation.clarification import Clarification
 from ..insight_generation.graph_evidence import build_graph_evidence
 from ..insight_generation.graph_query import query_graph
 from ..maps.photos import with_photos
 from ..query_generation.coverage import coverage_reply
+from ..query_generation.gazetteer import words
 from ..query_generation.location import resolve_location
 from ..query_generation.scope import classify_query_scope
 from ..shared import progress
@@ -112,18 +114,32 @@ def _respond(user_query, messages, location_context, location_permission_denied,
         may_clarify, picked = not (previous_reply and previous_reply["content"].rstrip().endswith("?")), None
     else:
         may_clarify, picked = not pending_question, clarification.picked(pending_question, user_query)
+    place = decision.detected_location if decision.location_kind == "named" else None
+    # A spot to be near (a bank, a petrol station) is searched from its pin, like the user's own position.
+    point = search_point.resolve(user_query, location_context, picked=picked,
+                                 pending=pending_question if isinstance(pending_question, dict) else None,
+                                 chat_state=chat_state, follow_up=decision.location_kind == "anywhere",
+                                 may_clarify=may_clarify, deadline=deadline)
+    if isinstance(point, Clarification):
+        note_turn(outcome="clarification", clarification=f"{point.kind}: {point.check}")
+        return AssistantTurn(point.question, quick_replies=list(point.options), pending=point.pending())
+    if point:
+        note_turn(search_point={"name": point.name, "area": point.area, "kept": point.kept})
+        location_context, picked = point.context(), None if picked and picked.get("spot") else picked
+        place = None if place and set(words(place)) & set(words(point.asked or point.name)) else place
+        progress.set_place(point.name)
     replies: dict = {}
     result = query_graph(user_query, conversation_context, location_context, deadline=deadline,
                          replies=replies, want_title=title_needed, may_clarify=may_clarify, picked=picked,
                          chat_state=state_text, shown=shown_places(chat_state) if state_text else (),
-                         named_place=decision.detected_location if decision.location_kind == "named" else None)
+                         named_place=place, search_point=point)
     answer = generate_answer(user_query, result, conversation_context=conversation_context, deadline=deadline,
                              on_answer=on_answer)
     note_turn(result=result.status, answer=answer.status, used_llm=answer.used_llm)
     kg_debug("Final answer", answer.text)
     has_rows = result.status == "success" and bool(result.records)
-    place = decision.detected_location if decision.location_kind == "named" else None
-    state = search_state(result.query_plan, result.records, place) if has_rows else \
+    near = point.state() if point and result.query_plan.search_point else None
+    state = search_state(result.query_plan, result.records, place, near) if has_rows else \
         after_empty(chat_state, result.query_plan) if result.status == "no_results" else None
     return AssistantTurn(
         answer=answer.text or LLM_ERROR_ANSWER,

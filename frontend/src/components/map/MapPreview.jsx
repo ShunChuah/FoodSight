@@ -18,7 +18,7 @@ import MapView from "@arcgis/core/views/MapView.js";
 import * as reactiveUtils from "@arcgis/core/core/reactiveUtils.js";
 import AttributionViewModel from "@arcgis/core/widgets/Attribution/AttributionViewModel.js";
 import { basemapSpec } from "../../services/mapBasemaps";
-import { AREA_COLOR, CLUSTER_STOPS, MARKED_OUTLINE, RADIUS_COLOR, alternativeLine, areaShadeColor, areaShading, legendEntries, mapOverlays, siteLabel, overlayFacts, overlayGroups, polygonRings } from "../../services/mapOverlays";
+import { AREA_COLOR, CLUSTER_STOPS, MARKED_OUTLINE, RADIUS_COLOR, alternativeLine, radiusColor, areaShadeColor, areaShading, legendEntries, mapOverlays, siteLabel, overlayFacts, overlayGroups, polygonRings } from "../../services/mapOverlays";
 import { mapPlaces, marksNamed } from "../../services/mapPlaces";
 import { locationError, locationView, zoomView } from "../../services/mapGeometry";
 import { markerImage, symbolKey, symbolLegend } from "../../services/mapSymbols";
@@ -154,7 +154,8 @@ function declutterNames(view, names) {
     const point = view.toScreen(name.geometry);
     if (!point) continue;
     const half = (name.attributes.text.length * LABEL_CHAR_PX) / 2 + 4;
-    const box = { left: point.x - half, right: point.x + half, top: point.y - LABEL_HEIGHT_PX / 2, bottom: point.y + LABEL_HEIGHT_PX / 2 };
+    const y = point.y - ((name.symbol?.yoffset ?? 0) * 4) / 3;
+    const box = { left: point.x - half, right: point.x + half, top: y - LABEL_HEIGHT_PX / 2, bottom: y + LABEL_HEIGHT_PX / 2 };
     const clash = kept.some((other) => box.left < other.right && other.left < box.right && box.top < other.bottom && other.top < box.bottom);
     name.visible = !clash;
     if (!clash) kept.push(box);
@@ -166,16 +167,22 @@ function contextLayer(layer) {
     opacity: layer.opacity, minScale: layer.minScale ?? 0, copyright: CONTEXT.copyright, outFields: [CONTEXT.field, CONTEXT.name_field], popupEnabled: false, visible: false });
 }
 
+// Each search centre is named on the map, above its pin, like an area.
 function radiusGraphics(overlays) {
-  return overlays.filter((overlay) => overlay.kind === "radius").flatMap((overlay) => {
+  const shapes = [];
+  const names = [];
+  for (const overlay of overlays.filter((item) => item.kind === "radius")) {
     const [longitude, latitude] = overlay.geometry.coordinates;
     const center = { type: "point", longitude, latitude };
-    const graphics = [new Graphic({ geometry: center, attributes: { overlayId: overlay.id }, symbol: { type: "simple-marker", color: RADIUS_COLOR, size: 12, outline: { color: "white", width: 2 } } })];
+    const color = radiusColor(overlay);
     const radius = overlay.properties?.radius_m;
-    if (radius > 0) graphics.unshift(new Graphic({ geometry: new Circle({ center, radius, radiusUnit: "meters", geodesic: true }), attributes: { overlayId: overlay.id },
-      symbol: { type: "simple-fill", color: `${RADIUS_COLOR}14`, outline: { color: RADIUS_COLOR, width: 1.5, style: "dash" } } }));
-    return graphics;
-  });
+    if (radius > 0) shapes.push(new Graphic({ geometry: new Circle({ center, radius, radiusUnit: "meters", geodesic: true }), attributes: { overlayId: overlay.id },
+      symbol: { type: "simple-fill", color: `${color}14`, outline: { color, width: 1.5, style: "dash" } } }));
+    shapes.push(new Graphic({ geometry: center, attributes: { overlayId: overlay.id }, symbol: { type: "simple-marker", color, size: 12, outline: { color: "white", width: 2 } } }));
+    names.push(new Graphic({ geometry: center, attributes: { overlayId: overlay.id, priority: -1, text: overlay.label },
+      symbol: { type: "text", text: overlay.label, color, haloColor: "white", haloSize: 1.5, yoffset: 12, font: { size: 11, weight: "bold" } } }));
+  }
+  return { shapes, names };
 }
 
 function hotspotLayer(overlays) {
@@ -305,19 +312,22 @@ function MapPreview({ mapData, darkMode = false, playRequest = 0, script = null,
     };
     try {
       const areas = areaGraphics(overlays);
+      const centres = radiusGraphics(overlays);
+      const names = [...centres.names, ...areas.names];
       const context = CONTEXT_LAYERS.filter((layer) => groups.some((group) => group.id === layer.id))
         .map((layer) => [layer.id, contextLayer(layer)]);
       const layers = {
         mask: new GraphicsLayer({ title: "Around the area", graphics: [maskGraphic(overlays, false)].filter(Boolean) }),
         areas: new GraphicsLayer({ title: "Area boundaries", graphics: areas.shapes }),
         areaNames: new GraphicsLayer({ title: "Area names", graphics: areas.names }),
+        radiusNames: new GraphicsLayer({ title: "Search centre names", graphics: centres.names }),
         ...Object.fromEntries(context),
-        radius: new GraphicsLayer({ title: "Search radius", graphics: radiusGraphics(overlays) }),
+        radius: new GraphicsLayer({ title: "Search radius", graphics: centres.shapes }),
         clusters: hotspotLayer(overlays),
         markers: markerLayer(places),
         you: new GraphicsLayer({ title: "Your location" }),
       };
-      const map = new ArcGISMap({ layers: [layers.clusters, ...context.map(([, layer]) => layer), layers.mask, layers.areas, layers.radius, layers.markers, layers.areaNames, layers.you].filter(Boolean) });
+      const map = new ArcGISMap({ layers: [layers.clusters, ...context.map(([, layer]) => layer), layers.mask, layers.areas, layers.radius, layers.markers, layers.areaNames, layers.radiusNames, layers.you].filter(Boolean) });
       // Web Mercator is set up front because the basemap arrives in a later effect, and the view would otherwise
       // take its projection from the WGS84 overlays and leave the basemap tiles blank.
       view = new MapView({ container: container.current, map, center: NEUTRAL_CENTER, zoom: 13, spatialReference: { wkid: 3857 },
@@ -325,7 +335,7 @@ function MapPreview({ mapData, darkMode = false, playRequest = 0, script = null,
       attribution = new AttributionViewModel({ view });
       reactiveUtils.watch(() => attribution.items.toArray().map((item) => item.text).filter(Boolean).join(", "),
         (text) => setCredits([...new Set(text.split(/\s*,\s*/).filter(Boolean))].join(", ")), { initial: true });
-      reactiveUtils.watch(() => view.ready && view.stationary, (still) => still && declutterNames(view, areas.names), { initial: true });
+      reactiveUtils.watch(() => view.ready && view.stationary, (still) => still && declutterNames(view, names), { initial: true });
 
       // Hovering a dot shows its card; the card stays while the pointer moves onto it. Only the latest pointer
       // position is checked, once per frame, so a quick move never leaves an old card behind.
@@ -375,7 +385,8 @@ function MapPreview({ mapData, darkMode = false, playRequest = 0, script = null,
           setInfo(null);
           return dispatch({ type: "select_place", id: place.attributes.placeId });
         }
-        const shape = await hitAt(view, layers.radius, event, "overlayId") ?? await hitAt(view, layers.areas, event, "overlayId");
+        // A search centre is named on the map already, so only areas open a card.
+        const shape = await hitAt(view, layers.areas, event, "overlayId");
         const overlay = shape && !shape.attributes.whole && overlays.find((item) => item.id === shape.attributes.overlayId);
         setInfo(overlay ? { title: overlay.label, facts: overlayFacts(overlay.properties), x: event.x, y: event.y } : null);
       });
@@ -431,6 +442,7 @@ function MapPreview({ mapData, darkMode = false, playRequest = 0, script = null,
     }
     for (const layer of CONTEXT_LAYERS) if (layers[layer.id]) layers[layer.id].visible = state.visible[layer.id] === true;
     layers.areaNames.visible = layers.areas.visible;
+    layers.radiusNames.visible = layers.radius.visible;
     layers.markers.visible = !scene || scene.places;
   }, [state.visible, scene, places, overlays]);
 

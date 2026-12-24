@@ -29,6 +29,14 @@
       "place_descriptors": ["city", "centre", "center", "town", "downtown", "area", "district", "island", "side"],
       "settlement_words": ["taman", "bandar", "kampung"]
     },
+    "search_point": {
+      "description": "A place to be near that is a spot, not an area (a bank, a petrol station): the search measures from its pin. near_words: words before a place to be near; one no source knows is asked about. lead_words: words before its name that are not part of it. area_kinds: map kinds searched by their area instead. radius_meters: the default distance from a spot. same_spot_m: entries this close are one spot (a bank and its ATM).",
+      "near_words": ["near", "close to", "next to", "beside", "opposite"],
+      "lead_words": ["a", "an", "the", "any", "some"],
+      "area_kinds": ["road", "city", "town", "suburb", "quarter", "neighbourhood", "village", "hamlet", "locality", "residential area", "commercial area", "industrial area", "retail area"],
+      "radius_meters": 1000,
+      "same_spot_m": 100
+    },
     "alcohol": {
       "description": "FoodSight recommends food and non-alcoholic drinks only. A question that asks for pubs, bars or alcohol (any of terms, as a whole word) is answered before any LLM call with response alcohol.decline and suggestions as quick replies. Words inside not_alcohol (a salad bar, an alcohol-free place, whether a place serves alcohol, which a halal check needs) are taken out first, so those questions go on as usual.",
       "terms": ["pub", "pubs", "bar", "bars", "beer", "beers", "alcohol", "alcoholic", "liquor", "wine", "wines", "cocktail", "cocktails", "whisky", "whiskey", "vodka", "booze", "brewery", "breweries", "happy hour", "nightclub", "nightclubs", "minum arak", "arak"],
