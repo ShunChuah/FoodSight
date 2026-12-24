@@ -1,0 +1,18 @@
+# The website on the server (docker-compose.prod.yml): built once with Node, then served by
+# Caddy, which also passes /api to the backend (deploy/Caddyfile).
+# The laptop keeps using Dockerfile (the Vite dev server).
+
+FROM node:24-alpine AS build
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY . .
+# Written into the website when it is built (only VITE_* values reach the browser).
+ARG VITE_API_BASE_URL
+ARG VITE_ARCGIS_API_KEY=
+ENV VITE_API_BASE_URL=$VITE_API_BASE_URL \
+    VITE_ARCGIS_API_KEY=$VITE_ARCGIS_API_KEY
+RUN test -n "$VITE_API_BASE_URL" && npm run build
+
+FROM caddy:2
+COPY --from=build /app/dist /srv

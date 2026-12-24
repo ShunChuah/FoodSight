@@ -1,0 +1,40 @@
+# FoodSight on the server (docker-compose.prod.yml): the website and its API at one address.
+# DOMAIN comes from the server's .env, such as foodsightt.com; its DNS records (@ and www) must
+# point to this server. Caddy gets the HTTPS certificates from Let's Encrypt by itself, renews
+# them, and sends http:// visitors to https://.
+
+# www.foodsightt.com goes to foodsightt.com.
+www.{$DOMAIN} {
+	redir https://{$DOMAIN}{uri} permanent
+}
+
+{$DOMAIN} {
+	# The built website (frontend/Dockerfile.prod).
+	root * /srv
+
+	# The API: every address under /api goes to the backend.
+	handle /api/* {
+		reverse_proxy backend:8000 {
+			# Pass the chat's answer stream on as it comes, not in one piece at the end.
+			flush_interval -1
+		}
+	}
+
+	# The built files: each build gives them new names, so a browser may keep them for a year.
+	handle /assets/* {
+		@found file
+		header @found Cache-Control "public, max-age=31536000, immutable"
+		encode zstd gzip
+		file_server
+	}
+
+	# Every other address is the website. One that is no file, such as /chat or /admin, gets
+	# index.html, and React shows its page (no "404" on a reload). Checked again on every visit,
+	# so an update shows at once.
+	handle {
+		header Cache-Control "no-cache"
+		encode zstd gzip
+		try_files {path} /index.html
+		file_server
+	}
+}
