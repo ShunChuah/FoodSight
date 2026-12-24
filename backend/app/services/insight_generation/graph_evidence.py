@@ -36,6 +36,15 @@ RETURN elementId(a) AS source_id, labels(a)[0] AS source_label, properties(a) AS
 ORDER BY position, type, target_label, target_id
 """.strip()
 
+# The graph landmarks a search was around, linked to the restaurants NEAR them.
+NEAR_LANDMARKS = """
+MATCH (r:Restaurant)-[rel:NEAR]->(b:NearbyPlace)
+WHERE r.restaurant_id IN $ids AND b.name IN $landmarks
+RETURN elementId(r) AS source_id, labels(r)[0] AS source_label, properties(r) AS source_properties,
+       type(rel) AS type,
+       elementId(b) AS target_id, labels(b)[0] AS target_label, properties(b) AS target_properties
+""".strip()
+
 # Each area, its city and (for hotspot answers) its food clusters.
 AREA_SUBGRAPH = """
 UNWIND range(0, size($areas) - 1) AS position
@@ -62,9 +71,11 @@ class GraphEvidenceError(RuntimeError):
     pass
 
 
-# The graph behind an answer: its restaurants, or its areas if it has none.
+# The graph behind an answer: its restaurants, or its areas if it has none. landmarks: the graph's NearbyPlace names
+# the search was around, linked to the restaurants NEAR them.
 def build_graph_evidence(records: list[dict[str, Any]], scope: EvidenceScope | None = None, cypher: str = "",
-                         parameters: dict | None = None, answer: str = "") -> dict | None:
+                         parameters: dict | None = None, answer: str = "",
+                         landmarks: tuple[str, ...] = ()) -> dict | None:
     rows = [row for row in records[:MAX_RESTAURANTS] if isinstance(row, dict)]
     if scope:
         ids, anchors, areas = list(dict.fromkeys(scope.restaurant_ids))[:MAX_RESTAURANTS], [], list(scope.areas)
@@ -75,7 +86,8 @@ def build_graph_evidence(records: list[dict[str, Any]], scope: EvidenceScope | N
         areas = [] if ids else list(dict.fromkeys(str(row["area_name"]) for row in rows if row.get("area_name")))
     # Areas first, so the node limit keeps them.
     reads = ([(AREA_SUBGRAPH, {"areas": areas, "hotspots": bool(scope and scope.hotspots)})] if areas else []) + \
-        ([(RESTAURANT_SUBGRAPH, {"ids": ids, "anchors": anchors})] if ids else [])
+        ([(RESTAURANT_SUBGRAPH, {"ids": ids, "anchors": anchors})] if ids else []) + \
+        ([(NEAR_LANDMARKS, {"ids": ids, "landmarks": list(landmarks)})] if ids and landmarks else [])
     found = []
     for query, query_parameters in reads:
         result = execute_cypher(query, query_parameters)

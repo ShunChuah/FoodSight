@@ -45,8 +45,10 @@ class QueryPlan:
     result_limit: int = policy("results")["default_limit"]
     business: bool = False
     intent: dict[str, Any] = field(default_factory=dict)
-    # The named place $latitude and $longitude are ("CIMB Bank, SS 2"); "" when they are the user's.
-    search_point: str = ""
+    # The places the user named that the query measures from ({name, latitude, longitude}); () for the user's position.
+    centres: tuple[dict[str, Any], ...] = ()
+    # With several centres, how their results join: any, all, between or compare.
+    joined: str = ""
 
 
 @dataclass(frozen=True)
@@ -112,6 +114,8 @@ class MapResult:
     message: str | None = None
     overlays: tuple[MapOverlay, ...] = ()
     tour: MapTour = "picks"
+    # The kinds of place the answer is about (a station, a petrol station, parking): their map layers start on.
+    context: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -119,6 +123,7 @@ class MapResult:
             "version": 3,
             "map_mode": "restaurant_markers",
             "tour": self.tour,
+            "context": list(self.context),
             "feature_collection": {
                 "type": "FeatureCollection",
                 "features": [feature.to_geojson() for feature in self.features],

@@ -25,13 +25,23 @@ POSITION = re.compile(r"(User browser coordinates|Search point: (.+?)):\s*latitu
                       r"longitude\s+(-?\d+(?:\.\d+)?)\.?", re.I)
 
 
+# One line per position; several search points when the user named several places.
+def _positions(context: str) -> list[re.Match]:
+    lines = [line.strip() for line in (context or "").strip().splitlines() if line.strip()]
+    found = [POSITION.fullmatch(line) for line in lines]
+    return found if found and all(found) else []
+
+
+def search_points_from_context(context: str) -> list[str]:
+    return [match.group(2) for match in _positions(context) if match.group(2)]
+
+
 def search_point_from_context(context: str) -> str | None:
-    match = POSITION.fullmatch((context or "").strip())
-    return match.group(2) if match else None
+    return next(iter(search_points_from_context(context)), None)
 
 
 def coordinates_from_context(context: str) -> dict[str, float] | None:
-    match = POSITION.fullmatch((context or "").strip())
+    match = next(iter(_positions(context)), None)
     if not match:
         return None
     latitude, longitude = map(float, match.groups()[2:])
@@ -90,17 +100,20 @@ def _time_words() -> str:
     return "".join(f"{re.escape(word)}|" for word in policy("proximity").get("time_words", []))
 
 
+PLACE_WORDS = ("near", "in", "at", "around", "within", "close to")
+
+
 # The words after each "in", "near", "at"... up to punctuation; the place lookup decides where the name ends.
-# before: only after these words ("near", "close to").
-def place_phrases(user_query: str, before: list[str] | None = None) -> list[str]:
+# before: only after these words ("near", "close to"); commas: a list's commas are kept.
+def place_phrases(user_query: str, before: list[str] | tuple[str, ...] | None = None, commas: bool = False) -> list[str]:
     phrases = []
-    starts = "|".join(r"\s+".join(map(re.escape, word.split())) for word in before) if before \
-        else r"near|in|at|around|within|close to"
+    starts = "|".join(r"\s+".join(map(re.escape, word.split())) for word in before or PLACE_WORDS)
+    end = r"[?!.;:]|[^\w\s'’&/,-]" if commas else r"[?!.,;:]|[^\w\s'’&/-]"
     for match in re.finditer(rf"\b(?:{starts})\s+", user_query, flags=re.IGNORECASE):
         rest = user_query[match.end():]
         if re.match(rf"(?:{_time_words()}\d{{1,2}}(?::\d{{2}})?\s*(?:am|pm)|\d{{1,2}}:\d{{2}})\b", rest, re.I):
             continue
-        phrase = " ".join(re.split(r"[?!.,;:]|[^\w\s'’&/-]", rest, maxsplit=1)[0].split())
+        phrase = " ".join(re.split(end, rest, maxsplit=1)[0].split())
         if not phrase or GENERIC_PLACES.match(phrase) or is_user_reference(phrase) \
                 or re.match(r"^\d+(?:\.\d+)?\s*(?:km|m|kilometres?|kilometers?|metres?|meters?)\b", phrase, re.I):
             continue

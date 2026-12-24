@@ -109,7 +109,11 @@ def tour_steps(map_data: dict | None, step_ids: list[str]) -> list[dict]:
     overlays = {overlay.get("id"): overlay for overlay in map_data.get("overlays") or [] if isinstance(overlay, dict)}
     # The all-of-PJ region is only a backdrop, never a tour step (as in cinematicScript.js).
     areas = [overlay for overlay in overlays.values() if overlay.get("kind") == "area" and not (overlay.get("properties") or {}).get("whole")]
-    radius = next((overlay for overlay in overlays.values() if overlay.get("kind") == "radius"), None)
+    # Landmarks the places are near are not where the search started (as in cinematicScript.js).
+    circles = [overlay for overlay in overlays.values()
+               if overlay.get("kind") == "radius" and not (overlay.get("properties") or {}).get("reference")]
+    radius = next((overlay for overlay in circles if (overlay.get("properties") or {}).get("radius_m")),
+                  circles[0] if circles else None)
     steps = []
     for step_id in dict.fromkeys(step_ids):
         if not isinstance(step_id, str) or not STEP_ID.match(step_id):
@@ -121,7 +125,8 @@ def tour_steps(map_data: dict | None, step_ids: list[str]) -> list[dict]:
             steps.append({"id": step_id, "kind": "area", "facts": {"name": overlay.get("label"), **(overlay.get("properties") or {})}})
         elif step_id == "radius" and radius:
             steps.append({"id": step_id, "kind": "search circle",
-                          "facts": {"centre": radius.get("label"), **(radius.get("properties") or {})}})
+                          "facts": {"centre": radius.get("label"), **(radius.get("properties") or {}),
+                                    **({"places": [circle.get("label") for circle in circles]} if len(circles) > 1 else {})}})
         elif step_id == "areas" and areas:
             steps.append({"id": step_id, "kind": "areas compared", "facts": {"areas": [area.get("label") for area in areas]}})
         elif step_id == "places" and places:

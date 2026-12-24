@@ -16,7 +16,7 @@ from .analysis_method import market_method
 from .answer_prompts import ANALYST_INSTRUCTIONS, MIX_FORMAT
 from ..query_generation.cypher_generation import RECOMMENDATION
 from .market_mix import COMPARED, MANY_VALUES, NOT_KNOWN
-from .answer_text import _earlier_chat, _sentence, _text_of, _without_markers, advice_lines, area_label, clean_opening, lead_with
+from .answer_text import _earlier_chat, _sentence, _text_of, _without_markers, advice_lines, area_label, area_title, clean_opening, lead_with
 from .study_answer import _money
 
 # Each mix dimension's heading and first column.
@@ -622,16 +622,16 @@ def _compare_table(rows: list[dict[str, Any]]) -> list[str]:
                       [[area_label(row["group"]), str(row["restaurants"]),
                         *(str(row["nearby"].get(kind, 0)) for kind in kinds)] for row in rows])
     matched = "For " + " or ".join(rows[0]["focus"]) if rows[0]["mix_by"] == "target_segment" else "Matching"
-    shown = len([row for row in rows if not row.get("named")]) + 1
 
-    def name(row: dict[str, Any]) -> str:
+    # A named area's rank is given when areas ranked above it are not in the table.
+    def name(row: dict[str, Any], position: int) -> str:
         if not row.get("named"):
-            return area_label(row["group"])
-        return f"**{area_label(row['group'])}**" + (f" (ranked {row['rank']})" if row["rank"] > shown else "")
+            return area_title(row["group"])
+        return f"**{area_title(row['group'])}**" + (f" (ranked {row['rank']})" if row["rank"] != position else "")
 
     return _table(["Area", "Restaurants", matched, "Share", "Average rating"], [False, True, True, True, True],
-                  [[name(row), str(row["restaurants"]), str(row["places"]), _pct(row["share_pct"]),
-                    _rating(row.get("average_rating"))] for row in rows])
+                  [[name(row, position), str(row["restaurants"]), str(row["places"]), _pct(row["share_pct"]),
+                    _rating(row.get("average_rating"))] for position, row in enumerate(rows, 1)])
 
 
 # Worked out in code: the share across PJ to read the table against, and the area with the most in number when
@@ -735,7 +735,9 @@ def render_mix(rows: list[dict[str, Any]], payload: dict | None = None, business
         if top:
             lines += ["", f"**{response('analyst.top_pick', group=top['group'])}**", *_concept_bullets(top)]
     elif kind == "compare_areas":
-        sized = "" if rows[0].get("by_number") else f" (areas with {rows[0]['min_restaurants']}+ open {sized_kind(rows)})"
+        # Named places are all compared, whatever their size.
+        sized = "" if rows[0].get("by_number") or rows[0].get("around_m") else \
+            f" (areas with {rows[0]['min_restaurants']}+ open {sized_kind(rows)})"
         lines += ["", f"**{_compare_title(rows)}**{sized}", "", *_compare_table(rows)]
         highlights = compare_highlights(rows)
         if highlights:
@@ -790,6 +792,7 @@ def _for_reader(rows: list[dict[str, Any]], business: bool) -> list[dict[str, An
 def _evidence(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     hidden = {"analysis", "area_name", "area_names", "areas_left_out", "area_restaurants", "pj_restaurants", "score",
               "all_median_reviews", "mix_by", "category", "cuisines", "focus", "most_places", "min_restaurants", "by_number",
+              "around_m",
               "compared", "denser_area", "next_area", "density_verdict", "denser_by_pct", "pj_middle_per_km2",
               "demand_basis", "small_sample", "existing_ids", "together_places", "together_share_pct",
               "pj_together_share_pct", "known_here", *PRICING_SUMMARY, *AREA_PEOPLE}

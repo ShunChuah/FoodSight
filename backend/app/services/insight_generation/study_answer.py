@@ -3,7 +3,7 @@ from collections import Counter
 from typing import Any, Callable
 
 from .analysis_method import study_method
-from .answer_text import TIER_WORDS, _and, _sentence, _text_of, advice_lines, area_label, clean_opening
+from .answer_text import TIER_WORDS, _and, _sentence, _text_of, advice_lines, area_label, area_title, clean_opening
 from ..shared.messages import response, wording
 from .competition_landscape import settings as landscape_settings
 from .market_mix import COMPARED
@@ -165,7 +165,7 @@ def render_area_analysis(rows: list[dict[str, Any]], payload: dict | None = None
         lines += ["", "**Recommended locations**"]
     for index, row in enumerate(shown, 1):
         note = notes.get(index, {})
-        lines += ["", f"**{'' if single else f'{index}. '}{area_label(row['area_name'])} — {row['role']}**"]
+        lines += ["", f"**{'' if single else f'{index}. '}{area_title(row['area_name'])} — {row['role']}**"]
         if _text_of(note.get("summary")):
             lines.append(_sentence(_text_of(note["summary"])))
         lines += [f"- **{name}:** {value}." for name, value in _study_bullets(row)]
@@ -340,7 +340,7 @@ def _study_table(rows: list[dict[str, Any]]) -> list[str]:
     ]
     shown = set(_key_facts(rows[0]))
     # The same name as each area's card above, so the reader can match them.
-    names = [area_label(row["area_name"]) for row in rows]
+    names = [area_title(row["area_name"]) for row in rows]
     table = ["| Criteria | " + " | ".join(names) + " |", "|---|" + "---:|" * len(rows)]
     return table + ["| " + name + " | " + " | ".join(value(row) for row in rows) + " |" for fact, name, value in measures
                     if fact not in shown and any(value(row) != "N/A" for row in rows)]
@@ -392,7 +392,7 @@ def _landscape_table(row: dict[str, Any]) -> list[str]:
         (words["measures"]["competitors_late"].format(time=late),
          f"{facts['competitors_late']} of {facts['competitors']}" if facts["competitors"] else None, None),
     ]
-    head = [f"| {words['columns']['measure']} | {area_label(row['area_name'])} | {words['columns']['typical']} |",
+    head = [f"| {words['columns']['measure']} | {area_title(row['area_name'])} | {words['columns']['typical']} |",
             "|---|---:|---:|"]
     return head + [f"| {name} | {here} | {other or '–'} |" for name, here, other in measures if here is not None]
 

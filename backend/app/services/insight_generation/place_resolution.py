@@ -6,8 +6,10 @@ from typing import Callable
 
 from ...contracts import QueryPlan, RetrievalResult
 from ..query_generation.coverage import OutsidePlace, coverage_reply
+from ..query_generation.cypher_generation import landmarks
+from ..query_generation.location import outside_named
 from ..query_generation.gazetteer import (Place, area_names, areas_named, describe, known_area, places_called,
-                                          without_city, without_settlement, words)
+                                          spots_called, without_city, without_settlement, words)
 from ..shared.config import policy
 from ..shared.diagnostics import note_turn
 from ..shared.messages import response
@@ -24,6 +26,9 @@ PLACE_FACTS = ("\"{name}\" is not an area name in the graph. Known places called
 NO_PLACE_FACTS = ("\"{name}\" is not an area in the graph, and no known place (graph landmarks, OpenStreetMap for "
                   "Selangor and Kuala Lumpur) is called that. If it is a place outside {city}, decline; otherwise "
                   "clarify which area in {city} they mean.")
+LEFT_OUT_FACTS = "{places} outside {city}: leave {them} out and answer for the other places the user named."
+NEAR_FACTS = ("The app finds {places} on the map and searches around {them}: list {them} in near and write the query "
+              "around $latitude and $longitude instead of declining.")
 NEIGHBOURHOOD_FACTS = "\"{name}\" is a neighbourhood in {city}, whatever else shares its name:\n{places}"
 ONE_AREA_FACTS = ("\"{name}\" is not an area name in the graph. Known places called that (graph areas and landmarks, "
                   "OpenStreetMap):\n{places}\nEvery one of them in {city} is in the area \"{area}\": query that area, "
@@ -38,6 +43,19 @@ def place_facts(name: str, places: list[Place]) -> str:
         else NO_PLACE_FACTS.format(name=name, city=city)
 
 
+# The place the guard found outside the city: it only gets this far named with others, so it is left out.
+def left_out_named(name: str | None) -> list[str]:
+    return [" ".join(name.split())] if name and outside_named(name) else []
+
+
+# Facts sent with the question about the place the guard found.
+def question_facts(name: str | None, named: tuple[str, list[Place]] | None) -> str:
+    left = left_out_named(name)
+    if left:
+        return left_out_facts(left) or ""
+    return place_facts(*named) if named else neighbourhood_facts(name)
+
+
 def neighbourhood_facts(name: str | None) -> str:
     areas = areas_named(name) if name else []
     if not areas or any(words(name) in (words(area), words(area.partition(" (")[0])) for area in areas):
@@ -45,11 +63,22 @@ def neighbourhood_facts(name: str | None) -> str:
     return NEIGHBOURHOOD_FACTS.format(name=name, city=policy("coverage")["city"], places=describe(places_called(name)))
 
 
+# A name the graph has no area for, with the places called that. A place to be near (a mall, a bank) is left to the
+# query model, which lists it in near, and looked up after.
 def named_place(name: str | None, deadline: float | None) -> tuple[str, list[Place]] | None:
     if not name or known_area(name, _query_time(deadline)) is not False:
         return None
     places = places_called(name)
+    if any(place.inside and place.source == "landmark" for place in places) or spots_called(name):
+        return None
     return (name, places) if places else None
+
+
+# Places outside the city named with others: left out and the rest searched, not declined.
+def outside_of(names: list[str]) -> list[str]:
+    named = list(dict.fromkeys(str(name) for name in names if str(name).strip()))
+    outside = [name for name in named if outside_named(name)] if len(named) > 1 else []
+    return outside if len(outside) < len(named) else []
 
 
 # An area the model wrote that the graph lacks: a plan with a note, an outside reply, a Clarification or None.
@@ -58,8 +87,11 @@ def from_model_area(plan: QueryPlan, generate: Callable, question: str, conversa
                     deadline: float | None, replies: dict, may_clarify: bool, resolved: str | None = None
                     ) -> tuple[QueryPlan, str | None] | RetrievalResult | Clarification | None:
     done = words(resolved) if resolved else None
+    # A place to be near is looked up on its own; one outside the city named with others is left out.
+    near = [item["name"] for item in landmarks(plan.intent) if item["name"]]
+    skipped = {words(name) for name in [*near, *outside_of([*(plan.intent.get("areas") or []), *near])]}
     name = next((str(area).strip() for area in plan.intent.get("areas") or []
-                 if words(str(area)) != done and known_area(area, _query_time(deadline)) is False), None)
+                 if words(str(area)) not in (done, *skipped) and known_area(area, _query_time(deadline)) is False), None)
     if not name:
         return None
     places = places_called(name)
@@ -67,7 +99,7 @@ def from_model_area(plan: QueryPlan, generate: Callable, question: str, conversa
     exact = places_called(name, exact_only=True)
     if exact and all(place.inside is False for place in exact):
         note_turn(gazetteer={"name": name, "places": [place.name for place in exact], "decision": "outside"})
-        return _outside_reply(question, OutsidePlace(name, exact[0].nearby), conversation_context, replies)
+        return outside_reply(question, OutsidePlace(name, exact[0].nearby), conversation_context, replies)
     # ... or the name is the city's own area spelt another way ("Section 14"), and the filter takes its real name.
     respelt = _respelt_area(plan, name, places, deadline)
     if respelt:
@@ -85,15 +117,15 @@ def from_model_area(plan: QueryPlan, generate: Callable, question: str, conversa
         outside = [place for place in places if place.inside is False]
         if places and not outside:
             return None
-        return _outside_reply(question, OutsidePlace(name, outside[0].nearby if outside else ()), conversation_context,
-                              replies)
+        return outside_reply(question, OutsidePlace(name, outside[0].nearby if outside else ()), conversation_context,
+                             replies)
     if decided.status == "success" and decided.plan:
         return searched_place(replace(decided.plan, business=plan.business or decided.plan.business), name, places,
                               deadline)
     return None
 
 
-def _outside_reply(question: str, place: OutsidePlace, conversation_context: str, replies: dict) -> RetrievalResult:
+def outside_reply(question: str, place: OutsidePlace, conversation_context: str, replies: dict) -> RetrievalResult:
     reply = coverage_reply(question, place, conversation_context)
     replies["quick_replies"] = list(reply.suggestions)
     return RetrievalResult(status="unsupported", query_plan=QueryPlan(), message=reply.message)
@@ -181,8 +213,9 @@ def with_place_name(plan: QueryPlan, name: str, places: list[Place]) -> QueryPla
         return plan
     same = lambda value: _names_the_place(value, asked, places)  # noqa: E731
     parameters = {key: found if same(value) else value for key, value in plan.parameters.items()}
-    near = plan.intent.get("near") or {}
-    intent = {**plan.intent, "near": {**near, "name": found}} if same(near.get("name")) else plan.intent
+    near = landmarks(plan.intent)
+    renamed = [{**item, "name": found} if same(item["name"]) else item for item in near]
+    intent = {**plan.intent, "near": renamed} if renamed != near else plan.intent
     if parameters == plan.parameters and intent is plan.intent:
         return plan
     note_turn(place_name={"asked": name, "searched": found})
@@ -252,6 +285,23 @@ def _as_pattern(cypher: str, parameter: str) -> str:
                     rf"\1.name =~ ${parameter}", cypher, flags=re.IGNORECASE)
     return re.sub(rf"\b({areas})\.name\s*(?:=|CONTAINS|STARTS\s+WITH)\s*\${p}\b", rf"\1.name =~ ${parameter}", cypher,
                   flags=re.IGNORECASE)
+
+
+def left_out_facts(names: list[str]) -> str | None:
+    if not names:
+        return None
+    places = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    return LEFT_OUT_FACTS.format(places=f"{places} is" if len(names) == 1 else f"{places} are",
+                                 city=policy("coverage")["city"], them="it" if len(names) == 1 else "them")
+
+
+# Facts for one retry when the model declined but listed places to be near that may be inside the city.
+def near_facts(names: list[str]) -> str | None:
+    inside = [name for name in dict.fromkeys(names) if name and not outside_named(name)]
+    if not inside:
+        return None
+    places = inside[0] if len(inside) == 1 else ", ".join(inside[:-1]) + " and " + inside[-1]
+    return NEAR_FACTS.format(places=places, them="it" if len(inside) == 1 else "them")
 
 
 # Facts for one retry when the model declined a place that is inside the city ("Sunway").

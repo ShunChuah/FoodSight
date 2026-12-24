@@ -9,9 +9,8 @@ from typing import Callable
 from ...contracts import FailureReason, GuardrailDecision
 from ..insight_generation import clarification, search_point
 from ..insight_generation.answer_writer import generate_answer
-from ..insight_generation.clarification import Clarification
 from ..insight_generation.graph_evidence import build_graph_evidence
-from ..insight_generation.graph_query import query_graph
+from ..insight_generation.graph_query import query_graph, saved_plan
 from ..maps.photos import with_photos
 from ..query_generation.coverage import coverage_reply
 from ..query_generation.gazetteer import words
@@ -115,38 +114,39 @@ def _respond(user_query, messages, location_context, location_permission_denied,
     else:
         may_clarify, picked = not pending_question, clarification.picked(pending_question, user_query)
     place = decision.detected_location if decision.location_kind == "named" else None
-    # A spot to be near (a bank, a petrol station) is searched from its pin, like the user's own position.
-    point = search_point.resolve(user_query, location_context, picked=picked,
-                                 pending=pending_question if isinstance(pending_question, dict) else None,
-                                 chat_state=chat_state, follow_up=decision.location_kind == "anywhere",
-                                 may_clarify=may_clarify, deadline=deadline)
-    if isinstance(point, Clarification):
-        note_turn(outcome="clarification", clarification=f"{point.kind}: {point.check}")
-        return AssistantTurn(point.question, quick_replies=list(point.options), pending=point.pending())
+    # Places to be near (a bank, two malls) are searched from their pins: the query model lists them and they are
+    # looked up after. Only places already settled (an option picked, last turn's places) are known here.
+    pending = pending_question if isinstance(pending_question, dict) else None
+    point = search_point.given(user_query, location_context, picked=picked, pending=pending, chat_state=chat_state,
+                               follow_up=decision.location_kind == "anywhere", deadline=deadline)
+    saved = None
     if point:
-        note_turn(search_point={"name": point.name, "area": point.area, "kept": point.kept})
-        location_context, picked = point.context(), None if picked and picked.get("spot") else picked
-        place = None if place and set(words(place)) & set(words(point.asked or point.name)) else place
-        progress.set_place(point.name)
+        picked = None if picked and (picked.get("spot") or picked.get("centres")) else picked
+        asked = {word for text in point.asked for word in words(text)}
+        place = None if place and set(words(place)) & asked else place
+        saved = None if point.kept else saved_plan(pending)
     replies: dict = {}
     result = query_graph(user_query, conversation_context, location_context, deadline=deadline,
                          replies=replies, want_title=title_needed, may_clarify=may_clarify, picked=picked,
                          chat_state=state_text, shown=shown_places(chat_state) if state_text else (),
-                         named_place=place, search_point=point)
+                         named_place=place, search_point=point, saved_plan=saved)
     answer = generate_answer(user_query, result, conversation_context=conversation_context, deadline=deadline,
                              on_answer=on_answer)
     note_turn(result=result.status, answer=answer.status, used_llm=answer.used_llm)
     kg_debug("Final answer", answer.text)
     has_rows = result.status == "success" and bool(result.records)
-    near = point.state() if point and result.query_plan.search_point else None
+    where = replies.get("where")
+    near = where.state() if where and result.query_plan.centres else None
     state = search_state(result.query_plan, result.records, place, near) if has_rows else \
         after_empty(chat_state, result.query_plan) if result.status == "no_results" else None
+    landmarks = tuple(centre["landmark"] for centre in result.query_plan.centres if centre.get("landmark"))
     return AssistantTurn(
         answer=answer.text or LLM_ERROR_ANSWER,
         failure=result.failure or (None if answer.text else "model"),
         map_data=_with_answer_places(with_photos(result.map_result.to_dict()), answer.places) if has_rows else None,
         build_graph=partial(build_graph_evidence, result.records, result.evidence, cypher=result.query_plan.cypher,
-                            parameters=result.query_plan.parameters, answer=answer.text) if has_rows else None,
+                            parameters=result.query_plan.parameters, answer=answer.text,
+                            landmarks=landmarks) if has_rows else None,
         quick_replies=replies.get("quick_replies", []),
         chat_title=replies.get("chat_title"),
         state=state,

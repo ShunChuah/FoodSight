@@ -4,7 +4,7 @@ from typing import Any
 from ..shared.messages import response, wording
 from .answer_prompts import CARD_FIELDS
 from .answer_text import _sentence, _without_markers, _without_technical, area_label, clean_opening
-from .presentation import distance_label, hours_label, money_label
+from .presentation import distance_phrase, hours_label, money_label
 from .restaurant_card import _profile_card
 
 BRANCH_ONLY = ("area", "address", "nearest_station", "station", "station_type", "station_distance_m", "hours",
@@ -179,8 +179,8 @@ def _compare_entry(row: dict[str, Any], best_for: str | None) -> str:
         lines.append(f"- **Estimated price:** around {money_label(row['average_price'], 'MYR')} per person")
     if row.get("top_branch"):
         lines.append(f"- **{response('brand.top_branch_label')}:** {row['top_branch']}")
-    if distance_label(row.get("distance_m")):
-        lines.append(f"- **Distance:** about {distance_label(row['distance_m'])} away")
+    if distance_phrase(row):
+        lines.append(f"- **Distance:** {distance_phrase(row)}")
     if best_for and best_for.strip():
         text = best_for.strip().rstrip(".")
         lines.append(f"- **Best for:** {text[:1].upper() + text[1:]}")
@@ -202,8 +202,8 @@ def _fact_sentence(row: dict[str, Any]) -> str:
         facts.append(f"rated {row['average_rating']:.1f}{reviews}")
     if isinstance(row.get("average_price"), (int, float)):
         facts.append(f"around {money_label(row['average_price'], 'MYR')} per person")
-    if distance_label(row.get("distance_m")):
-        facts.append(f"about {distance_label(row['distance_m'])} away")
+    if distance_phrase(row):
+        facts.append(distance_phrase(row))
     if not facts:
         return ""
     return "It's " + (", ".join(facts[:-1]) + " and " + facts[-1] if len(facts) > 1 else facts[0]) + "."

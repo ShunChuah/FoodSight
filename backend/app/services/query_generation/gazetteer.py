@@ -37,6 +37,7 @@ class Place:
     nearby: tuple[str, ...] = ()
     source: str = "map"
     brand: str = ""
+    id: str | None = None   # a restaurant's restaurant_id
 
 
 def _settings() -> dict:
@@ -117,8 +118,9 @@ _KEYED: dict = {}
 def _entries() -> tuple[tuple[tuple[str, ...], dict], ...]:
     graph, files = _graph_rows(), _file_rows()
     if _KEYED.get("graph") is not graph or _KEYED.get("size") != len(graph) or _KEYED.get("files") is not files:
-        _KEYED.update(graph=graph, size=len(graph), files=files,
-                      entries=tuple((words(row["name"]), row) for row in (*graph, *files)))
+        entries = tuple((words(row["name"]), row) for row in (*graph, *files))
+        _KEYED.update(graph=graph, size=len(graph), files=files, entries=entries,
+                      words={word for key, _ in entries for word in key})
     return _KEYED["entries"]
 
 
@@ -194,15 +196,17 @@ def _rows(name: str, exact_only: bool = False, guess: bool = True) -> list[dict]
     entries = _entries()
     names = list(dict.fromkeys(key for key in (words(name), words(without_city(name))) if key))
     shorter = [] if exact_only else [key for key in map(without_settlement, names) if key and key not in names]
+    # A word no place name has can match no name exactly or as whole words; only a spelling guess is left.
+    known = _KEYED["words"]
     for wanted in names + shorter:
-        found = _matching(wanted, _whole_only(wanted, exact_only), entries)
+        found = _matching(wanted, _whole_only(wanted, exact_only), entries) if set(wanted) <= known else []
         if found:
             return found
     wanted = names[-1] if names else ()
     if not wanted or _whole_only(wanted, exact_only):
         return []
     kind, bare = _kind_word(wanted)
-    if kind:
+    if kind and set(bare) <= known:
         found = _matching(bare, False, entries, kind) or _matching(bare, False, entries)
         if found:
             return found
@@ -287,7 +291,8 @@ def _spot_rows() -> list[tuple[dict, tuple, tuple, tuple]]:
         areas = {kind.casefold() for kind in policy("search_point")["area_kinds"]}
         rows = [(row, words(row["name"]), words(row.get("brand") or ""), words(row["type"]))
                 for row in files if str(row["type"]).casefold() not in areas]
-        _SPOTS.update(files=files, rows=rows, kinds={kind for *_, kind in rows})
+        _SPOTS.update(files=files, rows=rows, kinds={kind for *_, kind in rows},
+                      firsts={key[0] for _, name, brand, _ in rows for key in (name, brand) if key})
     return _SPOTS["rows"]
 
 
@@ -312,6 +317,9 @@ def spots_called(name: str, skip_kinds: tuple[str, ...] = ()) -> list[Place]:
     if not wanted:
         return []
     rows = _spot_rows()
+    # Every match by name starts with the name's first word; a kind is matched by its own words.
+    if wanted[0] not in _SPOTS["firsts"] and not _singular(wanted) & _SPOTS["kinds"]:
+        return []
     named = [(row, key) for row, key, brand, kind in rows
              if wanted in (key, brand) or (*wanted, *kind) in (key, brand)
              or wanted in ((*key, *kind), (*brand, *kind))]
@@ -349,6 +357,15 @@ def _one_per_spot(places: list[Place]) -> list[Place]:
         if not any(_metres(place, other) <= policy("search_point")["same_spot_m"] for other in kept):
             kept.append(place)
     return kept
+
+
+# "an LRT station" or "malls": every graph landmark of the kind its words name (gazetteer kind_words).
+def landmarks_of_kind(name: str) -> list[Place]:
+    said = words(name)
+    for kind, kind_words in _settings()["kind_words"].items():
+        if said and all(word in kind_words or word.removesuffix("s") in kind_words for word in said):
+            return [_placed_once(row) for row in _graph_rows() if row.get("source") == "landmark" and row["type"] == kind]
+    return []
 
 
 def area_sizes() -> dict[str, int]:

@@ -9,7 +9,7 @@ from ..shared.config import policy
 from ..shared.text import contains_phrase, normalize_query_text
 from .coverage import OutsidePlace
 from .cypher_generation import load_vocabulary, whole_city
-from .gazetteer import is_place, outside_place
+from .gazetteer import is_place, outside_place, words
 from .proximity import explicit_radius_meters, place_phrases
 
 LocationKind = Literal["near_user", "named", "outside", "anywhere"]
@@ -48,9 +48,10 @@ def resolve_location(question: str) -> Location:
     phrases = [phrase for phrase in place_phrases(text)
                if not _starts_with(normalize_query_text(phrase), terms | USER_POSITION_TERMS)]
     named = named_place(phrases)
-    # Answered before any LLM call only when every known place of exactly that name is outside the city.
-    outside = (outside_place(named) or outside_place(_core(named))) if named else None
-    if outside:
+    # Answered before any LLM call only when every known place of exactly that name is outside the city, and no other
+    # place is named with it: "near KLCC or KFC" goes to the query model, which lists both, and KLCC is left out.
+    outside = outside_named(named) if named else None
+    if outside and not _joined(question, named):
         return Location("outside", outside.name, outside, text)
     # A place the lookup does not know is still a place: the query model reads it, the user is not asked for GPS.
     if phrases and not near_user:
@@ -59,6 +60,20 @@ def resolve_location(question: str) -> Location:
             or explicit_radius_meters(normalized) is not None:
         return Location("near_user", named, text=text)
     return Location(text=text)
+
+
+def outside_named(name: str) -> OutsidePlace | None:
+    return outside_place(name) or outside_place(_core(name))
+
+
+# The name is followed by a comma or a join word ("KLCC or KFC"): another place may be named with it.
+def _joined(question: str, name: str) -> bool:
+    joins, size = {",", *(word.casefold() for word in policy("search_point")["join_words"])}, len(name.split())
+    for phrase in place_phrases(near_text(question), commas=True):
+        tokens = re.findall(r",|[^\s,]+", phrase)
+        if words(" ".join(tokens[:size])) == words(name) and len(tokens) > size and tokens[size].casefold() in joins:
+            return True
+    return False
 
 
 def _starts_with(text: str, terms: set[str]) -> bool:

@@ -3,13 +3,15 @@
 import re
 from dataclasses import replace
 from datetime import date, datetime, time
+from itertools import zip_longest
 from time import perf_counter
-from typing import Any
+from typing import Any, Callable
 
 from . import opening_hours
 from .answer_checks import dish_words, singular_forms, spellings
 from ...contracts import QueryPlan
-from ..query_generation.cypher_generation import DEFAULT_RADIUS, check_cypher, relaxed_parameters, translate_cuisines
+from ..query_generation.cypher_generation import (DEFAULT_RADIUS, check_cypher, ontology_graph_schema,
+                                                  relaxed_parameters, translate_cuisines)
 from ..shared.config import policy
 from ..shared.diagnostics import kg_debug
 from ..shared.messages import response
@@ -67,8 +69,7 @@ def _relax(plan: QueryPlan, deadline: float | None,
         if perf_counter() >= stop:
             break
         looser = replace(plan, parameters=parameters, result_limit=min(plan.result_limit, settings["result_limit"]))
-        execution = execute_cypher(*translate_cuisines(looser.cypher, parameters),
-                                   timeout_seconds=max(0.5, stop - perf_counter()))
+        execution = run_around(looser, looser.cypher, parameters, lambda: max(0.5, stop - perf_counter()), "relaxed")
         kg_debug("Cypher relaxed", {"parameters": parameters, "rows": len(execution.records)})
         if execution.status == "success" and len(execution.records) > found:
             return looser, execution, radius
@@ -214,17 +215,13 @@ def wider_radius(plan: QueryPlan, deadline: float | None) -> tuple[int, int] | N
     for step in policy("near_misses")["wider_radius_meters"]:
         if step <= current:
             continue
-        execution = execute_cypher(*translate_cuisines(plan.cypher, {**plan.parameters, name: step}),
-                                   timeout_seconds=_query_time(deadline), purpose="wider radius")
+        execution = run_around(plan, plan.cypher, {**plan.parameters, name: step}, lambda: _query_time(deadline),
+                               "wider radius")
         if execution.status != "success":
             return None
         if execution.records:
             return current, step
     return None
-
-
-def radius_label(meters: int) -> str:
-    return f"{meters / 1000:g} km" if meters >= 1000 else f"{meters} m"
 
 
 def _matches_anywhere(plan: QueryPlan, deadline: float | None) -> bool | None:
@@ -292,8 +289,106 @@ def _run(plan: QueryPlan, deadline: float | None, more_candidates: bool = False,
     if more_candidates:
         maximum = pool or policy("results")["maximum_limit"]
         cypher = re.sub(r"\bLIMIT\s+\d+\b", f"LIMIT {maximum}", cypher, flags=re.IGNORECASE)
-    return execute_cypher(*translate_cuisines(cypher, plan.parameters), timeout_seconds=_query_time(deadline),
-                          purpose="search")
+    return run_around(plan, cypher, plan.parameters, lambda: _query_time(deadline), "search")
+
+
+# A query written around one position, run around each place the user named and joined: places near any of them
+# (each once, nearest first), near all of them, or each place's own rows for a comparison. "Between" is one run.
+def run_around(plan: QueryPlan, cypher: str, parameters: dict[str, Any], timeout: Callable[[], float | None],
+               purpose: str) -> CypherExecutionResult:
+    if len(plan.centres) < 2 or plan.joined == "between":
+        return _not_a_centre(plan, execute_cypher(*translate_cuisines(cypher, parameters), timeout_seconds=timeout(),
+                                                  purpose=purpose))
+    runs = []
+    for centre in plan.centres:
+        around = {**parameters, "latitude": centre["latitude"], "longitude": centre["longitude"]}
+        execution = execute_cypher(*translate_cuisines(cypher, around), timeout_seconds=timeout(), purpose=purpose)
+        if execution.status != "success":
+            return execution
+        runs.append((centre["name"], execution.records))
+    return _not_a_centre(plan, CypherExecutionResult(joined_rows(runs, plan.joined, BY_DISTANCE.search(cypher) is not None),
+                                                     "success"))
+
+
+# A restaurant the search is around ("cafes near Village Park") is not one of its results.
+def _not_a_centre(plan: QueryPlan, execution: CypherExecutionResult) -> CypherExecutionResult:
+    ids = {centre["restaurant_id"] for centre in plan.centres if centre.get("restaurant_id") is not None}
+    if not ids or execution.status != "success":
+        return execution
+    return replace(execution, records=[row for row in execution.records if row.get("restaurant_id") not in ids])
+
+
+BY_DISTANCE = re.compile(r"\bORDER\s+BY\s+(?:\w+\.)?distance_m\b(?!\s+DESC)", re.IGNORECASE)
+
+
+def joined_rows(runs: list[tuple[str, list[dict[str, Any]]]], joined: str, by_distance: bool) -> list[dict[str, Any]]:
+    if any(row.get("restaurant_id") is None for _, rows in runs for row in rows):
+        return [{**row, "near_place": name} for name, rows in runs for row in rows]
+    merged: dict[Any, dict[str, Any]] = {}
+    for position in range(max((len(rows) for _, rows in runs), default=0)):
+        for name, rows in runs:
+            if position >= len(rows):
+                continue
+            row = rows[position]
+            entry = merged.setdefault(row["restaurant_id"], {**row, "near_places": [], "distances_m": {}})
+            entry["near_places"].append(name)
+            if isinstance(row.get("distance_m"), (int, float)):
+                entry["distances_m"][name] = row["distance_m"]
+    rows = [row for row in merged.values() if joined != "all" or len(row["near_places"]) == len(runs)]
+    for row in rows:
+        distances = row.pop("distances_m")
+        if distances:
+            row["near_places"] = sorted(row["near_places"], key=lambda name: distances.get(name, float("inf")))
+            row["distance_m"] = (max if joined == "all" else min)(distances.values())
+            row["distances_m"] = {name: distances[name] for name in row["near_places"] if name in distances}
+    far = float("inf")
+    return sorted(rows, key=lambda row: row["distance_m"] if isinstance(row.get("distance_m"), (int, float)) else far) \
+        if by_distance and joined != "compare" else rows
+
+
+NEAREST_OF_KINDS = """
+MATCH (r:Restaurant)-[n:{links}]->(np:NearbyPlace)
+WHERE r.restaurant_id IN $ids AND np.kind IN $kinds
+WITH r, np, n ORDER BY n.distance_m
+WITH r.restaurant_id AS restaurant_id, np.kind AS kind,
+     collect({{name: np.name, latitude: np.latitude, longitude: np.longitude, distance_m: n.distance_m}})[0] AS nearest
+RETURN restaurant_id, kind, nearest.name AS name, nearest.latitude AS latitude, nearest.longitude AS longitude,
+       nearest.distance_m AS distance_m
+""".strip()
+
+
+# "Near a mall" or "an MRT station": each result's nearest one by every link the schema gives a restaurant to a
+# NearbyPlace, whatever columns the generated query returned. near_landmarks keeps their pins for the map.
+def with_nearest_landmarks(rows: list[dict[str, Any]], kinds: list[str], deadline: float | None) -> list[dict[str, Any]]:
+    ids = [row["restaurant_id"] for row in rows if row.get("restaurant_id") is not None]
+    if not kinds or not ids:
+        return rows
+    links = "|".join(sorted({item.type for item in ontology_graph_schema().relationships
+                             if (item.source, item.target) == ("Restaurant", "NearbyPlace")}))
+    found = execute_cypher(NEAREST_OF_KINDS.format(links=links), {"ids": ids, "kinds": kinds},
+                           timeout_seconds=_query_time(deadline), purpose="nearest landmarks")
+    nearest: dict[Any, dict[str, Any]] = {}
+    for row in found.records if found.status == "success" else []:
+        label = distance_label(row.get("distance_m"))
+        facts = nearest.setdefault(row["restaurant_id"], {"near_landmarks": []})
+        facts[f"nearest_{row['kind']}"] = f"{row['name']}, {label}" if label else row["name"]
+        facts["near_landmarks"].append({key: row.get(key) for key in ("name", "kind", "latitude", "longitude",
+                                                                      "distance_m")})
+    # A fact the row already states (its nearest station, with the line) is kept as it is.
+    return [{**{key: value for key, value in nearest.get(row.get("restaurant_id"), {}).items() if not row.get(key)},
+             **row} for row in rows]
+
+
+# A comparison shows each place's picks in turn, keeping their order within each place.
+def each_place_in_turn(rows: list[dict[str, Any]], plan: QueryPlan) -> list[dict[str, Any]]:
+    if plan.joined != "compare" or len(plan.centres) < 2:
+        return rows
+    sides: dict[str, list] = {centre["name"]: [] for centre in plan.centres}
+    rest = []
+    for row in rows:
+        side = next((name for name in row.get("near_places") or [] if name in sides), None)
+        (sides[side] if side else rest).append(row)
+    return [row for turn in zip_longest(*sides.values()) for row in turn if row is not None] + rest
 
 
 ANSWER_SECONDS = 3.0

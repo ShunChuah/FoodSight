@@ -9,19 +9,24 @@ from . import opening_hours
 from ...contracts import EvidenceScope, QueryPlan, RetrievalResult
 from ..maps.answer_map import answer_map, site_map_result
 from ..query_generation.coverage import MAX_SUGGESTIONS, coverage_reply, join_all, short_area
-from ..query_generation.gazetteer import known_area, places_called
+from ..query_generation.gazetteer import _metres, Place, known_area, places_called, words
 from ..query_generation.proximity import coordinates_from_context, default_radius
 from ..query_generation.cypher_generation import (
     CUISINE_NAMES,
     DEFAULT_MIN_REVIEWS,
+    DEFAULT_RADIUS,
     INTENT_DEFAULTS,
     MARKET_ANALYSES,
+    NEAR_KINDS,
+    NO_POSITION,
     CypherResult,
     RECOMMENDATION,
     RESTAURANT_DETAILS_FIELD,
     cuisine_labels,
     generate_cypher,
+    landmarks,
     returns_restaurants,
+    searched_around,
 )
 from ..query_generation.cypher_validation import STAND_IN_SEARCH, WRITTEN_NAME, searched_words
 from ..query_generation.scope import about_food, food_words
@@ -37,7 +42,7 @@ from .answer_text import TECHNICAL_WORDS, area_label, lead_with
 from . import clarification, ledger, place_resolution
 from . import search_point as search_point_module
 from .clarification import Clarification
-from .search_point import SearchPoint
+from .search_point import Outside, Where
 from .graph_reads import (
     _area_parameters,
     BRANCHES,
@@ -45,6 +50,8 @@ from .graph_reads import (
     _dish_places,
     area_centre,
     branches,
+    each_place_in_turn,
+    with_nearest_landmarks,
     _matches_anywhere,
     _named_place_id,
     _plain,
@@ -53,17 +60,16 @@ from .graph_reads import (
     _run,
     _with_restaurant_details,
     nearest_outside,
-    radius_label,
     wider_radius,
     with_counted_places,
     with_reviewed_places,
 )
 from .competition_landscape import landscape, suggestions
-from .market_mix import NOT_KNOWN, analyse, compares_nothing, concept_ids, group_places, type_name
+from .market_mix import NOT_KNOWN, analyse, compares_nothing, concept_ids, group_places, type_name, works_on_circles
 from .mix_answer import most_over_represented
-from .market_study import settings as market_settings, study
+from .market_study import circle_members, settings as market_settings, study
 from .opening_hours import _yesterday, hours_on, hours_then, minutes_away, open_now, time_asked
-from .presentation import distance_label, hours_label, time_label
+from .presentation import distance_label, hours_label, radius_label, time_label
 from .why_empty import (Requirement, anyway_offer, blocked, explained, near_miss_plan, near_note, places_meeting,
                         requirements, unmet_phrase)
 from .ranking import Intent, candidate_pool, rank_for_intent, recommendation_intent, without_soft_filters
@@ -85,18 +91,21 @@ def query_graph(
     loosened_plan: QueryPlan | None = None,
     named_place: str | None = None,
     query_calls: list[int] | None = None,
-    search_point: SearchPoint | None = None,
+    search_point: Where | None = None,
+    saved_plan: QueryPlan | None = None,
 ) -> RetrievalResult:
     replies = replies if replies is not None else {}
     query_calls = query_calls if query_calls is not None else [0]
     named = place_resolution.named_place(named_place, deadline) if loosened_plan is None else None
-    generate = _limited(partial(generate_cypher, user_query, conversation_context, location_context, deadline=deadline,
+    generate = _limited(partial(generate_cypher, user_query, conversation_context,
+                                search_point.context() if search_point else location_context, deadline=deadline,
                                 chat_state=chat_state,
-                                place_facts=place_resolution.place_facts(*named) if named
-                                else place_resolution.neighbourhood_facts(named_place) if loosened_plan is None else ""),
+                                place_facts=place_resolution.question_facts(named_place, named)
+                                if loosened_plan is None else ""),
                        query_calls)
-    # A loosened plan reruns the search without asking the model.
-    generated = CypherResult("success", plan=loosened_plan) if loosened_plan is not None \
+    # A loosened plan reruns the search without asking the model, and so does the query saved with "which area?".
+    given = loosened_plan or saved_plan
+    generated = CypherResult("success", plan=given) if given is not None \
         else generate(want_title=want_title, may_clarify=may_clarify)
     if want_title and generated.chat_title:
         replies["chat_title"] = generated.chat_title
@@ -121,7 +130,9 @@ def query_graph(
         retry = generate(previous=(generated.cypher or "", generated.error or ""), may_clarify=may_clarify)
         generated = _keep_details(retry, generated) if retry.status != "skipped_deadline" else generated
     if generated.status == "cannot_answer" and loosened_plan is None:
-        facts = place_resolution.declined_inside([*generated.areas, *([named[0]] if named else [])], deadline)
+        facts = place_resolution.declined_inside([*generated.areas, *([named[0]] if named else [])], deadline) \
+            or place_resolution.left_out_facts(place_resolution.outside_of([*generated.areas, *generated.near])) \
+            or place_resolution.near_facts(list(generated.near))
         if facts:
             retry = generate(previous=(generated.cypher or "", facts), may_clarify=may_clarify)
             note_turn(declined_inside=retry.status)
@@ -159,13 +170,33 @@ def query_graph(
 
     plan = _only_places_the_user_named(generated.plan, shown, user_query, conversation_context)
     note_turn(intent={name: value for name, value in plan.intent.items() if value != INTENT_DEFAULTS.get(name)})
+    # The places to be near the model listed, looked up now; the query was written around one position for them.
+    if given is None:
+        around = search_point_module.from_intent(user_query, plan.intent, location_context, search_point,
+                                                 may_clarify, deadline)
+        if isinstance(around, Clarification):
+            return _ask(replies, around, plan)
+        if isinstance(around, Outside):
+            return place_resolution.outside_reply(user_query, around.place, conversation_context, replies)
+        search_point = around
+        # An analysis counts the places around them itself; only a search measures from them.
+        if not search_point or plan.intent.get("analysis", "none") == "none":
+            plan = _measured_from(plan, search_point, generate, user_query, conversation_context, deadline, chat_state,
+                                  query_calls)
+    if search_point:
+        note_turn(search_point=[{"name": point.name, "area": point.area} for point in search_point.points],
+                  kept=search_point.kept)
+        progress.set_place(search_point.name)
+        replies["where"] = search_point
+    plan = _without_centres(plan, search_point)
     if not execution_enabled():
         return RetrievalResult(status="preview", query_plan=plan)
     progress.report_stage(progress.UNDERSTOOD, question_summary(plan, user_query))
     analysis = plan.intent.get("analysis", "none")
     progress.report_stage(progress.COMPARING if plan.intent.get("location_study") is True or analysis != "none"
                           else progress.SEARCHING)
-    if analysis in MARKET_ANALYSES and analysis != "pricing" and plan.intent["near"]["which"] != "none":
+    if analysis in MARKET_ANALYSES and analysis != "pricing" and landmarks(plan.intent) \
+            and not _circles(plan, search_point, user_query)[0]:
         retry = generate(previous=(plan.cypher, LANDMARK_NOT_AREA))
         if retry.status == "success" and retry.plan and retry.plan.intent.get("analysis") not in MARKET_ANALYSES:
             plan, analysis = retry.plan, retry.plan.intent.get("analysis", "none")
@@ -186,12 +217,12 @@ def query_graph(
         return placed
     plan, place_note = placed
     plan = _at_point(plan, search_point)
-    point_note = search_point.note(_radius(plan)) if search_point and plan.search_point else None
     analysis = plan.intent.get("analysis", "none")
+    circles, radius = _circles(plan, search_point, user_query)
     if analysis in MARKET_ANALYSES:
-        return _with_note(_market_mix(plan, analysis, deadline, replies, generate), place_note)
+        return _with_note(_market_mix(plan, analysis, deadline, replies, generate, circles, radius), place_note)
     if plan.intent.get("location_study") is True:
-        studied = _market_study(plan, generate, user_query, deadline, replies)
+        studied = _market_study(plan, generate, user_query, deadline, replies, circles, radius)
         if studied is not None:
             return _with_note(studied, place_note)
     elsewhere = _branch_elsewhere(plan, deadline) if loosened_plan is None else None
@@ -210,7 +241,8 @@ def query_graph(
     candidates = candidate_pool(intent) if rank else None
     # A near-me query with no distance limit keeps to the default radius.
     radius = _missing_radius(plan, user_query)
-    if radius:
+    # Places near all the named places, or each one's count, need every match around each.
+    if radius or (plan.joined in ("all", "compare") and returns_restaurants(plan.cypher)):
         widen, candidates = True, max(candidates or 0, ALL_MATCHES)
     execution = _run(plan, deadline, more_candidates=widen and returns_restaurants(plan.cypher),
                      pool=candidates)
@@ -223,11 +255,15 @@ def query_graph(
                      pool=candidates)
     note_turn(business=plan.business, cypher=plan.cypher, rows=len(execution.records),
               parameters={key: value for key, value in plan.parameters.items()
-                          if plan.search_point or key not in ("latitude", "longitude")})
+                          if plan.centres or key not in ("latitude", "longitude")})
+    if plan.centres:
+        note_turn(centres=[centre["name"] for centre in plan.centres], joined=plan.joined)
     if execution.status != "success":
         return RetrievalResult(status="execution_error", query_plan=plan, message=execution.message,
                                failure=_search_failure(execution.status))
     widened, fewer_reviews = None, 0
+    # The distance first searched; a wider one found later has its own note.
+    searched_radius = _radius(plan) or _missing_radius(plan, user_query)
     # Too little found: loosen only the app's own defaults, never the user's values, and say so.
     enough = min(policy("alternatives")["min_results"], plan.result_limit)
     if not execution.records or (returns_restaurants(plan.cypher) and len(execution.records) < enough):
@@ -236,6 +272,8 @@ def query_graph(
             if not relaxed[0].parameters.get(DEFAULT_MIN_REVIEWS):
                 fewer_reviews = plan.parameters.get(DEFAULT_MIN_REVIEWS) or 0
             plan, execution, widened = relaxed
+    point_note = search_point.note(searched_radius, plan.joined, _counts(plan, execution.records)) \
+        if search_point and plan.centres else None
     meal_note, time_note = None, None
     needs = ledger.asked(user_query, plan, search=_discovery(plan))
 
@@ -284,7 +322,9 @@ def query_graph(
             rows = opened
         elif prefer_open:
             rows = sorted(rows[:pool], key=_open_first_ranked if rank else _open_first)
-        rows = rows[:plan.result_limit]
+        rows = each_place_in_turn(rows, plan)[:plan.result_limit]
+        rows = with_nearest_landmarks(rows, [item["kind"] for item in landmarks(plan.intent)
+                                             if item["which"] != "named" and item["kind"] not in NEAR_KINDS], deadline)
     reviewed = []
     counted_note = None
     if rows and not returns_restaurants(plan.cypher):
@@ -300,13 +340,12 @@ def query_graph(
     for looser, mark in (_looser_plans(plan, user_query) if not rows and loosened_plan is None else ()):
         note_turn(**mark)
         rerun = query_graph(user_query, conversation_context, location_context, deadline=deadline, replies=replies,
-                            loosened_plan=looser, query_calls=query_calls, search_point=search_point)
+                            loosened_plan=looser, query_calls=query_calls, search_point=search_point,
+                            named_place=named_place)
         if rerun.records:
             return rerun
     if not rows:
-        unknown_area = (search_point_module.unknown(user_query, plan, deadline)
-                        if may_clarify and loosened_plan is None else None) \
-            or clarification.after_empty(plan, user_query, conversation_context, deadline)
+        unknown_area = clarification.after_empty(plan, user_query, conversation_context, deadline)
         if unknown_area:
             return _ask(replies, unknown_area)
         if dish_miss is not None:
@@ -327,12 +366,19 @@ def query_graph(
         near = near_miss_plan(plan, block) if block and loosened_plan is None and not among_shown else None
         if near is not None:
             rerun = query_graph(user_query, conversation_context, location_context, deadline=deadline,
-                                replies=replies, loosened_plan=near, query_calls=query_calls, search_point=search_point)
+                                replies=replies, loosened_plan=near, query_calls=query_calls, search_point=search_point,
+                                named_place=named_place)
             if rerun.records:
                 note_turn(near_miss=block.requirement.key)
                 return _with_note(rerun, near_note(block, len(rerun.records)))
         return _nothing_found(plan, block, among_shown, generated.options, replies, deadline)
+    left: list[str] = []
+    for name in [*(search_point.left_out if search_point else ()), *place_resolution.left_out_named(named_place),
+                 *place_resolution.outside_of(plan.intent.get("areas") or [])]:
+        left += [name] if all(words(name) != words(other) for other in left) else []
     notes = [note for note in (_halal_instead(plan, None), place_note, point_note,
+                               response("search_point.left_out", places=search_point_module._join(left, "and"),
+                                        city=policy("coverage")["city"]) if left else None,
                                _widened_note(widened) if widened else None,
                                response("open_request.note") if _open_request(plan) else None) if note]
     if fewer_reviews and rows:
@@ -349,7 +395,7 @@ def query_graph(
     rows, compared = _with_brand_figures(plan, rows, deadline, by_branch=bool(wanted or radius))
     map_rows = rows[0]["counted_places"] if len(rows) == 1 and rows[0].get("counted_places") \
         else reviewed or _with_branches(rows, compared)
-    missing = _missing_places(rows, named_places(plan), user_query)
+    missing = [*_missing_places(rows, named_places(plan), user_query), *(search_point.missing if search_point else ())]
     if missing:
         notes.append(response("clarify.left_out_one" if len(missing) == 1 else "clarify.left_out_many",
                               places=_join(missing)))
@@ -665,11 +711,11 @@ def _search_circle(plan: QueryPlan, rows: list[dict[str, Any]] | None = None, qu
     values = [plan.parameters.get(name) for name in ("latitude", "longitude", match.group(1) if match else "")]
     if all(number(value) for value in values):
         return values[0], values[1], values[2]
-    spot = bool(plan.search_point)
+    spot = bool(plan.centres)
     if "$latitude" in plan.cypher and number(values[0]) and number(values[1]) and default_radius(question, spot):
         return values[0], values[1], default_radius(question, spot)
     ids = [row["restaurant_id"] for row in rows or [] if row.get("restaurant_id") is not None]
-    near = plan.intent.get("near") or {}
+    near = next(iter(landmarks(plan.intent)), {})
     found = landmark(near, ids, _query_time(deadline))
     if not found and near.get("which") == "named" and near.get("name"):
         place = next((place for place in places_called(str(near["name"])) if place.inside), None)
@@ -690,10 +736,11 @@ LANDMARK_NOT_AREA = ("The user asked about places near a landmark, but that anal
                      "none and write the query for the places near the landmark.")
 STUDY_QUERY = ("This is a location study: return only the concept's direct competitors across all of Petaling Jaya, "
                "as RETURN DISTINCT r.restaurant_id AS restaurant_id, filtered on the concept's cuisine or kind (and "
-               "halal only if the user asked), with no Area, IN_AREA, price, customer or atmosphere filter, counts, "
-               "shares or other aggregation. The app compares the areas and judges price and customers itself.")
+               "halal only if the user asked), with no Area, IN_AREA, NEAR, distance, price, customer or atmosphere "
+               "filter, counts, shares or other aggregation. The app compares the areas or the places around the "
+               "named places and judges price and customers itself.")
 AREA_WORK = re.compile(r"\bIN_AREA\b|:Area\b|\bPRICED_AT\b|:PriceRange\b|\b(?:target_segment|ambiance)\b"
-                       r"|\b(?:count|collect|sum|avg)\s*\(", re.IGNORECASE)
+                       r"|:NEAR(?:EST_STATION)?\b|\$latitude\b|\b(?:count|collect|sum|avg)\s*\(", re.IGNORECASE)
 ANY_CUISINE = re.compile(r"\(\s*(\w*)\s*:Cuisine\s*\)")
 
 
@@ -711,7 +758,8 @@ def _competitor_query_issue(cypher: str) -> str | None:
 # "Where to open": the generated Cypher lists competitors, then one aggregate query ranks every area.
 # None falls back to an ordinary business answer.
 def _market_study(plan: QueryPlan, generate: Callable[..., CypherResult], user_query: str,
-                  deadline: float | None, replies: dict) -> RetrievalResult | None:
+                  deadline: float | None, replies: dict, circles: list[dict[str, Any]] | None = None,
+                  radius: int | None = None) -> RetrievalResult | None:
     issue = _competitor_query_issue(plan.cypher)
     if issue:
         retry = generate(previous=(plan.cypher, issue))
@@ -731,46 +779,74 @@ def _market_study(plan: QueryPlan, generate: Callable[..., CypherResult], user_q
                                failure=_search_failure(execution.status))
     competitors = list(dict.fromkeys(row["restaurant_id"] for row in execution.records
                                      if row.get("restaurant_id") is not None))
-    found = study(competitors, plan.intent, user_query, timeout_seconds=_query_time(deadline))
+    found = study(competitors, plan.intent, user_query, timeout_seconds=_query_time(deadline), circles=circles,
+                  radius_m=radius)
     if found is None:
         return RetrievalResult(status="execution_error", query_plan=plan, message=response("errors.retrieval"),
                                failure="search")
     areas, places = found
     plan = replace(plan, business=True)
+    if not areas and circles:
+        return RetrievalResult(status="no_results", query_plan=plan, message=_no_places_around(circles, radius))
     if not areas and plan.intent.get("areas"):
         return _ask(replies, clarification.area_not_found(plan.intent["areas"][0]))
     if not areas:
         return RetrievalResult(status="no_results", query_plan=plan, message=NO_STUDY_AREAS)
     if len(areas) == 1:
-        areas = [_with_concept_gaps(areas[0], plan.intent.get("category"), deadline)]
+        areas = [_with_concept_gaps(areas[0], plan.intent.get("category"), deadline,
+                                    [circle for circle in circles or [] if circle["name"] == areas[0]["area_name"]],
+                                    radius)]
     competitors = areas[0]["pj"].get("competitor_ids") or competitors
-    areas = _with_landscape(areas, competitors, deadline)
+    # The landscape and its other areas worth a look are by area.
+    areas = areas if circles else _with_landscape(areas, competitors, deadline)
     # The studied areas as a site map: the map shows what the answer covers, nothing more.
     # The pins are the main competitors the answer names, with the full details their cards show.
     places = _with_restaurant_details(places, deadline) or places
-    return RetrievalResult(status="success", query_plan=plan, records=areas, map_result=_site_map(areas, places, deadline,
-                                                                                    whole=not plan.intent.get("areas")),
-                           evidence=_evidence(places, [area["area_name"] for area in areas], hotspots=True))
+    return RetrievalResult(status="success", query_plan=plan, records=areas,
+                           map_result=_site_map(areas, places, deadline, whole=not plan.intent.get("areas"),
+                                                circles=circles, radius=radius),
+                           evidence=_evidence(places, [] if circles else [area["area_name"] for area in areas],
+                                              hotspots=not circles))
 
 
-def _site_map(areas: list[dict[str, Any]], places: list[dict[str, Any]], deadline: float | None, whole: bool = False):
+def _site_map(areas: list[dict[str, Any]], places: list[dict[str, Any]], deadline: float | None, whole: bool = False,
+              circles: list[dict[str, Any]] | None = None, radius: int | None = None):
     studied = [area["area_name"] for area in areas]
     return site_map_result(studied, study_marks(areas), places, [], timeout_seconds=_query_time(deadline),
-                           whole=whole)
+                           whole=whole, circles=circles, radius_m=radius)
+
+
+# The places the user named, each a circle an analysis studies in place of an area, and the circle's radius.
+def _circles(plan: QueryPlan, where: Where | None, user_query: str) -> tuple[list[dict[str, Any]], int | None]:
+    analysis = plan.intent.get("analysis", "none")
+    if not where or not where.points or not works_on_circles(analysis, plan.intent.get("mix_by") or "type"):
+        return [], None
+    radius = _radius(plan) or default_radius(user_query, spot=True) or policy("search_point")["radius_meters"]
+    return [{"name": response("analyst.circle", radius=radius_label(radius), place=centre["name"]),
+             "place": centre["name"], "latitude": centre["latitude"], "longitude": centre["longitude"]}
+            for centre in where.centres()], radius
+
+
+def _no_places_around(circles: list[dict[str, Any]], radius: int | None) -> str:
+    return response("analyst.circle_empty", radius=radius_label(radius),
+                    places=" or ".join(circle["place"] for circle in circles))
 
 
 
 
 # A mix or what-to-open question runs the app's own analysis; the model's query is not used.
 def _market_mix(plan: QueryPlan, analysis: str, deadline: float | None, replies: dict,
-                generate: Callable[..., CypherResult] | None = None) -> RetrievalResult:
+                generate: Callable[..., CypherResult] | None = None, circles: list[dict[str, Any]] | None = None,
+                radius: int | None = None) -> RetrievalResult:
     competitors = None
     intent = plan.intent
     if analysis == "compare_areas" and compares_nothing(intent.get("mix_by") or "type", intent.get("focus"),
                                                         intent.get("category"), intent.get("cuisines")):
-        analysis = "density"
+        analysis, circles = "density", []
         plan = replace(plan, intent={**plan.intent, "analysis": analysis})
         note_turn(compare_without_group="density")
+    if circles:
+        note_turn(circles=[circle["place"] for circle in circles], radius_m=radius)
     if analysis == "pricing":
         # Pricing reads the concept's direct competitors from the model's query, as a location study does,
         # and sends a query that is not a competitor list back once.
@@ -795,15 +871,20 @@ def _market_mix(plan: QueryPlan, analysis: str, deadline: float | None, replies:
             note_turn(pricing_concept={"cuisines": plan.intent.get("cuisines"), "competitors": len(competitors)})
         if not competitors:
             return RetrievalResult(status="no_results", query_plan=plan, message=NO_PRICING_CONCEPT)
-    found = analyse(analysis, plan.intent.get("areas") or [], timeout_seconds=_query_time(deadline),
-                    mix_by=plan.intent.get("mix_by") or "type", category=plan.intent.get("category"),
-                    competitor_ids=competitors, focus=plan.intent.get("focus") or [],
-                    cuisines=plan.intent.get("cuisines") or [], by_number=plan.intent.get("areas_by") == "number")
+    # The places within the radius of each named place stand in for areas, in the analysis and on the map.
+    members = circle_members(circles, radius, _query_time(deadline)) if circles else None
+    found = None if circles and members is None else analyse(
+        analysis, plan.intent.get("areas") or [], timeout_seconds=_query_time(deadline),
+        mix_by=plan.intent.get("mix_by") or "type", category=plan.intent.get("category"), competitor_ids=competitors,
+        focus=plan.intent.get("focus") or [], cuisines=plan.intent.get("cuisines") or [],
+        by_number=plan.intent.get("areas_by") == "number", members=members, radius_m=radius)
     note_turn(analysis=analysis, rows=len(found[0]) if found else None)
     if found is None:
         return RetrievalResult(status="execution_error", query_plan=plan, message=response("errors.retrieval"),
                                failure="search")
     rows, places = found
+    if not rows and circles and analysis != "compare_areas":
+        return RetrievalResult(status="no_results", query_plan=plan, message=_no_places_around(circles, radius))
     if not rows and analysis == "compare_areas":
         return RetrievalResult(status="no_results", query_plan=plan, message=NO_COMPARE_GROUP)
     if not rows:
@@ -832,24 +913,29 @@ def _market_mix(plan: QueryPlan, analysis: str, deadline: float | None, replies:
     tour = "market" if compared else None
     mapped = _mapped_group(analysis, rows)
     scope = [] if compared else rows[0]["area_names"]
+    # Around named places the map keeps to the places in their circles, the first one's for a single-place analysis.
+    shown_circles = (circles if compared else circles[:1]) if circles else None
+    inside = set().union(*(members[circle["name"]] for circle in shown_circles)) if shown_circles else None
     # The map shows what the answer is about: the asked or ranked areas with the places it counts, or all of PJ as
     # one region when no area was asked. Density adds the ranked areas' hotspots.
     if analysis == "pricing":
-        shown = group_places("type", [], ids=competitors, timeout_seconds=_query_time(deadline), scope=scope)
+        shown = group_places("type", [], ids=competitors, timeout_seconds=_query_time(deadline), scope=scope,
+                             inside=inside)
     elif analysis == "density":
         shown = None
         marked = {row["group"]: {"rank": row["rank"]} for row in rows[:3] if row.get("rank")}
     else:
         shown = group_places(*mapped, timeout_seconds=_query_time(deadline), scope=scope,
-                             marks_in=list(marked) if compared else None,
-                             cuisines=rows[0].get("cuisines")) if mapped else None
+                             marks_in=list(marked) if compared and not circles else None,
+                             cuisines=rows[0].get("cuisines"), inside=inside) if mapped else None
     shown = shown or places or []
     shown = _with_restaurant_details(shown, deadline) or shown if shown else []
     return RetrievalResult(status="success", query_plan=plan, records=rows, message=note,
                            map_result=site_map_result(list(marked), marked, shown, [],
                                                       timeout_seconds=_query_time(deadline), whole=not area,
-                                                      hotspots=analysis == "density", tour=tour),
-                           evidence=_evidence(shown, list(marked), hotspots=analysis == "density",
+                                                      hotspots=analysis == "density", tour=tour,
+                                                      circles=shown_circles, radius_m=radius),
+                           evidence=_evidence(shown, [] if circles else list(marked), hotspots=analysis == "density",
                                               matched=plan.intent.get("cuisines") or []))
 
 
@@ -895,8 +981,12 @@ def _with_landscape(areas: list[dict[str, Any]], competitors: list[Any], deadlin
 
 # One named area answers "is it good for X" and "what kind of X would do well": its assessment also lists the
 # concepts of that kind it lacks, from the what-to-open analysis.
-def _with_concept_gaps(area: dict[str, Any], category: str | None, deadline: float | None) -> dict[str, Any]:
-    found = analyse("what_to_open", [area["area_name"]], timeout_seconds=_query_time(deadline), category=category)
+def _with_concept_gaps(area: dict[str, Any], category: str | None, deadline: float | None,
+                       circles: list[dict[str, Any]] | None = None, radius: int | None = None) -> dict[str, Any]:
+    members = circle_members(circles, radius, _query_time(deadline)) if circles else None
+    found = None if circles and members is None else analyse(
+        "what_to_open", [] if circles else [area["area_name"]], timeout_seconds=_query_time(deadline),
+        category=category, members=members, radius_m=radius)
     gaps = [row for row in (found[0] if found else [])
             if row.get("role") == "Top opportunity" and row.get("signal") != response("analyst.signal_in_line")]
     if not gaps:
@@ -965,12 +1055,77 @@ def _missing_radius(plan: QueryPlan, user_query: str) -> int | None:
     limited = re.search(r"\bdistance_m\s*<=?", plan.cypher)
     if not measures or limited or plan.intent.get("ranking") == "distance" or not returns_restaurants(plan.cypher):
         return None
-    return default_radius(user_query, spot=bool(plan.search_point)) or policy("proximity")["default_radius_meters"]
+    if plan.joined == "between":
+        return between_reach(plan.centres)
+    return default_radius(user_query, spot=bool(plan.centres)) or policy("proximity")["default_radius_meters"]
 
 
-# A search measured from a spot the user named carries its name, for the map and the note.
-def _at_point(plan: QueryPlan, point: SearchPoint | None) -> QueryPlan:
-    return replace(plan, search_point=point.name) if point and re.search(r"\$latitude\b", plan.cypher) else plan
+# A search measured from places the user named carries them, for the runs, the map and the note; it measures from the
+# first, or between two places from halfway, as far as reaches both and a little past.
+def _at_point(plan: QueryPlan, where: Where | None) -> QueryPlan:
+    if not where or plan.centres or not re.search(r"\$latitude\b", plan.cypher):
+        return plan
+    centres = where.centres()
+    joined = plan.intent.get("places_joined") or "any" if len(centres) > 1 else ""
+    first = _halfway(centres) if joined == "between" else _halfway(centres[:1])
+    parameters = {**plan.parameters, "latitude": first.latitude, "longitude": first.longitude}
+    if joined == "between" and DEFAULT_RADIUS in parameters:
+        parameters[DEFAULT_RADIUS] = between_reach(centres)
+    return replace(plan, centres=centres, joined=joined, parameters=parameters)
+
+
+AROUND_PLACES = ("Measure distance_m from $latitude and $longitude, the position of {places}: the app runs the query "
+                 "around each place the user named.")
+
+
+# The query must measure from the places just looked up (a NEAR query already answers for one graph landmark); one
+# around a position nobody has, because the model read an area as a place, searches the area instead.
+def _measured_from(plan: QueryPlan, where: Where | None, generate: Callable[..., CypherResult], user_query: str,
+                   conversation_context: str, deadline: float | None, chat_state: str,
+                   query_calls: list[int]) -> QueryPlan:
+    measures = re.search(r"\$latitude\b", plan.cypher)
+    near_links = len(where.points) == 1 and where.points[0].source == "landmark" and re.search(r":NEAR\b", plan.cypher) \
+        if where else False
+    if where and not where.kept and not measures and not near_links and searched_around(plan.intent):
+        around = _limited(partial(generate_cypher, user_query, conversation_context, where.context(),
+                                  deadline=deadline, chat_state=chat_state), query_calls)
+        retry = around(previous=(plan.cypher, AROUND_PLACES.format(places=where.name)), may_clarify=False)
+    elif not where and measures and not isinstance(plan.parameters.get("latitude"), (int, float)):
+        retry = generate(previous=(plan.cypher, NO_POSITION), may_clarify=False)
+    else:
+        return plan
+    note_turn(position_requery=retry.status)
+    fixed = retry.status == "success" and retry.plan and bool(re.search(r"\$latitude\b", retry.plan.cypher)) == bool(where)
+    return replace(retry.plan, intent=plan.intent, business=plan.business or retry.plan.business) if fixed else plan
+
+
+# A place the search is around ("near a Domino's") is no restaurant the user wants, whatever the model put in places.
+def _without_centres(plan: QueryPlan, where: Where | None) -> QueryPlan:
+    named = {word for point in (where.points if where else ()) for text in (point.name, point.asked)
+             for word in search_point_module.name_words(text)}
+    places = [place for place in plan.intent.get("places") or [] if not set(place) <= named]
+    return replace(plan, intent={**plan.intent, "places": places}) if named and places != plan.intent.get("places") \
+        else plan
+
+
+def _halfway(centres: tuple[dict[str, Any], ...]) -> Place:
+    return Place("halfway", "", sum(centre["latitude"] for centre in centres) / len(centres),
+                 sum(centre["longitude"] for centre in centres) / len(centres))
+
+
+def between_reach(centres: tuple[dict[str, Any], ...]) -> int:
+    middle = _halfway(centres)
+    far = max(_metres(middle, Place(centre["name"], "", centre["latitude"], centre["longitude"])) for centre in centres)
+    reach = policy("search_point")
+    return int(math.ceil((far + reach["between_extra_m"]) / reach["step_m"]) * reach["step_m"])
+
+
+# For a comparison, how many places were found near each named place.
+def _counts(plan: QueryPlan, rows: list[dict[str, Any]]) -> dict[str, str] | None:
+    if plan.joined != "compare" or not returns_restaurants(plan.cypher):
+        return None
+    found = Counter(name for row in rows for name in row.get("near_places") or [row.get("near_place")] if name)
+    return {centre["name"]: str(found.get(centre["name"], 0)) for centre in plan.centres}
 
 
 def _radius(plan: QueryPlan) -> Any:
@@ -1000,7 +1155,7 @@ def _open_request(plan: QueryPlan) -> bool:
     intent = {**INTENT_DEFAULTS, **(plan.intent or {})}
     return (_discovery(plan) and bool(EVERY_PLACE.match(plan.cypher))
             and all(intent[name] == INTENT_DEFAULTS[name] for name in NARROWING_WISHES)
-            and intent["near"].get("kind", "none") == "none" and intent["ranking"] in ("relevance", "rating"))
+            and not landmarks(intent) and intent["ranking"] in ("relevance", "rating"))
 
 
 # Halal stands in for "no pork", which menus don't record.
@@ -1311,8 +1466,7 @@ def _area_search(plan: QueryPlan) -> bool:
 
 
 def _widened_note(radius: int) -> str:
-    distance = f"{radius / 1000:g} km" if radius >= 1000 else f"{radius} m"
-    return response("loosened.radius", distance=distance)
+    return response("loosened.radius", distance=radius_label(radius))
 
 
 SEARCH_ALL_PJ = "Search all of Petaling Jaya"
@@ -1330,7 +1484,7 @@ NO_RESULTS = ("Sorry, I couldn't find anything that matches. You could try a dif
 def _area_left_out(plan: QueryPlan) -> bool:
     intent = plan.intent
     return (bool(intent.get("areas")) and returns_restaurants(plan.cypher) and not filters_on_area(plan.cypher)
-            and not intent.get("places") and intent["near"]["which"] == "none" and not SHOWN_IDS.search(plan.cypher))
+            and not intent.get("places") and not landmarks(intent) and not SHOWN_IDS.search(plan.cypher))
 
 
 def filters_on_area(cypher: str) -> bool:
@@ -1468,11 +1622,26 @@ def _with_note(result: RetrievalResult, note: str | None) -> RetrievalResult:
     return replace(result, message=lead_with(note, result.message))
 
 
-# Every clarifying question goes through here, so the turn log says which check asked it.
-def _ask(replies: dict, asked: Clarification) -> RetrievalResult:
+# Every clarifying question goes through here, so the turn log says which check asked it. A question about which
+# places to search around keeps the query, so the reply needs no second model call.
+def _ask(replies: dict, asked: Clarification, plan: QueryPlan | None = None) -> RetrievalResult:
     note_turn(clarification=f"{asked.kind}: {asked.check}")
-    replies["pending"] = asked.pending()
+    saved = {"plan": {"cypher": plan.cypher, "parameters": plan.parameters, "intent": plan.intent,
+                      "business": plan.business, "result_limit": plan.result_limit,
+                      "requested_fields": list(plan.requested_fields)}} \
+        if plan and any(meaning.get("centres") for meaning in asked.meanings.values()) else {}
+    replies["pending"] = {**asked.pending(), **saved}
     return _clarification(replies, asked.question, asked.options)
+
+
+def saved_plan(pending: object) -> QueryPlan | None:
+    saved = pending.get("plan") if isinstance(pending, dict) else None
+    try:
+        return QueryPlan(cypher=str(saved["cypher"]), parameters=dict(saved["parameters"]), intent=dict(saved["intent"]),
+                         business=saved.get("business") is True, result_limit=int(saved["result_limit"]),
+                         requested_fields=tuple(saved.get("requested_fields") or ())) if saved else None
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 def _clarification(replies: dict, question: str, options: tuple[str, ...] | list[str]) -> RetrievalResult:

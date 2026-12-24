@@ -75,6 +75,12 @@ def area_label(area: Any) -> Any:
     return code if first.casefold().startswith(code.casefold()) else f"{code} ({first})"
 
 
+# At the start of a heading or table cell ("The 1 km around The Curve").
+def area_title(area: Any) -> Any:
+    label = area_label(area)
+    return label[:1].upper() + label[1:] if isinstance(label, str) else label
+
+
 def _without_technical(text: str, fallback: str) -> str:
     kept = [sentence for sentence in re.split(r"(?<=[.!?])\s+", text) if not TECHNICAL_WORDS.search(sentence)]
     return " ".join(kept).strip() or fallback

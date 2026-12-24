@@ -12,13 +12,15 @@ from typing import Any
 
 from ...contracts import QueryPlan
 from ..insight_generation import opening_hours
+from ..insight_generation.presentation import radius_label
 from ..shared.cache import QUERY_REPLIES
 from ..shared.config import policy
 from ..shared.diagnostics import kg_debug, log_timing
 from ..shared.llm import LLMServiceError, call_llm, parse_json_object
 from ..shared.messages import response
 from .cypher_validation import GraphSchema, SchemaRelationship, validate_cypher
-from .proximity import coordinates_from_context, default_radius, explicit_radius_meters, search_point_from_context
+from .proximity import (coordinates_from_context, default_radius, explicit_radius_meters, search_point_from_context,
+                        search_points_from_context)
 
 RESTAURANT_DETAILS_FIELD = "restaurant_details"
 MIN_GENERATION_SECONDS = 2.5
@@ -55,9 +57,14 @@ INTENT_DEFAULTS = {"category": "none", "preferences": [], "budget": False, "loca
                    "day": "today", "time": "", "ranking": "relevance", "best": False, "target_price": 0,
                    "customer_focus": [], "halal_instead": False, "all_day": False, "analysis": "none",
                    "mix_by": "type", "areas_by": "share", "focus": [], "cuisines": [], "dish_spellings": [], "places": [],
-                   "near": {"kind": "none", "name": "", "which": "none"}, "not_recorded": []}
+                   "near": [], "not_recorded": [], "places_joined": "any"}
 # What the question names, read from the question itself so later checks never parse the generated Cypher.
-NEAR_WHICH = ("none", "named", "any", "unnamed")
+NEAR_WHICH = ("named", "any", "unnamed")
+# Kinds of a place to be near besides the graph's landmark kinds.
+NEAR_KINDS = ("restaurant", "other")
+PLACES_JOINED = ("any", "all", "between", "compare")
+NO_POSITION = ("The user's position is not available, so $latitude and $longitude cannot be used. "
+               "Search the named area (or all of Petaling Jaya) without distances.")
 MAX_PLACES = 4
 MAX_SPELLINGS = 4
 
@@ -126,11 +133,13 @@ INTENT_SCHEMA = {
             "what is missing), or the one with the least competition. pricing: the prices of a concept, cuisine or "
             "kind of place, planned or existing, from anyone (what to charge, what people spend, \"price range of mamak in PJ\", "
             "average meal price), or of every place in an area when no kind is named (\"what does a meal usually cost in "
-            "SS2\"); the cypher returns its direct competitors, or every open place. The prices of places already shown "
+            "SS2\"); the cypher returns its direct competitors across PJ with no area or place filter, or every open "
+            "place. The prices of places already shown "
             "(\"what do they charge\") are none, returned by id. compare_areas: areas ranked by one group, with mix_by its column and "
             "focus the values asked. density: how packed with all food places an area or PJ is, also areas compared on it "
             "(dense, packed, \"is SS2 more packed than Uptown\"); food hubs, hotspots and clusters are Cluster nodes, "
-            "so none. These work on areas: the places near a landmark (a mall, a station) are none. none "
+            "so none. These work on areas, or on the places around each named place in near when the user studies the "
+            "market there; a search for places to eat near them, or near any one of a kind (a mall), is none. none "
             "otherwise. category narrows them (cafes).")},
         "mix_by": {"type": "string", "enum": list(MIX_BY), "description": (
             "The column a mix or compare_areas splits places by: type, cuisine, business_style (chains), price_tier "
@@ -152,27 +161,38 @@ INTENT_SCHEMA = {
             "then the other ways it is spelt in Malaysia (\"sate\" = [\"sate\", \"satay\"]); [] when they ask for "
             "no dish.")},
         "places": {"type": "array", "items": {"type": "array", "items": {"type": "string"}},
-                   "description": "Each restaurant or brand the user names, as lowercase words without apostrophes "
-                                  "or area (\"ZUS Coffee or Calibrate\" = [[\"zus\", \"coffee\"], [\"calibrate\"]]); "
-                                  "[] when they name none, also for their own unnamed place (\"my cafe\")."},
-        "near": {"type": "object", "description": (
-            "The landmark they want to be near: kind is its nearby_place.kind value from the vocabulary, or none; "
-            "which is named when they name it (name holds it), any for "
-            "any one of that kind (\"near a mall\"), unnamed when they mean one particular place without naming it "
-            "(\"near the mall\"), none when there is no landmark. A restaurant or brand (Starbucks, ZUS Coffee) is never a "
-            "landmark: it goes in places."),
-            "properties": {"kind": {"type": "string"}, "name": {"type": "string"},
-                           "which": {"type": "string", "enum": list(NEAR_WHICH)}},
-            "required": ["kind", "name", "which"], "additionalProperties": False},
+                   "description": "Each restaurant or brand the user wants or asks about, as lowercase words without "
+                                  "apostrophes or area (\"ZUS Coffee or Calibrate\" = [[\"zus\", \"coffee\"], "
+                                  "[\"calibrate\"]]); [] when they name none, also for their own unnamed place (\"my "
+                                  "cafe\"). One they only want to be near goes in near."},
+        "near": {"type": "array", "description": (
+            "Each place the user wants to be near, in their order; [] for none or their own position. name: as they "
+            "wrote it without a/the or an area after it, which goes in areas (\"Paradigm Mall\", \"KFC\", \"petrol "
+            "station\"; \"Shell Kelana Jaya\" = \"Shell\"). kind: its nearby_place.kind "
+            "value (an LRT station is station), restaurant for a restaurant or brand, other for anything else (a bank, "
+            "a petrol station). which: "
+            "named when they name it, any for any one of a kind (\"a mall\"), unnamed for one they have in mind "
+            "(\"the mall\"). An area goes in areas. For a named place, or any one of kind restaurant or other, write "
+            "the query around $latitude and $longitude as its position, with no filter on its area: the app looks each "
+            "up, runs the query around each and joins the results as places_joined says. Any one of another kind is "
+            "found in the query by NEAR or NEAREST_STATION from r."),
+            "items": {"type": "object",
+                      "properties": {"name": {"type": "string"}, "kind": {"type": "string"},
+                                     "which": {"type": "string", "enum": list(NEAR_WHICH)}},
+                      "required": ["name", "kind", "which"], "additionalProperties": False}},
         "not_recorded": {"type": "array", "items": {"type": "string"}, "description": (
             "What the user wants a place to have or be that the graph does not record, as noun phrases with articles in "
-            "their words (fast Wi-Fi, a prayer room, gluten-free food, short queues); [] otherwise. A mood, a dish "
-            "or anything in preferences is recorded, so never list it here.")},
+            "their words (fast Wi-Fi, a prayer room, gluten-free food, short queues); [] otherwise. A mood, a dish, "
+            "a place to be near by name, brand or kind (it goes in near) or anything in preferences is recorded, so "
+            "never list it here.")},
+        "places_joined": {"type": "string", "enum": list(PLACES_JOINED), "description": (
+            "With several places in near, how they join: any (near one of them: A or B), all (near every one at once), "
+            "between (between them), compare (each one's places side by side); any otherwise.")},
     },
     "required": ["category", "preferences", "budget", "areas", "objective", "price_position",
                  "meal", "answer", "day", "time", "ranking", "best", "target_price", "customer_focus",
                  "halal_instead", "all_day", "analysis", "mix_by", "areas_by", "focus", "cuisines", "dish_spellings",
-                 "places", "near", "not_recorded"],
+                 "places", "near", "not_recorded", "places_joined"],
     "additionalProperties": False,
 }
 
@@ -310,6 +330,7 @@ class CypherResult:
     food: bool = True
     areas: tuple[str, ...] = ()
     places: tuple[tuple[str, ...], ...] = ()
+    near: tuple[str, ...] = ()
 
 
 # Prompt files are read once per process: restart the backend after editing them.
@@ -331,6 +352,11 @@ def load_chatbot_schema() -> dict:
 def load_vocabulary() -> dict:
     source = ontology_path().parent / load_chatbot_schema()["vocabulary_source"]
     return json.loads(source.read_text(encoding="utf-8"))
+
+
+# A place to be near is one of the graph's landmark kinds (categories.json), a restaurant or other.
+INTENT_SCHEMA["properties"]["near"]["items"]["properties"]["kind"]["enum"] = [
+    *load_vocabulary()["columns"]["nearby_place.kind"]["values"], *NEAR_KINDS]
 
 
 # ontology.json (the data pipeline's structure) merged with chatbot_schema.json (what the query model is shown).
@@ -537,7 +563,7 @@ def schema_prompt() -> str:
 
 def defaults_prompt() -> str:
     proximity, results = policy("proximity"), policy("results")
-    venues = ", ".join(f"{venue} {_km(radius)}" for venue, radius in proximity["venue_radius_meters"].items())
+    venues = ", ".join(f"{venue} {radius_label(radius)}" for venue, radius in proximity["venue_radius_meters"].items())
     nearest = proximity["modes"]["nearest_search"]["default_limit"]
     preferences = "; ".join(f"{name} ({', '.join(entry['terms'][:3])})"
                             for name, entry in RECOMMENDATION["preferences"].items())
@@ -579,8 +605,8 @@ def defaults_prompt() -> str:
         "",
         "# Locations",
         f"- Near the user or a restaurant they named, with no distance given: WHERE distance_m <= ${DEFAULT_RADIUS} (the "
-        f"app sets it: near me {_km(proximity['default_radius_meters'])}, {venues}, walking distance "
-        f"{_km(proximity['walking_radius_meters'])}, delivery {_km(proximity['delivery_radius_meters'])}). A distance "
+        f"app sets it: near me {radius_label(proximity['default_radius_meters'])}, {venues}, walking distance "
+        f"{radius_label(proximity['walking_radius_meters'])}, delivery {radius_label(proximity['delivery_radius_meters'])}). A distance "
         f"the user gives: $radius_m. Nearest or closest: ORDER BY distance_m, LIMIT {nearest}, no radius. A search in "
         "an area or in all of Petaling Jaya has no distance.",
         "- Near a mall, school, university, hospital, hotel or office: (r)-[n:NEAR]->(np:NearbyPlace {kind: ...}), "
@@ -600,10 +626,6 @@ def defaults_prompt() -> str:
         f"aliases, LIMIT 5, or the number asked up to {GROUP_LIMIT}.",
     ]
     return "\n".join(lines)
-
-
-def _km(metres: int | float) -> str:
-    return f"{metres / 1000:g} km" if metres >= 1000 else f"{metres:g} m"
 
 
 DEFINED_VOCABULARIES = {"price_range.tier", "business_profile.halal_status"}
@@ -635,7 +657,7 @@ def _property_line(prop: str, spec: dict, columns: dict, node: dict) -> str:
     values = col["values"]
     if column not in DEFINED_VOCABULARIES and not any(isinstance(d, dict) and d.get("includes") for d in values.values()):
         return line + "\n    " + ", ".join(
-            f"'{value}'" + (f" (within {_km(detail['radius_m'])})" if isinstance(detail, dict) and detail.get("radius_m")
+            f"'{value}'" + (f" (within {radius_label(detail['radius_m'])})" if isinstance(detail, dict) and detail.get("radius_m")
                             else "") for value, detail in values.items())
     for value, detail in values.items():
         line += f"\n    '{value}'"
@@ -664,9 +686,14 @@ def question_prompt(
     if chat_state:
         parts.append(chat_state)
     area = re.search(r"^User location area:\s*(.+)$", location_context or "", flags=re.IGNORECASE | re.MULTILINE)
-    spot = search_point_from_context(location_context)
-    if spot:
-        parts.append(f"The search is around {spot}, the place the user named. Its position is $latitude and "
+    spots = search_points_from_context(location_context)
+    if len(spots) > 1:
+        parts.append(f"The search is around each of the places the user named: {'; '.join(spots)}. Write the query "
+                     "around one position, $latitude and $longitude, measuring distance_m from it as from the user's "
+                     "position, with no filter on their areas: the app runs it around each place and joins the results "
+                     "as places_joined says.")
+    elif spots:
+        parts.append(f"The search is around {spots[0]}, the place the user named. Its position is $latitude and "
                      "$longitude: measure distance_m from it as from the user's position, with no filter on the area "
                      "it is in: an area in brackets after its name only says where it is.")
     elif coordinates_from_context(location_context):
@@ -675,7 +702,8 @@ def question_prompt(
     elif area:
         parts.append(f"The user said they are in or near this area: {area.group(1).strip()}")
     else:
-        parts.append("The user's position is not available: never use $latitude, $longitude or a distance filter.")
+        parts.append("The user's position is not available: use $latitude, $longitude and distances only for a place "
+                     "in near.")
     # The day only, so a cached reply lasts the whole day.
     if place_facts:
         parts.append(place_facts)
@@ -782,7 +810,8 @@ def _read_reply(raw, question, conversation_context, location_context, want_titl
         named = normalised_intent(payload.get("intent") if isinstance(payload.get("intent"), dict) else None)
         return CypherResult("cannot_answer", reply=reply or None, options=options if action == "decline" else (),
                             chat_title=title, areas=tuple(named["areas"]),
-                            places=tuple(tuple(words) for words in named["places"]))
+                            places=tuple(tuple(words) for words in named["places"]),
+                            near=tuple(item["name"] for item in searched_around(named) if item["name"]))
 
     cypher = repair_cypher(clean_cypher(payload["cypher"]))
     parameters = {
@@ -795,9 +824,14 @@ def _read_reply(raw, question, conversation_context, location_context, want_titl
     if coordinates:
         parameters.update(coordinates)
     intent = payload.get("intent") if isinstance(payload.get("intent"), dict) else None
+    # Places to be near are looked up after this reply: their position is filled in then.
+    around = bool(searched_around(normalised_intent(intent)))
+    if around and not coordinates:
+        parameters.update({"latitude": None, "longitude": None})
     cypher, parameters = lift_area_names(*apply_defaults(cypher, parameters, question, conversation_context,
                                                          normalised_intent(intent)["all_day"],
-                                                         spot=search_point_from_context(location_context) is not None))
+                                                         spot=search_point_from_context(location_context) is not None
+                                                         or around))
     if NAME_LABEL.search(payload["cypher"]) or "replace(replace(replace(" in cypher:
         parameters = _apostrophe_free_words(parameters, cypher)
     kg_debug("Cypher (unvalidated)", {"cypher": cypher, "parameters": parameters})
@@ -806,9 +840,8 @@ def _read_reply(raw, question, conversation_context, location_context, want_titl
         kg_debug("Dropped conditions that can never help", {"before": cypher, "after": repaired})
         cypher = repaired
 
-    if not coordinates and re.search(r"\$(?:latitude|longitude)\b", cypher):
-        error = ("The user's position is not available, so $latitude and $longitude cannot be used. "
-                 "Search the named area (or all of Petaling Jaya) without distances.")
+    if not coordinates and not around and re.search(r"\$(?:latitude|longitude)\b", cypher):
+        error = NO_POSITION
     else:
         error = check_cypher(cypher, parameters) or contradiction_error(cypher)
     if error:
@@ -1016,6 +1049,7 @@ def normalised_intent(intent: dict[str, Any] | None, business: bool = True) -> d
     intent = {**INTENT_DEFAULTS, **(intent if isinstance(intent, dict) else {})}
     choices = {"answer": ANSWER_SHAPES, "day": ("today", *WEEKDAY_NAMES), "ranking": RANKING_CHOICES}
     choices["analysis"], choices["mix_by"], choices["areas_by"] = ANALYSES, MIX_BY, AREAS_BY
+    choices["places_joined"] = PLACES_JOINED
     focus = intent.get("focus") if isinstance(intent.get("focus"), list) else []
     intent["focus"] = [str(value).strip().lower() for value in focus if str(value).strip()][:5]
     # For a business, a group to rank areas by means compare_areas; a diner's "for my kids" is only a wish.
@@ -1050,10 +1084,17 @@ def normalised_intent(intent: dict[str, Any] | None, business: bool = True) -> d
                                                   if str(value).strip()))[:MAX_SPELLINGS]
     areas = intent.get("areas") if isinstance(intent.get("areas"), list) else []
     intent["areas"] = [area for area in areas if str(area).strip() and not whole_city(area)]
-    intent["near"] = _landmark(intent.get("near"))
+    intent["near"] = _landmarks(intent.get("near"))
+    # One group's share in several places compares those places.
+    if intent["analysis"] == "mix" and intent["focus"] and \
+            len(intent["areas"]) + sum(item["which"] == "named" for item in intent["near"]) > 1:
+        intent["analysis"] = "compare_areas"
     missing = intent.get("not_recorded") if isinstance(intent.get("not_recorded"), list) else []
+    # A place to be near is searched, so it is never also unrecorded ("near a Shell").
+    near = [set(_tokens(item["name"])) for item in intent["near"] if item["name"]]
     intent["not_recorded"] = list(dict.fromkeys(" ".join(str(value).split()) for value in missing
-                                                if str(value).strip()))[:MAX_SPELLINGS]
+                                                if str(value).strip()
+                                                and not any(name <= set(_tokens(value)) for name in near)))[:MAX_SPELLINGS]
     # One analysis per question; location_study is the code's name for where_to_open (and the older flag's).
     if intent.get("location_study") is True and intent["analysis"] == "none":
         intent["analysis"] = "where_to_open"
@@ -1087,16 +1128,37 @@ def _named(places: Any) -> list[list[str]]:
     return named[:MAX_PLACES]
 
 
-# A landmark kind must be a nearby_place.kind value in categories.json; otherwise there is no landmark.
-def _landmark(near: Any) -> dict[str, str]:
-    near = near if isinstance(near, dict) else {}
-    kind = str(near.get("kind") or "").strip().lower()
-    which = str(near.get("which") or "").strip().lower()
-    if kind not in load_vocabulary()["columns"]["nearby_place.kind"]["values"] or which not in NEAR_WHICH:
-        return dict(INTENT_DEFAULTS["near"])
-    # A landmark kind with "none" contradicts itself: a kind was named, so there is a landmark.
-    which = "any" if which == "none" else which
-    return {"kind": kind, "name": str(near.get("name") or "").strip() if which == "named" else "", "which": which}
+# Each place to be near with a known kind: a nearby_place.kind value in categories.json or one of NEAR_KINDS.
+# A single object is an older plan's one landmark.
+def _landmarks(near: Any) -> list[dict[str, str]]:
+    kinds = (*load_vocabulary()["columns"]["nearby_place.kind"]["values"], *NEAR_KINDS)
+    found = []
+    for item in near if isinstance(near, list) else [near]:
+        item = item if isinstance(item, dict) else {}
+        kind = str(item.get("kind") or "").strip().lower()
+        which = str(item.get("which") or "").strip().lower()
+        name = " ".join(str(item.get("name") or "").split())
+        which = "any" if which == "none" and kind in kinds else which
+        if kind in kinds and which in NEAR_WHICH and (name or which != "named"):
+            landmark = {"name": name if which != "unnamed" else "", "kind": kind, "which": which}
+            if landmark not in found:
+                found.append(landmark)
+    return found[:MAX_PLACES]
+
+
+def _tokens(text: Any) -> list[str]:
+    return re.findall(r"[a-z0-9]+", str(text).casefold())
+
+
+def landmarks(intent: dict[str, Any] | None) -> list[dict[str, str]]:
+    return _landmarks((intent or {}).get("near"))
+
+
+# The places a search is measured from: each named one and any one of a kind the graph has no NEAR links for.
+# "Near a mall" or "an LRT station" keeps to the query's own NEAR links.
+def searched_around(intent: dict[str, Any] | None) -> list[dict[str, str]]:
+    return [item for item in landmarks(intent)
+            if item["which"] == "named" or (item["which"] == "any" and item["kind"] in NEAR_KINDS)]
 
 
 def returns_restaurants(cypher: str) -> bool:
@@ -1363,7 +1425,7 @@ def near_radius_issues(cypher: str, parameters: dict[str, Any]) -> list[str]:
             pin = place or "np"
             if float(given) > radius:
                 issues.append(
-                    f"NEAR links a {kind} only within {_km(radius)}, so {_km(float(given))} from it finds too few. "
+                    f"NEAR links a {kind} only within {radius_label(radius)}, so {radius_label(float(given))} from it finds too few. "
                     f"Keep the {kind} as ({pin}:NearbyPlace) with its name filter, drop NEAR, and measure from its "
                     f"pin: MATCH (r)-[:LOCATED_IN]->(l:Location) WITH r, point.distance(point({{latitude: l.latitude, "
                     f"longitude: l.longitude}}), point({{latitude: {pin}.latitude, longitude: {pin}.longitude}})) "

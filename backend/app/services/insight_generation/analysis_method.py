@@ -4,6 +4,7 @@ from typing import Any
 
 from ..shared.config import policy
 from ..shared.messages import response, wording
+from .presentation import radius_label
 
 
 def _section(lines: list[str]) -> list[str]:
@@ -38,6 +39,9 @@ def market_method(rows: list[dict[str, Any]]) -> list[str]:
         if first.get("compared"):
             lines.append(response("method.density_margin", margin=values["density_same_within_pct"]))
         lines.append(response("method.hotspots"))
+    elif kind == "compare_areas" and first.get("around_m"):
+        lines.append(response("method.compare_around", radius=radius_label(first["around_m"]), kind=sized_kind(rows),
+                              focus=_compare_focus(rows, _focus_text)))
     elif kind == "compare_areas":
         lines.append(response("method.compare_all" if first.get("by_number") else "method.compare", min=minimum,
                               kind=sized_kind(rows), focus=_compare_focus(rows, _focus_text)))
@@ -96,7 +100,10 @@ def _compare_focus(rows: list[dict[str, Any]], focus_text) -> str:
 
 def study_method(rows: list[dict[str, Any]]) -> list[str]:
     first = rows[0]
-    weights = {name: weight for name, weight in (first.get("weights") or {}).items() if weight}
+    # Only what was scored: around named places there are no residents or hotspots to weigh.
+    scored = {name for row in rows for name in row.get("dimensions") or {}}
+    weights = {name: weight for name, weight in (first.get("weights") or {}).items()
+               if weight and (name in scored or not scored)}
     total, names = sum(weights.values()), wording("method")["study_dimensions"]
     parts = [f"{names.get(name, name)} {round(100 * weight / total)}%"
              for name, weight in sorted(weights.items(), key=lambda item: -item[1])]

@@ -14,9 +14,9 @@ LITERAL = r"'((?:[^'\\]|\\.)*)'"
 VALUE = rf"(?:{LITERAL}|\[([^\]]*)\]|\$(\w+))"
 
 
-# near: the spot the search measured from, kept for follow-ups that name no place.
+# near: the places the search measured from, kept for follow-ups that name no place.
 def search_state(plan: QueryPlan, rows: list[dict[str, Any]], place: str | None = None,
-                 near: dict | None = None) -> dict:
+                 near: list[dict] | None = None) -> dict:
     places = [{"restaurant_id": row["restaurant_id"], "name": row["restaurant_name"], "area": row.get("area")}
               for row in rows if row.get("restaurant_id") is not None and row.get("restaurant_name")]
     state = {

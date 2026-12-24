@@ -2,11 +2,11 @@ from typing import Any
 
 from ..shared.config import policy
 from .graph_reads import DETAIL_COLUMNS
-from .presentation import comparison_evidence, distance_label, hours_label, money_label
+from .presentation import comparison_evidence, distance_display, hours_label, money_label
 from .opening_hours import WEEKDAYS, weekday_today
 
 # Shown to the model in words instead.
-RAW_COLUMNS = ("distance_m", "reviews_mentioning_dish", "dish_named")
+RAW_COLUMNS = ("distance_m", "distances_m", "reviews_mentioning_dish", "dish_named", "near_landmarks")
 
 
 # The day asked about, when it is not today.
@@ -30,7 +30,7 @@ def _restaurant_evidence(rows: list[dict[str, Any]], card: bool = False, day: st
             "asked_for": asked_for[index] if asked_for and index < len(asked_for) else None,
             "restaurant_name": row.get("restaurant_name"),
             "area": row.get("area"),
-            "distance_display": distance_label(row.get("distance_m")),
+            "distance_display": distance_display(row),
             "average_rating": row.get("average_rating"),
             "review_count": row.get("review_count"),
             "few_reviews": True if isinstance(row.get("average_rating"), (int, float))

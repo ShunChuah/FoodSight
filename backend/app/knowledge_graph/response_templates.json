@@ -70,7 +70,17 @@
     "where": "{place} in {area}",
     "which": "I know {count} places for “{asked}” in {city}. Which one should I search around? You can also share your location to use the nearest.",
     "option": "{place} ({area})",
-    "unknown": "I don't know where “{asked}” is in {city}, so I can't search around it. Which area should I search instead?"
+    "unknown": "I don't know where “{asked}” is in {city}, so I can't search around it. Which area should I search instead?",
+    "nearest_one": "{place} (the one nearest you, {distance} away)",
+    "searched_any": "I searched within {radius} of {places}.",
+    "searched_all": "I kept only places within {radius} of each of {places}.",
+    "searched_between": "I searched between {places}, within {radius} of the halfway point.",
+    "searched_compare": "I searched within {radius} of each of {places}: {counts}.",
+    "count_near": "{count} near {place}",
+    "distance_from": "{distance} from {place}",
+    "between_label": "Between {places}",
+    "which_area": "I know several places for {asked} in {city}. Which area should I search? You can also share your location to use the nearest ones.",
+    "left_out": "I only cover {city}, so I left out {places}."
   },
   "clarify": {
     "conflict": "One place can't be all of that. Which matters most to you?",
@@ -230,6 +240,8 @@
     "decline": "Sorry, I don't recommend pubs, bars or places for drinking alcohol, as drinking isn't good for your health. How about a cafe, a dessert place or a supper spot instead?"
   },
   "analyst": {
+    "circle": "the {radius} around {place}",
+    "circle_empty": "I found no open places within {radius} of {places}. Try a wider distance.",
     "at_a_glance": "Key facts",
     "residents_focus": "residents per restaurant",
     "together_row": "Together",
@@ -449,6 +461,7 @@
     "pricing_tiers": "Placed each one in a price tier by its average meal price; places without a price are left out.",
     "compare": "Ranked the areas with at least {min} open {kind} by {focus}.",
     "compare_all": "Ranked every area by {focus}.",
+    "compare_around": "Took the open {kind} within {radius} of each place named and ranked them by {focus}.",
     "density": "Divided the open places listed in each area by the area's size, measured from its boundary.",
     "density_rank": "Ranked the {count} areas with at least {min} open places. The middle one of them is used as a typical PJ area.",
     "density_margin": "Two densities within {margin}% of each other count as about the same.",

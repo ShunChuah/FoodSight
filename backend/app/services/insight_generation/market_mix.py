@@ -344,11 +344,12 @@ def _codes(codes: list[str]) -> str:
 
 
 # The analysis rows (each carries the analysis, area and totals) and the places to show on the map.
+# Given members (the place ids within radius_m of each named place, by circle name), those stand in for the areas.
 # None when the graph could not be read; ([], []) when a named area is unknown.
 def analyse(analysis: str, areas: list[str], timeout_seconds: float | None = None, *, mix_by: str = "type",
             category: str | None = None, competitor_ids: list[Any] | None = None, focus: list[str] | None = None,
-            cuisines: list[str] | None = None,
-            by_number: bool = False) -> tuple[list[dict[str, Any]], list[dict[str, Any]]] | None:
+            cuisines: list[str] | None = None, by_number: bool = False, members: dict[str, set[Any]] | None = None,
+            radius_m: float | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]] | None:
     found = execute_cypher(PLACES, {}, timeout_seconds=timeout_seconds, purpose="market mix")
     if found.status != "success":
         return None
@@ -360,22 +361,27 @@ def analyse(analysis: str, areas: list[str], timeout_seconds: float | None = Non
         category = None
     cuisines = [] if mix_by == "cuisine" or analysis not in ("mix", "compare_areas") else list(cuisines or [])
     if analysis == "compare_areas":
-        found_areas = compare_areas(in_category(found.records, category, cuisines), mix_by, focus or [], category,
-                                    timeout_seconds, areas, Counter(place["area_name"] for place in found.records),
-                                    by_number)
+        pool = in_category(found.records, category, cuisines)
+        groups = {name: [place for place in pool if place["restaurant_id"] in ids]
+                  for name, ids in members.items()} if members is not None else None
+        sizes = {name: len(ids) for name, ids in members.items()} if members is not None else \
+            Counter(place["area_name"] for place in found.records)
+        found_areas = compare_areas(pool, mix_by, focus or [], category, timeout_seconds, areas, sizes, by_number,
+                                    groups=groups)
         if found_areas is None:
             return None
         rows, places = found_areas
-        return [{**row, "cuisines": cuisines} for row in rows], places
+        return [{**row, "cuisines": cuisines, **({"around_m": radius_m} if members else {})} for row in rows], places
     every_area = sorted({place["area_name"] for place in found.records})
     # The first known name the user gave, with every area it covers; other names are left for their own question.
-    first = next((name for name in areas or [] if named_areas([name], every_area)), None)
-    if areas and first is None:
+    first = next((name for name in areas or [] if named_areas([name], every_area)), None) if not members else None
+    if areas and first is None and not members:
         return [], []
     covered = named_areas([first], every_area) if first else []
-    label = _scope_label(first, covered) if covered else None
+    label = next(iter(members)) if members else _scope_label(first, covered) if covered else None
     everyone = in_category(found.records, None if analysis == "pricing" else category, cuisines)
-    scope = [place for place in everyone if place["area_name"] in covered] if covered else everyone
+    scope = [place for place in everyone if place["restaurant_id"] in members[label]] if members else \
+        [place for place in everyone if place["area_name"] in covered] if covered else everyone
     if not scope:
         return [], []
     if analysis == "density":
@@ -388,11 +394,12 @@ def analyse(analysis: str, areas: list[str], timeout_seconds: float | None = Non
                   "area_restaurants": len(scope), "pj_restaurants": len(everyone), "areas_left_out": [],
                   "category": None, "mix_by": mix_by}
         return [{**totals, **row} for row in rows], []
+    left_out = list(members)[1:] if members else \
+        [str(name) for name in areas if name != first and not _inside(named_areas([name], every_area), covered)]
     totals = {"analysis": analysis, "area_name": label, "area_names": covered, "area_restaurants": len(scope),
-              "pj_restaurants": len(everyone), "areas_left_out": [str(name) for name in areas if name != first
-                                 and not _inside(named_areas([name], every_area), covered)],
+              "pj_restaurants": len(everyone), "areas_left_out": left_out,
               "category": category if category in RECOMMENDATION["categories"] else None, "mix_by": mix_by,
-              "cuisines": cuisines}
+              "cuisines": cuisines, **({"around_m": radius_m} if members else {})}
     people = (_residents(timeout_seconds) or {}) if analysis in ("mix", "what_to_open") and covered else {}
     if people:
         totals.update(_people(covered, people, Counter(place["area_name"] for place in found.records)))
@@ -753,11 +760,14 @@ def _same(text: str) -> str:
 # Given ids (a concept's direct competitors) are the group itself. None when the group has no place.
 def group_places(mix_by: str, groups: list[str], category: str | None = None, timeout_seconds: float | None = None,
                  scope: list[str] | None = None, ids: list[Any] | None = None,
-                 marks_in: list[str] | None = None, cuisines: list[str] | None = None) -> list[dict[str, Any]] | None:
+                 marks_in: list[str] | None = None, cuisines: list[str] | None = None,
+                 inside: set[Any] | None = None) -> list[dict[str, Any]] | None:
     found = execute_cypher(PLACES, {}, timeout_seconds=timeout_seconds, purpose="map places")
     if found.status != "success":
         return None
-    everyone = in_category(found.records, category, cuisines)
+    # inside: the places around the named places the analysis kept to.
+    everyone = [place for place in in_category(found.records, category, cuisines)
+                if inside is None or place["restaurant_id"] in inside]
     if ids is not None:
         chosen = set(ids)
         matching = [place for place in everyone if place["restaurant_id"] in chosen]
@@ -783,17 +793,25 @@ def _spread(places: list[dict[str, Any]], scope: list[str], limit: int) -> list[
     return sorted(chosen, key=lambda place: (place["area_name"] not in scope, reviews(place)))
 
 
+# Residents and the kinds of place nearby are counted by area, so those comparisons keep to areas.
+def works_on_circles(analysis: str, mix_by: str) -> bool:
+    return analysis in ("mix", "compare_areas", "what_to_open", "pricing", "where_to_open") \
+        and (analysis not in ("mix", "compare_areas") or mix_by not in ("residents", "nearby"))
+
+
 # Areas ranked by one group's share, so a big area doesn't win on size alone.
+# groups: the places around each named place, compared in place of the areas.
 def compare_areas(everyone: list[dict[str, Any]], mix_by: str, focus: list[str], category: str | None,
                   timeout_seconds: float | None = None, areas: list[str] | None = None,
-                  sizes: dict[str, int] | None = None,
-                  by_number: bool = False) -> tuple[list[dict[str, Any]], list[dict[str, Any]]] | None:
+                  sizes: dict[str, int] | None = None, by_number: bool = False,
+                  groups: dict[str, list[dict[str, Any]]] | None = None
+                  ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]] | None:
     minimum, limit = study_settings()["min_restaurants"], settings()["areas_compared"]
-    by_area: dict[str, list[dict[str, Any]]] = {}
-    for place in everyone:
+    by_area: dict[str, list[dict[str, Any]]] = dict(groups or {})
+    for place in everyone if groups is None else []:
         by_area.setdefault(place["area_name"], []).append(place)
     sizes = sizes or {area: len(places) for area, places in by_area.items()}
-    named = named_areas(areas or [], list(sizes))
+    named = list(by_area) if groups is not None else named_areas(areas or [], list(sizes))
     # A count is fair to every area; a share needs enough places to mean something.
     eligible = {area: places for area, places in by_area.items()
                 if by_number or len(places) >= minimum or area in named}

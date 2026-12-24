@@ -10,7 +10,7 @@ from ..shared.config import policy
 from ..shared.messages import response
 from ..shared.neo4j import execute_cypher
 from ..query_generation.coverage import area_choices, coverage_reply, short_area
-from ..query_generation.cypher_generation import whole_city
+from ..query_generation.cypher_generation import NEAR_KINDS, landmarks, searched_around, whole_city
 from ..query_generation.gazetteer import areas_named, known_area, outside_place, places_called
 from .graph_reads import _area_parameters, _query_time
 
@@ -313,8 +313,9 @@ def _one_in_mind(question: str, kind: str) -> bool:
 # "near the mall" with no name or position: ask which, from the busiest ones in the area named.
 def unnamed_landmark(plan: QueryPlan, has_position: bool, deadline: float | None,
                      question: str = "") -> Clarification | None:
-    near = (plan.intent or {}).get("near") or {}
-    if near.get("which") in ("none", "named", None) or has_position:
+    graph_kinds = [item for item in landmarks(plan.intent) if item["kind"] not in NEAR_KINDS]
+    near = next((item for which in ("unnamed", "any") for item in graph_kinds if item["which"] == which), None)
+    if near is None or has_position or searched_around(plan.intent):
         return None
     if near.get("which") != "unnamed" and not _one_in_mind(question, near["kind"]):
         return None

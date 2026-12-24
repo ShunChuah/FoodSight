@@ -118,7 +118,13 @@ def validate_cypher(
             f"({source})-[:{relationship}]->({target})"
             for source, relationship, target in sorted(invalid_patterns)
         )
-        return False, f"Invalid relationship patterns: {rendered}."
+        types = {relationship for _, relationship, _ in invalid_patterns}
+        allowed = ", ".join(dict.fromkeys(
+            f"({item.source})-[:{item.type}]->({item.target})"
+            for item in schema.relationships if item.type in types
+        ))
+        return False, (f"Invalid relationship patterns: {rendered}. The graph has only {allowed}: "
+                       "start each one from a node with that label.")
 
     unknown_properties = []
     property_accesses = re.findall(
