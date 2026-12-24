@@ -7,9 +7,15 @@ import ExplanationMapSkeleton from "./ExplanationMapSkeleton";
 // The ArcGIS SDK is large, so it loads only when a map is opened.
 const MapPreview = lazy(() => import("../map/MapPreview"));
 import { hasMapView } from "../../services/mapPresentation";
-import { cinematicScenes, hasCinematic } from "../../services/cinematicScript";
+import { cinematicScenes, hasCinematic, tourScenes } from "../../services/cinematicScript";
 import { fetchTourScript } from "../../api/chatApi";
+import { narrator } from "../../services/narrator";
+import { voicePreference } from "../../services/voice";
 import "../../styles/explanation.css";
+
+// The longest the tour waits for its first spoken line; after that it starts and the line follows when ready.
+const FIRST_LINE_WAIT_MS = 12000;
+const waitFor = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function AIExplanationPanel({ tabs, chatId = null, messageId = null, mapImage, mapData, graphData, graphPending = false, darkMode = false, focusedPlace = null, onClose }) {
   const showMap = tabs.includes("map");
@@ -30,14 +36,21 @@ function AIExplanationPanel({ tabs, chatId = null, messageId = null, mapImage, m
   const [preparing, setPreparing] = useState(false);
 
   // The first Play asks for the tour's words tied to the question; if that fails, the app's own wording plays.
+  // The map opens the tour only once its first line can be heard, so the voice starts with it.
   const playTour = async () => {
     if (preparing) return;
-    if (script === null && chatId != null && messageId != null) {
-      setPreparing(true);
+    setPreparing(true);
+    let words = script;
+    if (words === null && chatId != null && messageId != null) {
       const ids = cinematicScenes(mapData).map((scene) => scene.id);
-      setScript(await fetchTourScript(chatId, messageId, ids).catch(() => ({})));
-      setPreparing(false);
+      words = await fetchTourScript(chatId, messageId, ids).catch(() => ({}));
+      setScript(words);
     }
+    const first = tourScenes(mapData, words)[0]?.narration;
+    if (first && voicePreference() && narrator.isSupported()) {
+      await Promise.race([narrator.prepare(first), waitFor(FIRST_LINE_WAIT_MS)]);
+    }
+    setPreparing(false);
     setPlayRequest((count) => count + 1);
   };
 
