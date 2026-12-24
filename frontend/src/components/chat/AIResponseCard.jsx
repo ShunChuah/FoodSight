@@ -1,4 +1,4 @@
-import { Check, Pause, Play, Sparkles, Volume2 } from "lucide-react";
+import { Check, LoaderCircle, Pause, Play, Sparkles, Volume2 } from "lucide-react";
 import { parseAnswer } from "../../services/answerPresentation";
 import useAnswerSpeech from "../../hooks/useAnswerSpeech";
 import AnswerPlaces from "./AnswerPlaces";
@@ -103,8 +103,10 @@ function AIResponseCard({
   const speech = useAnswerSpeech(answer);
   const isSpeaking = speech.status === "speaking";
   const isPaused = speech.status === "paused";
-  const speechLabel = isSpeaking ? "Pause Answer" : isPaused ? "Resume Answer" : "Speak Answer";
-  const SpeechIcon = isSpeaking ? Pause : isPaused ? Play : Volume2;
+  const isPreparing = speech.status === "preparing";
+  const speechLabel = isPreparing ? "Preparing the voice, click to cancel" : isSpeaking ? "Pause Answer"
+    : isPaused ? "Resume Answer" : "Speak Answer";
+  const SpeechIcon = isPreparing ? LoaderCircle : isSpeaking ? Pause : isPaused ? Play : Volume2;
 
   return (
     <div className="ai-response-card" aria-busy={streaming}>
@@ -149,16 +151,18 @@ function AIResponseCard({
         )}
 
         <button
-          className={`speak-action${isSpeaking ? " selected" : ""}`}
+          className={`speak-action${isSpeaking || isPreparing ? " selected" : ""}`}
           type="button"
           title={speech.notice || speechLabel}
-          aria-label={isSpeaking ? "Speak Answer: pause" : isPaused ? "Speak Answer: resume" : "Speak Answer"}
+          aria-label={isPreparing ? "Speak Answer: preparing, cancel" : isSpeaking ? "Speak Answer: pause"
+            : isPaused ? "Speak Answer: resume" : "Speak Answer"}
+          aria-busy={isPreparing}
           aria-describedby={speech.notice ? speech.noticeId : undefined}
           disabled={speech.disabled}
           onClick={speech.toggle}
         >
-          <SpeechIcon aria-hidden="true" />
-          <span>Speak Answer</span>
+          <SpeechIcon className={isPreparing ? "is-spinning" : undefined} aria-hidden="true" />
+          <span>{isPreparing ? "Preparing…" : "Speak Answer"}</span>
         </button>
       </div>}
       {speech.notice && (

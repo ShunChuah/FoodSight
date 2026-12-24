@@ -23,9 +23,9 @@ import { mapPlaces, marksNamed } from "../../services/mapPlaces";
 import { locationError, locationView, zoomView } from "../../services/mapGeometry";
 import { markerImage, symbolKey, symbolLegend } from "../../services/mapSymbols";
 import { CONTEXT, CONTEXT_LAYERS, contextLegend, contextName, contextRenderer, contextUrl, contextWhere } from "../../services/mapContext";
-import { SCENE_MS, applyTourScript, cinematicScenes, shortOpening } from "../../services/cinematicScript";
-import { saveVoicePreference, voicePreference } from "../../services/tourVoice";
-import { tourVoice } from "../../services/narrator";
+import { SCENE_MS, tourScenes } from "../../services/cinematicScript";
+import { saveVoicePreference, voicePreference } from "../../services/voice";
+import { answerSpeech, narrator } from "../../services/narrator";
 import { CinematicBar } from "./CinematicBar";
 import { applyMapCommand, initialMapState } from "../../services/mapState";
 import { InfoCard, MapControls, MapCredits } from "./MapControls";
@@ -174,7 +174,7 @@ function radiusGraphics(overlays) {
   for (const overlay of overlays.filter((item) => item.kind === "radius")) {
     const [longitude, latitude] = overlay.geometry.coordinates;
     const center = { type: "point", longitude, latitude };
-    const color = radiusColor(overlay);
+    const color = radiusColor(overlay, overlays);
     const radius = overlay.properties?.radius_m;
     if (radius > 0) shapes.push(new Graphic({ geometry: new Circle({ center, radius, radiusUnit: "meters", geodesic: true }), attributes: { overlayId: overlay.id },
       symbol: { type: "simple-fill", color: `${color}14`, outline: { color, width: 1.5, style: "dash" } } }));
@@ -268,10 +268,10 @@ function MapPreview({ mapData, darkMode = false, playRequest = 0, script = null,
   const places = useMemo(() => mapPlaces(mapData), [mapData]);
   const overlays = useMemo(() => mapOverlays(mapData), [mapData]);
   const groups = useMemo(() => overlayGroups(mapData), [mapData]);
-  const scenes = useMemo(() => shortOpening(applyTourScript(cinematicScenes(mapData), script)), [mapData, script]);
+  const scenes = useMemo(() => tourScenes(mapData, script), [mapData, script]);
   const handledPlay = useRef(playRequest);
   const [voiceOn, setVoiceOn] = useState(voicePreference);
-  const voiceWorks = tourVoice.isSupported();
+  const voiceWorks = narrator.isSupported();
   const contextOn = CONTEXT_LAYERS.filter((layer) => state.visible[layer.id] === true).map((layer) => layer.id).join(",");
   const legend = useMemo(() => {
     const markers = symbolLegend(places).map(({ key, label }) => ({
@@ -467,6 +467,12 @@ function MapPreview({ mapData, darkMode = false, playRequest = 0, script = null,
     return () => controller.abort();
   }, [scene, places, overlays]);
 
+  // Playing the tour pauses an answer being read aloud, even with the tour muted; the answer resumes where it was.
+  const tourPlaying = Boolean(state.tour?.playing);
+  useEffect(() => {
+    if (tourPlaying) answerSpeech.pause();
+  }, [tourPlaying]);
+
   // While playing, each scene is explained aloud and the tour moves on when the voice finishes, after the map
   // has had time to arrive. Muted, or without a browser voice, each scene shows for SCENE_MS.
   const playingScene = state.tour?.playing ? scene : null;
@@ -479,13 +485,15 @@ function MapPreview({ mapData, darkMode = false, playRequest = 0, script = null,
       if (cancelled) return;
       timer = setTimeout(() => dispatch({ type: "scene_done" }), Math.max(700, TOUR_MOVE_MS + 400 - (Date.now() - startedAt)));
     };
-    if (!(voiceOn && voiceWorks && tourVoice.speak(playingScene.narration, next))) {
+    // An answer read aloud takes the voice, so the tour pauses rather than going on in silence.
+    const cutOff = () => dispatch({ type: "pause_tour" });
+    if (!(voiceOn && voiceWorks && narrator.speak(playingScene.narration, next, { onStop: cutOff }))) {
       timer = setTimeout(() => dispatch({ type: "scene_done" }), SCENE_MS);
     }
     return () => {
       cancelled = true;
       clearTimeout(timer);
-      tourVoice.stop();
+      narrator.stop("tour");
     };
   }, [playingScene, voiceOn, voiceWorks]);
 
@@ -493,11 +501,11 @@ function MapPreview({ mapData, darkMode = false, playRequest = 0, script = null,
   const tourScene = state.tour?.scene;
   useEffect(() => {
     if (tourScene == null || !voiceOn) return;
-    tourVoice.prepare(scenes[tourScene]?.narration);
-    tourVoice.prepare(scenes[tourScene + 1]?.narration);
+    narrator.prepare(scenes[tourScene]?.narration);
+    narrator.prepare(scenes[tourScene + 1]?.narration);
   }, [tourScene, voiceOn, scenes]);
 
-  useEffect(() => () => tourVoice.stop(), []);
+  useEffect(() => () => narrator.stop("tour"), []);
 
   const toggleVoice = () => {
     saveVoicePreference(!voiceOn);
