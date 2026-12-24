@@ -1,0 +1,1736 @@
+/* LAYOUT */
+/* Same frame as the chat area: one card that scrolls inside. */
+.admin-main {
+  flex: 1;
+  min-width: 0;
+  height: 100vh;
+  padding: 15px;
+  overflow: hidden;
+  color: #09090b;
+}
+
+.admin-page .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.admin-card {
+  background: #ffffff;
+  border: 1px solid #e4e4e7;
+  border-radius: 20px;
+}
+
+.admin-panel {
+  height: 100%;
+  padding: 1.75rem 1.5rem 1.5rem;
+  overflow-y: auto;
+  box-shadow: 2.5rem 2.5rem 3.75rem rgba(228, 230, 234, 0.74);
+}
+
+.admin-panel .admin-card {
+  border-color: #f0f0f1;
+  border-radius: 1rem;
+}
+
+.admin-panel h1 {
+  margin: 0;
+  font-size: 1.875rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+/* SIDEBAR */
+.admin-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-badge {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #09090b;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.admin-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.admin-nav h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.admin-nav-link {
+  text-decoration: none;
+}
+
+.admin-nav-link.is-active,
+.admin-nav-link.is-active:hover {
+  background: #fff3ed;
+  color: #ff6129;
+}
+
+/* The two groups (Review, Pipeline) scroll on a short screen, so the footer stays in view */
+.admin-nav-groups {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  overflow-y: auto;
+}
+
+/* How many wait for a decision (pipeline pages) */
+.admin-nav-count {
+  min-width: 20px;
+  margin-left: auto;
+  margin-right: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #ff6129;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.admin-closed-sidebar .closed-sidebar-top {
+  gap: 12px;
+}
+
+.admin-closed-sidebar .closed-sidebar-icon-btn {
+  position: relative;
+}
+
+.admin-nav-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff6129;
+}
+
+.admin-closed-divider {
+  width: 24px;
+  height: 1px;
+  background: #e4e4e7;
+}
+
+/* BUTTONS */
+.admin-btn {
+  height: 2.5rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0 1rem;
+  border: 1px solid transparent;
+  border-radius: 0.625rem;
+  background: transparent;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.admin-btn svg {
+  width: 1.125rem;
+  height: 1.125rem;
+  stroke-width: 2.5;
+}
+
+.admin-btn:focus-visible {
+  outline: 2px solid #ff6129;
+  outline-offset: 0.1875rem;
+}
+
+.admin-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.admin-btn-primary {
+  background: #ff6129;
+  color: #ffffff;
+}
+
+.admin-btn-primary:hover:not(:disabled) {
+  background: #ee5320;
+}
+
+.admin-btn-muted {
+  background: #e4e4e7;
+  color: #344054;
+}
+
+.admin-btn-muted:hover {
+  background: #d4d4d8;
+}
+
+.admin-btn-outline {
+  border-color: #e4e4e7;
+  background: #ffffff;
+  color: #09090b;
+}
+
+.admin-btn-outline:hover {
+  background: #f4f4f5;
+}
+
+.admin-btn-small {
+  height: 2rem;
+  padding: 0 0.75rem;
+  font-size: 0.9375rem;
+}
+
+.admin-btn-approve {
+  border-color: #22c55e;
+  background: #f0fdf4;
+  color: #15803d;
+}
+
+.admin-btn-approve:hover {
+  background: #dcfce7;
+}
+
+.admin-btn-reject {
+  border-color: #ef4444;
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.admin-btn-reject:hover {
+  background: #fee2e2;
+}
+
+.admin-btn-amber {
+  border-color: #f59e0b;
+  background: #fffbeb;
+  color: #b45309;
+}
+
+.admin-btn-amber:hover {
+  background: #fef3c7;
+}
+
+/* PILLS */
+.admin-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 1.625rem;
+  padding: 0 0.625rem;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.admin-pill.is-neutral { background: #f4f4f5; color: #3f3f46; }
+.admin-pill.is-info { background: #eff6ff; color: #1d4ed8; }
+.admin-pill.is-success { background: #f0fdf4; color: #15803d; }
+.admin-pill.is-danger { background: #fef2f2; color: #b91c1c; }
+
+/* OVERVIEW */
+/* Fills the card; the chart takes whatever height is left. */
+.admin-overview {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.admin-overview > * {
+  flex-shrink: 0;
+}
+
+.admin-overview > .admin-chart {
+  flex: 1 0 13.75rem;
+}
+
+.admin-overview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.admin-overview-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.admin-range {
+  width: 10.625rem;
+}
+
+.admin-page .admin-range .business-input {
+  height: 2.5rem;
+}
+
+.admin-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12.5rem, 1fr));
+  gap: 1rem;
+}
+
+.admin-stat,
+.admin-graph-total {
+  display: flex;
+  align-items: center;
+  gap: 1.125rem;
+  padding: 1.125rem 1.25rem;
+}
+
+/* Tiles whose notes wrap differently (pipeline overview): labels on one line across the row */
+.admin-stat.is-top {
+  align-items: flex-start;
+}
+
+.admin-stat-icon {
+  width: 3.75rem;
+  height: 3.75rem;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 0.875rem;
+}
+
+.admin-stat-icon svg {
+  width: 1.875rem;
+  height: 1.875rem;
+}
+
+.admin-stat-icon.is-neutral { background: #f4f4f5; color: #344054; }
+.admin-stat-icon.is-info { background: #eff6ff; color: #1d4ed8; }
+.admin-stat-icon.is-success { background: #f0fdf4; color: #16a34a; }
+.admin-stat-icon.is-danger { background: #fef2f2; color: #dc2626; }
+.admin-stat-icon.is-brand { background: #fff3ed; color: #ff6129; }
+
+.admin-stat-label {
+  margin: 0 0 0.25rem;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #344054;
+}
+
+.admin-stat-value {
+  margin: 0;
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+/* The pipeline overview's update tiles: a date, or the last run's result with its icon */
+.admin-stat-value.is-date {
+  font-size: 1.5rem;
+  line-height: 1.3;
+}
+
+.admin-stat-value.is-text {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.375rem;
+  font-size: 1.25rem;
+  line-height: 1.35;
+}
+
+/* ... with more room between their lines than the other tiles */
+.admin-stat.is-update .admin-stat-label {
+  margin-bottom: 0.75rem;
+}
+
+.admin-stat.is-update .admin-stat-value {
+  line-height: 1.4;
+}
+
+.admin-stat.is-update .admin-stat-note {
+  margin-top: 0.625rem;
+  line-height: 1.6;
+}
+
+.admin-stat-value small {
+  margin-left: 0.375rem;
+  font-size: 1rem;
+  font-weight: 500;
+  color: #344054;
+}
+
+.admin-stat-note {
+  margin: 0.25rem 0 0;
+  font-size: 0.9375rem;
+  color: #71717a;
+}
+
+.admin-growth {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.375rem 0.875rem;
+  border-radius: 999px;
+  background: #f0fdf4;
+  color: #15803d;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.admin-growth svg {
+  width: 0.9375rem;
+  height: 0.9375rem;
+}
+
+/* CHART */
+.admin-chart {
+  display: flex;
+  flex-direction: column;
+  padding: 1.25rem 1.5rem;
+}
+
+.admin-chart h2 {
+  margin: 0 0 1.25rem;
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.admin-chart-plot {
+  position: relative;
+  flex: 1;
+  min-height: 8.75rem;
+  margin: 0 0 1.75rem 1.75rem;
+}
+
+.admin-chart-grid {
+  position: absolute;
+  inset: 0;
+}
+
+.admin-chart-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px solid #f0f0f1;
+}
+
+.admin-chart-line:first-child {
+  border-top-color: #d4d4d8;
+}
+
+.admin-chart-line span {
+  position: absolute;
+  left: -1.75rem;
+  top: -0.5rem;
+  font-size: 0.875rem;
+  color: #71717a;
+}
+
+.admin-chart-bars {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  align-items: flex-end;
+}
+
+.admin-chart-bars li {
+  flex: 1;
+  height: 100%;
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  outline: none;
+  cursor: default;
+}
+
+.admin-chart-bar {
+  position: relative;
+  width: min(2.875rem, 50%);
+  border-radius: 0.25rem 0.25rem 0 0;
+  background: #ff6129;
+  transition: background 0.15s ease;
+}
+
+.admin-chart-bars li:hover .admin-chart-bar,
+.admin-chart-bars li:focus-visible .admin-chart-bar {
+  background: #ee5320;
+}
+
+.admin-chart-value {
+  position: absolute;
+  bottom: calc(100% + 0.375rem);
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.admin-chart-tip {
+  position: absolute;
+  bottom: calc(100% + 1.75rem);
+  left: 50%;
+  z-index: 2;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.625rem;
+  background: #ffffff;
+  box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.14), 0 0 2px rgba(0, 0, 0, 0.12);
+  font-size: 0.875rem;
+  color: #344054;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.admin-chart-tip strong {
+  font-size: 0.9375rem;
+  color: #09090b;
+}
+
+.admin-chart-week {
+  position: absolute;
+  top: calc(100% + 0.75rem);
+  font-size: 0.875rem;
+  color: #71717a;
+  white-space: nowrap;
+}
+
+/* TABS */
+.admin-tabs {
+  display: flex;
+  gap: 0.5rem;
+  margin: 1.75rem 0 1.5rem;
+  border-bottom: 1px solid #e4e4e7;
+}
+
+.admin-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.625rem 0.875rem 0.75rem;
+  margin-bottom: -1px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  font: inherit;
+  font-size: 1.0625rem;
+  font-weight: 500;
+  color: #344054;
+  cursor: pointer;
+}
+
+.admin-tab:hover {
+  color: #09090b;
+}
+
+.admin-tab.is-active {
+  border-bottom-color: #ff6129;
+  color: #09090b;
+  font-weight: 600;
+}
+
+.admin-tab-count {
+  min-width: 1.625rem;
+  height: 1.375rem;
+  padding: 0 0.4375rem;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 999px;
+  background: #f4f4f5;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #344054;
+}
+
+.admin-tab.is-active .admin-tab-count {
+  background: #ff6129;
+  color: #ffffff;
+}
+
+/* At the top of a split view's list (Google matches, Nearby places): the tabs share its width */
+.admin-tabs.is-in-list {
+  flex-shrink: 0;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0.25rem 0.75rem 0;
+  border-bottom-color: #f0f0f1;
+}
+
+.admin-tabs.is-in-list .admin-tab {
+  flex: 1;
+  justify-content: center;
+  padding: 0.75rem 0.375rem;
+  font-size: 1rem;
+  white-space: nowrap;
+}
+
+/* FILTERS */
+.admin-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 1rem 1.25rem;
+  padding: 1.25rem;
+  border: 1px solid #f0f0f1;
+  border-radius: 1rem;
+}
+
+.admin-filters .business-field {
+  flex: 1 1 10.625rem;
+  max-width: 14.375rem;
+}
+
+.admin-filter-actions {
+  display: flex;
+  gap: 0.625rem;
+  margin-left: auto;
+}
+
+.admin-filter-actions .admin-btn {
+  height: 2.75rem;
+}
+
+/* TABLE */
+.admin-table-wrap {
+  border: 1px solid #f0f0f1;
+  border-radius: 0.875rem;
+  overflow-x: auto;
+}
+
+.admin-table {
+  width: 100%;
+  min-width: 51.25rem;
+  border-collapse: collapse;
+  font-size: 1rem;
+}
+
+.admin-table th {
+  padding: 0.875rem 1.5rem;
+  background: #ff6129;
+  color: #ffffff;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-align: left;
+}
+
+.admin-table td {
+  padding: 0.875rem 1.5rem;
+  border-top: 1px solid #f0f0f1;
+  color: #344054;
+  vertical-align: middle;
+}
+
+.admin-table tbody tr:hover {
+  background: #fafafa;
+}
+
+.admin-row-title {
+  display: block;
+  font-weight: 600;
+  color: #09090b;
+  text-decoration: none;
+}
+
+a.admin-row-title:hover {
+  color: #ff6129;
+}
+
+/* A link shown like a row title (ExternalLinkText plain): the dropped duplicates table's names */
+.admin-link-plain {
+  font-weight: 600;
+  color: #09090b;
+}
+
+.admin-row-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.9375rem;
+  color: #71717a;
+}
+
+.admin-overdue {
+  color: #dc2626 !important;
+  font-weight: 600;
+}
+
+.admin-row-action {
+  text-align: right;
+}
+
+/* A red button (Remove admin) stays red, and a disabled one stays as it is */
+.admin-table tbody tr:hover .admin-row-action .admin-btn:not(.admin-btn-reject):not(:disabled) {
+  border-color: #ff6129;
+  background: #ff6129;
+  color: #ffffff;
+}
+
+.admin-empty {
+  margin: 0;
+  padding: 2rem;
+  text-align: center;
+  color: #71717a;
+}
+
+/* ADMINS (Accounts -> Admins) */
+.admin-page-intro {
+  max-width: 50rem;
+  margin: 0.5rem 0 0;
+  font-size: 1rem;
+  color: #71717a;
+}
+
+.admin-user {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.admin-user-picture {
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #dedede;
+  border: 1px solid #e4e4e7;
+  flex-shrink: 0;
+}
+
+/* The default avatar draws its own circle with a margin, so it is scaled up to fill the same size
+   (as .user-footer-card-profile.default-avatar in sidebar.css) */
+.admin-user-picture.default-avatar {
+  background: transparent;
+  border: none;
+  transform: scale(1.294);
+}
+
+.admin-user-you {
+  margin-left: 0.5rem;
+  padding: 0.0625rem 0.5rem;
+  border-radius: 999px;
+  background: #fff3ed;
+  color: #c2410c;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
+/* REVIEW */
+.admin-review {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+/* The card has a fixed height and scrolls, so sections must keep their full height. */
+.admin-review > * {
+  flex-shrink: 0;
+}
+
+.admin-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  font-size: 1rem;
+  color: #344054;
+}
+
+.admin-breadcrumb a {
+  color: #ff6129;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.admin-breadcrumb a:hover {
+  text-decoration: underline;
+}
+
+.admin-breadcrumb svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.admin-review-head p {
+  margin: 0.5rem 0 0;
+  font-size: 1rem;
+  color: #344054;
+}
+
+.admin-review-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.875rem;
+}
+
+.admin-section {
+  border: 1px solid #f0f0f1;
+  border-radius: 1rem;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.admin-section h2 {
+  margin: 0;
+  padding: 1rem 1.125rem;
+  border-bottom: 1px solid #f0f0f1;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.admin-section.has-flag {
+  border-color: #facc15;
+}
+
+.admin-section.has-flag h2 {
+  background: #fefce8;
+}
+
+.admin-item {
+  padding: 0.875rem 1.125rem;
+}
+
+.admin-item + .admin-item {
+  border-top: 1px solid #f0f0f1;
+}
+
+.admin-item.is-flagged {
+  background: #fefce8;
+}
+
+.admin-item.is-file {
+  padding-top: 0.375rem;
+  padding-bottom: 0.375rem;
+  border-top: none;
+}
+
+.admin-item-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.admin-item-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.admin-item-label,
+.admin-item-group {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.admin-item-group {
+  margin: 0;
+  padding: 0.875rem 1.125rem 0.25rem;
+  border-top: 1px solid #f0f0f1;
+}
+
+/* On a resubmission: the user changed this field (and what was flagged last time) */
+.admin-item-changed {
+  margin: 0 0 0.25rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: #dc2626;
+}
+
+.admin-item-value {
+  margin: 0;
+  font-size: 1rem;
+  color: #344054;
+  overflow-wrap: anywhere;
+}
+
+.admin-link {
+  font-size: 1rem;
+  color: #e5541f;
+  text-decoration: underline;
+}
+
+.admin-hours {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+
+.admin-hours dt {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.admin-hours dd {
+  margin: 2px 0 0;
+  font-size: 1rem;
+  color: #344054;
+}
+
+/* Check / Flag toggle */
+.admin-check {
+  display: inline-flex;
+  flex-shrink: 0;
+  border: 1px solid #e4e4e7;
+  border-radius: 0.5rem;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.admin-check button {
+  height: 2.125rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0 0.75rem;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  color: #344054;
+  cursor: pointer;
+}
+
+.admin-check button + button {
+  border-left: 1px solid #e4e4e7;
+}
+
+.admin-check svg {
+  width: 0.9375rem;
+  height: 0.9375rem;
+}
+
+/* Hover previews the selected colour. */
+.admin-check .admin-check-ok:hover:not(:disabled) {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.admin-check .admin-check-flag:hover:not(:disabled) {
+  background: #fef3c7;
+  color: #a16207;
+}
+
+.admin-check button:disabled {
+  cursor: default;
+}
+
+.admin-check .admin-check-ok.is-on {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.admin-check .admin-check-flag.is-on {
+  background: #fef3c7;
+  color: #a16207;
+}
+
+.admin-check button:focus-visible {
+  outline: 2px solid #ff6129;
+  outline-offset: -2px;
+}
+
+/* Flag note */
+.admin-note {
+  margin-top: 0.75rem;
+}
+
+.admin-note label {
+  display: block;
+  margin-bottom: 0.375rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: #a16207;
+}
+
+.admin-note textarea,
+.admin-note p {
+  width: 100%;
+  margin: 0;
+  padding: 0.625rem 0.875rem;
+  border: 1px solid #facc15;
+  border-radius: 0.625rem;
+  background: #ffffff;
+  font: inherit;
+  font-size: 1rem;
+  color: #09090b;
+  resize: vertical;
+}
+
+.admin-note textarea:focus {
+  outline: none;
+  border-color: rgba(255, 97, 41, 0.5);
+  box-shadow: 0 0 0 0.1875rem rgba(255, 97, 41, 0.15);
+}
+
+/* Map pin preview */
+.admin-map-wrap {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+}
+
+.business-map.admin-map {
+  width: min(35rem, 100%);
+  height: 18.75rem;
+}
+
+/* Document card */
+.admin-file {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid #f0f0f1;
+  border-radius: 0.75rem;
+  background: #ffffff;
+}
+
+.admin-file-icon {
+  width: 2.25rem;
+  height: 2.25rem;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 0.5rem;
+  background: #fff3ed;
+  color: #ff6129;
+}
+
+.admin-file-icon svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.admin-file-text {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  font-size: 0.9375rem;
+  color: #71717a;
+}
+
+.admin-file-text strong {
+  font-size: 1rem;
+  font-weight: 600;
+  color: #09090b;
+}
+
+.admin-review-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 1rem;
+}
+
+.admin-progress {
+  margin: 0;
+  font-size: 1rem;
+  color: #344054;
+}
+
+/* Decision */
+.admin-decision {
+  padding-bottom: 1.125rem;
+}
+
+.admin-issues {
+  margin: 1.125rem;
+  padding: 1rem;
+  border: 1px solid #f0f0f1;
+  border-radius: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+
+.admin-issues h3 {
+  margin: 0 0 0.25rem;
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+.admin-issue {
+  padding: 0.875rem 1rem;
+  border: 1px solid #facc15;
+  border-radius: 0.625rem;
+  background: #fefce8;
+}
+
+.admin-issue strong {
+  font-size: 1.0625rem;
+}
+
+.admin-issue-field {
+  margin-left: 0.5rem;
+  font-size: 0.9375rem;
+  color: #a16207;
+}
+
+.admin-issue p {
+  margin: 0.375rem 0 0;
+  font-size: 1rem;
+  color: #344054;
+}
+
+.admin-issues-none {
+  margin: 0;
+  font-size: 1rem;
+  color: #344054;
+}
+
+.admin-decision-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+  padding: 0 1.125rem;
+}
+
+.admin-spacer {
+  flex: 1;
+}
+
+/* PIPELINE PAGES (/admin/pipeline/...) */
+/* The same card and title as the submissions pages. On the pages with a list on the left
+   (is-split) the card does not scroll: the list and the chosen item scroll on their own. */
+.admin-pipeline {
+  display: flex;
+  flex-direction: column;
+}
+
+.admin-pipeline > * {
+  flex-shrink: 0;
+}
+
+.admin-pipeline > h1 + :not(.admin-tabs) {
+  margin-top: 1.5rem;
+}
+
+/* A page whose title is for screen readers only (hideTitle in pipelinePages.js): its content starts at the top */
+.admin-pipeline > h1.sr-only + * {
+  margin-top: 0;
+}
+
+.admin-pipeline.is-split {
+  overflow: hidden;
+}
+
+.admin-pipeline.is-split > .admin-split,
+.admin-pipeline.is-split > .admin-fill {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.admin-split {
+  display: flex;
+  border: 1px solid #f0f0f1;
+  border-radius: 0.875rem;
+  overflow: hidden;
+}
+
+.admin-split-list {
+  width: 26rem;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid #f0f0f1;
+}
+
+.admin-split-scroll {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+}
+
+.admin-split-detail {
+  min-width: 0;
+  flex: 1;
+  overflow-y: auto;
+}
+
+/* Above the list: search and filters, or one line about the list */
+.admin-split-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem 1.125rem;
+  border-bottom: 1px solid #f0f0f1;
+}
+
+.admin-split-note {
+  margin: 0;
+  font-size: 0.9375rem;
+  color: #71717a;
+}
+
+.admin-split-foot {
+  margin: 0;
+  padding: 0.5rem 1.125rem;
+  border-top: 1px solid #f0f0f1;
+  font-size: 0.875rem;
+  color: #71717a;
+}
+
+/* One entry of the list, like a row of the submissions table */
+.admin-list-row {
+  display: block;
+  width: 100%;
+  padding: 0.875rem 1.125rem;
+  border: none;
+  border-bottom: 1px solid #f0f0f1;
+  background: transparent;
+  font: inherit;
+  font-size: 1rem;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.admin-list-row:hover {
+  background: #fafafa;
+}
+
+.admin-list-row.is-selected,
+.admin-list-row.is-selected:hover {
+  background: #fff3ed;
+}
+
+/* An orange badge is the selected row's own colour, so it takes a stronger tint to keep its pill */
+.admin-list-row.is-selected .admin-badge-brand {
+  background: #ffe0d1;
+}
+
+.admin-list-row:focus-visible {
+  outline: 2px solid #ff6129;
+  outline-offset: -2px;
+}
+
+/* A box like the submissions overview's cards (the weekly chart): its title inside */
+.admin-box {
+  padding: 1.25rem 1.5rem;
+  border: 1px solid #f0f0f1;
+  border-radius: 1rem;
+  background: #ffffff;
+}
+
+.admin-box-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.admin-box-title h2 {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+/* A box like a submission's sections: its title in a bar across the top */
+.admin-box.is-section {
+  padding: 0;
+}
+
+.admin-box-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1rem 1.125rem;
+  border-bottom: 1px solid #f0f0f1;
+}
+
+.admin-box-head h2 {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.admin-box-body {
+  padding: 1rem 1.125rem;
+}
+
+/* OpenStreetMap and Google side by side: the submissions table, with a label column */
+.admin-table.admin-compare {
+  min-width: 0;
+  table-layout: fixed;
+}
+
+.admin-compare th,
+.admin-compare td {
+  padding: 0.75rem 1rem;
+  vertical-align: top;
+}
+
+.admin-compare thead th {
+  vertical-align: bottom;
+}
+
+.admin-compare tbody th {
+  border-top: 1px solid #f0f0f1;
+  background: transparent;
+  color: #09090b;
+  font-size: 1rem;
+}
+
+.admin-compare-sub {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 400;
+  opacity: 0.9;
+}
+
+/* A pin colour in the orange table heading: the map's dot with a white ring */
+.admin-legend-dot {
+  display: inline-block;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-right: 0.375rem;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px #ffffff;
+}
+
+.admin-btn-danger {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.admin-btn-danger:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
+/* FORM FIELDS ON THE ADMIN PAGES: the business form's fields (business.css, in px) in rem,
+   so they shrink on short screens with the rest of the admin pages */
+.admin-page .business-label {
+  margin-bottom: 0.5rem;
+  font-size: 1rem;
+}
+
+.admin-page .business-input {
+  height: 2.75rem;
+  padding: 0 0.875rem;
+  border-radius: 0.625rem;
+  font-size: 1rem;
+}
+
+.admin-page .business-dropdown-toggle {
+  padding-right: 2.75rem;
+}
+
+.admin-page .business-date-toggle {
+  padding-left: 2.75rem;
+}
+
+.admin-page .business-select-chevron,
+.admin-page .business-date-icon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.admin-page .business-select-chevron {
+  right: 0.875rem;
+}
+
+.admin-page .business-date-icon {
+  left: 0.875rem;
+}
+
+.admin-page .business-options {
+  top: calc(100% + 0.375rem);
+  max-height: 16.25rem;
+  padding: 0.375rem;
+  border-radius: 0.625rem;
+}
+
+.admin-page .business-option {
+  min-height: 2.375rem;
+  gap: 0.5rem;
+  padding: 0 0.625rem;
+  border-radius: 0.5rem;
+  font-size: 1rem;
+}
+
+.admin-page .business-options svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+@media (max-width: 760px) {
+  .admin-main {
+    padding: 16px;
+  }
+
+  .admin-item-main {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .admin-graph-total {
+    flex-wrap: wrap;
+  }
+
+  .admin-growth {
+    margin-left: 0;
+  }
+
+  .admin-filters .business-field {
+    max-width: none;
+  }
+}
+
+/* DARK MODE */
+[data-theme="dark"] .admin-main,
+[data-theme="dark"] .admin-nav h3,
+[data-theme="dark"] .admin-row-title,
+[data-theme="dark"] .admin-link-plain,
+[data-theme="dark"] .admin-tab.is-active,
+[data-theme="dark"] .admin-file-text strong,
+[data-theme="dark"] .admin-chart-tip strong {
+  color: var(--dark-text);
+}
+
+[data-theme="dark"] .admin-card,
+[data-theme="dark"] .admin-section,
+[data-theme="dark"] .admin-chart-tip,
+[data-theme="dark"] .admin-file,
+[data-theme="dark"] .admin-check,
+[data-theme="dark"] .admin-btn-outline,
+[data-theme="dark"] .admin-note textarea,
+[data-theme="dark"] .admin-note p {
+  background: var(--dark-card);
+  border-color: var(--dark-border);
+  color: var(--dark-text);
+}
+
+[data-theme="dark"] .admin-panel {
+  box-shadow: none;
+}
+
+[data-theme="dark"] .admin-badge {
+  background: var(--dark-text);
+  color: #09090b;
+}
+
+[data-theme="dark"] .admin-closed-divider {
+  background: var(--dark-border);
+}
+
+[data-theme="dark"] .admin-nav-link.is-active,
+[data-theme="dark"] .admin-nav-link.is-active:hover,
+[data-theme="dark"] .admin-stat-icon.is-brand,
+[data-theme="dark"] .admin-file-icon {
+  background: var(--dark-accent-bg);
+  color: #ff6129;
+}
+
+[data-theme="dark"] .admin-stat-label,
+[data-theme="dark"] .admin-stat-value small,
+[data-theme="dark"] .admin-stat-note,
+[data-theme="dark"] .admin-tab,
+[data-theme="dark"] .admin-table td,
+[data-theme="dark"] .admin-row-sub,
+[data-theme="dark"] .admin-review-head p,
+[data-theme="dark"] .admin-breadcrumb,
+[data-theme="dark"] .admin-item-value,
+[data-theme="dark"] .admin-hours dd,
+[data-theme="dark"] .admin-progress,
+[data-theme="dark"] .admin-check button,
+[data-theme="dark"] .admin-file-text,
+[data-theme="dark"] .admin-chart-line span,
+[data-theme="dark"] .admin-chart-week,
+[data-theme="dark"] .admin-chart-tip,
+[data-theme="dark"] .admin-issues-none,
+[data-theme="dark"] .admin-empty {
+  color: var(--dark-muted);
+}
+
+[data-theme="dark"] .admin-tabs,
+[data-theme="dark"] .admin-filters,
+[data-theme="dark"] .admin-table-wrap,
+[data-theme="dark"] .admin-table td,
+[data-theme="dark"] .admin-section,
+[data-theme="dark"] .admin-section h2,
+[data-theme="dark"] .admin-item + .admin-item,
+[data-theme="dark"] .admin-item-group,
+[data-theme="dark"] .admin-issues,
+[data-theme="dark"] .admin-check button + button,
+[data-theme="dark"] .admin-chart-line {
+  border-color: var(--dark-border);
+}
+
+[data-theme="dark"] .admin-chart-line:first-child {
+  border-top-color: #52525b;
+}
+
+[data-theme="dark"] .admin-btn-muted,
+[data-theme="dark"] .admin-tab-count,
+[data-theme="dark"] .admin-stat-icon.is-neutral,
+[data-theme="dark"] .admin-pill.is-neutral {
+  background: var(--dark-hover);
+  color: var(--dark-text);
+}
+
+[data-theme="dark"] .admin-table tbody tr:hover {
+  background: var(--dark-hover);
+}
+
+[data-theme="dark"] .admin-page-intro {
+  color: var(--dark-muted);
+}
+
+[data-theme="dark"] .admin-user-picture {
+  border-color: var(--dark-border);
+}
+
+[data-theme="dark"] .admin-user-you {
+  background: #3a2117;
+  color: #ff8a5c;
+}
+
+[data-theme="dark"] .admin-check .admin-check-ok:hover:not(:disabled) {
+  background: #14341f;
+  color: #4ade80;
+}
+
+[data-theme="dark"] .admin-check .admin-check-flag:hover:not(:disabled) {
+  background: #422006;
+  color: #fbbf24;
+}
+
+[data-theme="dark"] .admin-pill.is-info,
+[data-theme="dark"] .admin-stat-icon.is-info { background: #172554; color: #93c5fd; }
+[data-theme="dark"] .admin-pill.is-success,
+[data-theme="dark"] .admin-stat-icon.is-success,
+[data-theme="dark"] .admin-growth,
+[data-theme="dark"] .admin-check .admin-check-ok.is-on,
+[data-theme="dark"] .admin-btn-approve { background: #14341f; color: #4ade80; }
+[data-theme="dark"] .admin-pill.is-danger,
+[data-theme="dark"] .admin-stat-icon.is-danger,
+[data-theme="dark"] .admin-btn-reject { background: #3b1717; color: #f87171; }
+[data-theme="dark"] .admin-btn-amber { background: #3a2a0e; color: #fbbf24; }
+[data-theme="dark"] .admin-item-changed { color: #f87171; }
+
+[data-theme="dark"] .admin-section.has-flag,
+[data-theme="dark"] .admin-issue,
+[data-theme="dark"] .admin-note textarea,
+[data-theme="dark"] .admin-note p {
+  border-color: #854d0e;
+}
+
+[data-theme="dark"] .admin-section.has-flag h2,
+[data-theme="dark"] .admin-item.is-flagged,
+[data-theme="dark"] .admin-issue {
+  background: #2a2410;
+}
+
+[data-theme="dark"] .admin-check .admin-check-flag.is-on {
+  background: #422006;
+  color: #fbbf24;
+}
+
+[data-theme="dark"] .admin-note label,
+[data-theme="dark"] .admin-issue-field {
+  color: #fbbf24;
+}
+
+[data-theme="dark"] .admin-issue p {
+  color: var(--dark-text);
+}
+
+
+[data-theme="dark"] .admin-box {
+  background: var(--dark-card);
+  border-color: var(--dark-border);
+}
+
+[data-theme="dark"] .admin-split,
+[data-theme="dark"] .admin-split-list,
+[data-theme="dark"] .admin-split-tools,
+[data-theme="dark"] .admin-split-foot,
+[data-theme="dark"] .admin-list-row,
+[data-theme="dark"] .admin-box-head,
+[data-theme="dark"] .admin-compare tbody th {
+  border-color: var(--dark-border);
+}
+
+[data-theme="dark"] .admin-list-row:hover {
+  background: var(--dark-hover);
+}
+
+[data-theme="dark"] .admin-list-row.is-selected,
+[data-theme="dark"] .admin-list-row.is-selected:hover {
+  background: var(--dark-accent-bg);
+}
+
+[data-theme="dark"] .admin-list-row.is-selected .admin-badge-brand {
+  background: #4a2a1c;
+}
+
+[data-theme="dark"] .admin-split-note,
+[data-theme="dark"] .admin-split-foot {
+  color: var(--dark-muted);
+}
+
+[data-theme="dark"] .admin-compare tbody th {
+  color: var(--dark-text);
+}
+
+
+/* FILE VIEWER (Settings dialog, widened) */
+.settings-dialog.admin-viewer {
+  width: min(900px, calc(100vw - 32px));
+  height: calc(100dvh - 64px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.settings-dialog.admin-viewer:not([open]) {
+  display: none;
+}
+
+.admin-viewer-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 16px 16px 20px;
+  border-bottom: 1px solid #f0f0f1;
+}
+
+.admin-viewer-title {
+  min-width: 0;
+  flex: 1;
+}
+
+.admin-viewer-title h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.admin-viewer-title p {
+  margin: 2px 0 0;
+  font-size: 15px;
+  color: #71717a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-viewer-head .admin-btn {
+  text-decoration: none;
+}
+
+.admin-viewer-close {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: #09090b;
+  cursor: pointer;
+}
+
+.admin-viewer-close:hover {
+  background: #f4f4f5;
+}
+
+.admin-viewer-close:focus-visible {
+  outline: 2px solid #ff6129;
+  outline-offset: 2px;
+}
+
+.admin-viewer-close svg {
+  width: 22px;
+  height: 22px;
+  stroke-width: 2.5;
+}
+
+.admin-viewer-body {
+  flex: 1;
+  min-height: 0;
+  background: #f4f4f5;
+}
+
+.admin-viewer-body iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
+}
+
+.admin-viewer-body.is-image {
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  overflow: auto;
+}
+
+.admin-viewer-body img {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 10px;
+  object-fit: contain;
+}
+
+.admin-viewer-empty {
+  margin: 0;
+  padding: 32px;
+  text-align: center;
+  color: #71717a;
+}
+
+@media (max-width: 600px) {
+  .admin-viewer-head .admin-btn {
+    display: none;
+  }
+}
+
+[data-theme="dark"] .admin-viewer-head {
+  border-color: var(--dark-border);
+}
+
+[data-theme="dark"] .admin-viewer-close {
+  color: var(--dark-text);
+}
+
+[data-theme="dark"] .admin-viewer-close:hover {
+  background: var(--dark-hover);
+}
+
+[data-theme="dark"] .admin-viewer-body {
+  background: var(--dark-bg);
+}
+
+[data-theme="dark"] .admin-viewer-title p,
+[data-theme="dark"] .admin-viewer-empty {
+  color: var(--dark-muted);
+}

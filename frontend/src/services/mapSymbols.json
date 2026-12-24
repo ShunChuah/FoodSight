@@ -1,0 +1,159 @@
+{
+  "generated_by": "scripts/build_map_symbols.mjs",
+  "repository": {
+    "id": "smart-cartography.osm-carto-symbols",
+    "source": "https://wiki.openstreetmap.org/wiki/OpenStreetMap_Carto/Symbols",
+    "revision": 3077058
+  },
+  "credit": "Map icons: OpenStreetMap Carto (CC0), Lucide (ISC)",
+  "symbols": {
+    "restaurant": {
+      "label": "Restaurant",
+      "symbol_id": "osm-carto:gastronomy:restaurant-14",
+      "osm_tag": "amenity=restaurant",
+      "viewBox": "0 0 14 14",
+      "body": "<path id=\"restaurant\" d=\"M 1.5 0 C 1.25 0 1 0.25 1 0.75 L 1 7 C 1 8 2.75 8 2.75 9 L 2.25 14 L 4.75 14 L 4.25 9 C 4.25 8 6 8 6 7 L 6 0.75 C 6 -0.25 5 -0.25 5 0.75 L 5 6 C 5 6.5632885 4 6.5632884 4 6 L 4 0.75 C 4 -0.25 3 -0.25 3 0.75 L 3 6 C 3 6.5273339 2 6.5273339 2 6 L 2 0.75 C 2 0.25 1.75 0 1.5 0 z M 10 0 C 9 0 7 2 7 5 C 7 8 9.25 9 9.25 9 L 8.75 14 L 11.25 14 L 10.75 9 C 10.75 9 13 8 13 5 C 13 2 11 0 10 0 z \" style=\"fill:#C77400\" />",
+      "source": {
+        "file": "Restaurant-14.svg",
+        "page": "https://wiki.openstreetmap.org/wiki/File:Restaurant-14.svg",
+        "licence": "CC0-1.0",
+        "sha256": "19d62b2bbeb6c58d25abe78a6e3a03c979869c477afb701c31251e9767b2f5a3"
+      }
+    },
+    "cafe": {
+      "label": "Cafe",
+      "symbol_id": "osm-carto:gastronomy:cafe-16",
+      "osm_tag": "amenity=cafe",
+      "viewBox": "0 0 16 16",
+      "body": "<path d=\"M 1,1 1,7 C 1,9 3,10 5.5,10 8,10 10,9 10,7 l 2,0 c 1,0 2,-1 2,-2 L 14,4 C 14,3 13,2 12,2 l -2,0 0,-1 z m 9,2.25 1.75,0 c 0.667788,0 1,0.5628359 1,1.25 0,0.6871641 -0.388201,1.25 -1,1.25 L 10,5.75 z M 0,11 c 0,1 1,2 2,2 l 7,0 c 1,0 2,-1 2,-2 z\" id=\"cafe\" style=\"fill:#C77400;fill-opacity:1;stroke:none\" transform=\"translate(1,1)\"/>",
+      "source": {
+        "file": "Cafe-16.svg",
+        "page": "https://wiki.openstreetmap.org/wiki/File:Cafe-16.svg",
+        "licence": "CC0-1.0",
+        "sha256": "1649e924fd68f5c73ead0f2a9bf07bc9ceeb2c518fdb4fc4f3bff9965ee8cfa8"
+      }
+    },
+    "fast_food": {
+      "label": "Fast food",
+      "symbol_id": "osm-carto:gastronomy:fast-food-16",
+      "osm_tag": "amenity=fast_food",
+      "viewBox": "0 0 16 16",
+      "body": "<path d=\"M 5,3 C 2,3 0.960032,5.000799 1,6 L 1,7 13,7 13,6 C 13,5 12,3 9,3 z M 1,8 C 0,8 0,9 1,9 l 12,0 c 1,0 1,-1 0,-1 z m 0,2.03125 0,0.625 C 1,11.34045 1.81579,12 2.5,12 l 9,0 c 0.68421,0 1.5,-0.65955 1.5,-1.34375 l 0,-0.625 z\" id=\"fast-food\" style=\"fill:#C77400;fill-opacity:1;stroke:none\" transform=\"translate(1,1)\"/>",
+      "source": {
+        "file": "Fast-food-16.svg",
+        "page": "https://wiki.openstreetmap.org/wiki/File:Fast-food-16.svg",
+        "licence": "CC0-1.0",
+        "sha256": "2f9196de20ae844baa6d036b03f050f089711d3344ba4eb19beda2489d591369"
+      }
+    },
+    "food_court": {
+      "label": "Food court",
+      "symbol_id": "osm-carto:gastronomy:restaurant-14",
+      "osm_tag": "amenity=food_court",
+      "viewBox": "0 0 14 14",
+      "body": "<path id=\"restaurant\" d=\"M 1.5 0 C 1.25 0 1 0.25 1 0.75 L 1 7 C 1 8 2.75 8 2.75 9 L 2.25 14 L 4.75 14 L 4.25 9 C 4.25 8 6 8 6 7 L 6 0.75 C 6 -0.25 5 -0.25 5 0.75 L 5 6 C 5 6.5632885 4 6.5632884 4 6 L 4 0.75 C 4 -0.25 3 -0.25 3 0.75 L 3 6 C 3 6.5273339 2 6.5273339 2 6 L 2 0.75 C 2 0.25 1.75 0 1.5 0 z M 10 0 C 9 0 7 2 7 5 C 7 8 9.25 9 9.25 9 L 8.75 14 L 11.25 14 L 10.75 9 C 10.75 9 13 8 13 5 C 13 2 11 0 10 0 z \" style=\"fill:#C77400\" />",
+      "source": {
+        "file": "Restaurant-14.svg",
+        "page": "https://wiki.openstreetmap.org/wiki/File:Restaurant-14.svg",
+        "licence": "CC0-1.0",
+        "sha256": "19d62b2bbeb6c58d25abe78a6e3a03c979869c477afb701c31251e9767b2f5a3"
+      }
+    },
+    "ice_cream": {
+      "label": "Ice cream",
+      "symbol_id": "osm-carto:gastronomy:ice-cream-14",
+      "osm_tag": "amenity=ice_cream",
+      "viewBox": "0 0 14 14",
+      "body": "<path d=\"M 5,0 C 3.3431457,0 2,1.3431457 2,3 2,3.3555333 2.0739786,3.6835283 2.1875,4 l 5.625,0 C 7.9260214,3.6835283 8,3.3555333 8,3 8,1.3431457 6.6568543,0 5,0 z M 9,0 C 8.5961418,0 8.2266723,0.105305 7.875,0.25 8.5629725,0.96841289 9,1.9267594 9,3 9,3.3467764 8.931082,3.6790098 8.84375,4 L 11.8125,4 C 11.926021,3.6835283 12,3.3555333 12,3 12,1.3431457 10.656854,0 9,0 z M 3.25,5 7,14 10.75,5 3.25,5 z\" id=\"ice-cream\" style=\"fill:#C77400;fill-opacity:1;stroke:none\" />",
+      "source": {
+        "file": "Ice-cream-14.svg",
+        "page": "https://wiki.openstreetmap.org/wiki/File:Ice-cream-14.svg",
+        "licence": "CC0-1.0",
+        "sha256": "fa915edad6ebeb99da651a64ba9c90c0c84595898651807eb40128942f5db6b9"
+      }
+    },
+    "bakery": {
+      "label": "Bakery",
+      "symbol_id": "osm-carto:shop:bakery-16",
+      "osm_tag": "shop=bakery",
+      "viewBox": "0 0 16 16",
+      "body": "<path d=\"M 6.75,3 8.25,7 6.75,7 5.25,3 C 5.25,3 3.494833,3 3.5,3 L 5,7 3.5,7 2.176907,3.5762712 C 1.291044,4.2640693 0,6.1983848 0,8 l 0,2 c 0,0.59322 0.423729,1 1,1 l 12,0 c 0.576271,0 1,-0.423729 1,-1 L 14,8 C 14,5.5355945 12.272623,3.5853602 10,3 L 11.5,7 10,7 8.5,3 c 0,0 -1.743955,0 -1.75,0 z\" id=\"bakery\" style=\"fill:#ac39ac;fill-opacity:1;stroke:none\" transform=\"translate(1,1)\"/>",
+      "source": {
+        "file": "Bakery-16.svg",
+        "page": "https://wiki.openstreetmap.org/wiki/File:Bakery-16.svg",
+        "licence": "CC0-1.0",
+        "sha256": "ff9708c6a225c1197d5b2f30b1b5b2af8e3c0195576ff1a3937a1706a7b1cdad"
+      }
+    },
+    "beverage": {
+      "label": "Beverage",
+      "symbol_id": "osm-carto:shop:beverages-14",
+      "osm_tag": "shop=beverages",
+      "viewBox": "0 0 14 14",
+      "body": "<path id=\"beverages\" d=\"M 3,0 C 2,0 2,0.50227551 2,2 2,3 0,7 0,8 l 0,5 c 0,0.566252 0.467057,1 1,1 l 4,0 c 0.599561,0 1,-0.400439 1,-1 L 6,8 C 6,7 4,3 4,2 4,0.46896661 4,0 3,0 z m 7.875,1 -1,4 L 11,5 11.75,2 14,2 14,1 z M 7,6 8,13 c 0,0 0,1 1,1 l 2,0 c 1,0 1,-1 1,-1 l 1,-7 z\" style=\"fill:#ac39ac;fill-opacity:1;stroke:none\" />",
+      "source": {
+        "file": "Beverages-14.svg",
+        "page": "https://wiki.openstreetmap.org/wiki/File:Beverages-14.svg",
+        "licence": "CC0-1.0",
+        "sha256": "6192218e13b880787c1e05b3aab7af1fec3e1fd60fba88ff99b5a48f418cd549"
+      }
+    }
+  },
+  "skipped": {
+    "bar": "alcohol policy",
+    "pub": "alcohol policy",
+    "canteen": "no OSM Carto icon for its tags"
+  },
+  "context": {
+    "car_parks:parking": {
+      "label": "Car parks",
+      "symbol_id": "osm-carto:transportation:parking-16",
+      "osm_tag": "amenity=parking",
+      "viewBox": "0 0 9 12",
+      "body": "<path style=\"fill:#0092da;fill-opacity:1;stroke:none\" fill-rule=\"evenodd\" d=\"M 0,0 L 0,12 1.75,12 1.75,7 6,7 A 3.0,3.5 0 0,0 6,0 Z M 1.75,1.75 L 1.75,5.25 5.5,5.25 A 1.58,1.75 0 0,0 5.5,1.75 Z\"/>",
+      "source": {
+        "file": "Parking-16.svg",
+        "page": "https://wiki.openstreetmap.org/wiki/File:Parking-16.svg",
+        "licence": "CC0-1.0",
+        "sha256": "256da2314d9e64a1c1f5b9319af2edec0a803dd3135b0109a57af8d4ed412a43"
+      }
+    },
+    "rail:railway_station": {
+      "label": "Train stations",
+      "symbol_id": "lucide:train-front",
+      "viewBox": "0 0 24 24",
+      "body": "<g fill=\"none\" stroke=\"#000\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M8 3.1V7a4 4 0 0 0 8 0V3.1\"/><path d=\"m9 15-1-1\"/><path d=\"m15 15 1-1\"/><path d=\"M9 19c-2.8 0-5-2.2-5-5v-4a8 8 0 0 1 16 0v4c0 2.8-2.2 5-5 5Z\"/><path d=\"m8 19-2 3\"/><path d=\"m16 19 2 3\"/></g>",
+      "source": {
+        "package": "lucide-react",
+        "icon": "train-front",
+        "licence": "ISC"
+      }
+    },
+    "bus_stops:bus_stop": {
+      "label": "Bus stops",
+      "symbol_id": "osm-carto:transportation:bus-stop-12",
+      "osm_tag": "highway=bus_stop",
+      "viewBox": "0 0 12 12",
+      "body": "<path d=\"M 2,0 1,1 1,9 1.65625,9 c 0,0 0.1011489,1 0.81275,1 C 3.1581295,10 3.25,9 3.25,9 l 3.5,0 c 0,0 0.1143421,1 0.781,1 0.8164686,0 0.81275,-1 0.81275,-1 L 9,9 9,1 8,0 z M 3,1 7,1 7,2 3,2 z M 2,3 8,3 8,6 2,6 z M 2,7 3,7 3,8 2,8 z M 7,7 8,7 8,8 7,8 z\" id=\"bus-stop\" style=\"fill:#0092da;fill-opacity:1\" transform=\"translate(1,1)\"/>",
+      "source": {
+        "file": "Bus-stop-12.svg",
+        "page": "https://wiki.openstreetmap.org/wiki/File:Bus-stop-12.svg",
+        "licence": "CC0-1.0",
+        "sha256": "7b963b0a3978d48ae81f564202f22c7d8f682ea2bb19ccf8ec1acf7223bb8c76"
+      }
+    },
+    "bus_stops:bus_station": {
+      "label": "Bus stations",
+      "symbol_id": "osm-carto:transportation:bus-stop-12",
+      "osm_tag": "highway=bus_stop",
+      "viewBox": "0 0 12 12",
+      "body": "<path d=\"M 2,0 1,1 1,9 1.65625,9 c 0,0 0.1011489,1 0.81275,1 C 3.1581295,10 3.25,9 3.25,9 l 3.5,0 c 0,0 0.1143421,1 0.781,1 0.8164686,0 0.81275,-1 0.81275,-1 L 9,9 9,1 8,0 z M 3,1 7,1 7,2 3,2 z M 2,3 8,3 8,6 2,6 z M 2,7 3,7 3,8 2,8 z M 7,7 8,7 8,8 7,8 z\" id=\"bus-stop\" style=\"fill:#0092da;fill-opacity:1\" transform=\"translate(1,1)\"/>",
+      "source": {
+        "file": "Bus-stop-12.svg",
+        "page": "https://wiki.openstreetmap.org/wiki/File:Bus-stop-12.svg",
+        "licence": "CC0-1.0",
+        "sha256": "7b963b0a3978d48ae81f564202f22c7d8f682ea2bb19ccf8ec1acf7223bb8c76"
+      }
+    }
+  }
+}

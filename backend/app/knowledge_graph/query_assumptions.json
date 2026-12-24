@@ -1,0 +1,263 @@
+{
+  "version": 1,
+  "description": "Search policies and defaults. Restart the backend after edits.",
+  "policy": {
+    "coverage": {
+      "description": "Only records connected through an Area to this City are supported. Search-radius expansion never extends city coverage. Whether a named place is outside the city comes from the gazetteer and the City boundary in the graph, never from a list. A place outside the city gets a reply that only the city is covered, with its nearest areas as quick replies, or the areas with the most open restaurants when its position is not known (popular_areas only when the graph cannot be read). popular_areas must name a graph area: its section code (\"SS 2\") or a place in its brackets (\"Kota Damansara\"). A general explanation is refused as not about food only when the model says so and it mentions fewer than explanation_food_words food words from categories.json (one stray word such as \"American\" is not enough to keep it).",
+      "city": "Petaling Jaya",
+      "explanation_food_words": 2,
+      "popular_areas": ["SS 2", "Damansara Utama", "Kota Damansara"]
+    },
+    "clarification": {
+      "description": "Questions back to the user: at most max_choices buttons, never two questions in a row. The model's question is sent back when an option is already in the question (ignoring filler_words) or two options mean the same (ignoring option_words; same_meaning maps synonyms, \"\" drops a word). A place kind after one_in_mind_words (\"near the mall\") means one place, so the app asks which.",
+      "max_choices": 4,
+      "filler_words": ["the", "a", "an", "one", "branch", "outlet", "in", "at", "yes", "no", "please", "that"],
+      "option_words": ["i", "mean", "want", "option", "options", "place", "places", "restaurant", "restaurants", "one", "each", "a", "an", "the", "and", "or", "for", "of", "to", "with", "food", "please", "just", "both"],
+      "same_meaning": {"budget": "cheap", "affordable": "cheap", "inexpensive": "cheap", "cheaper": "cheap", "premium": "expensive", "pricey": "expensive", "luxury": "expensive", "upscale": "expensive", "fine": "expensive", "dining": "", "high": "expensive", "end": ""},
+      "one_in_mind_words": ["the"]
+    },
+    "gazetteer": {
+      "description": "Where a place name the graph has no area for is. One lookup, most trusted first: the graph's areas and their neighbourhoods, then OpenStreetMap (osm_places.json, made by scripts/fetch_osm_places.py: every named place around the city, and the towns, suburbs, malls, stations and universities of Selangor, Kuala Lumpur and Putrajaya). Each place is placed with the City and Area boundaries in the graph; the query model then decides whether to search, ask or say it is outside the city. A name matches exactly, else as whole words inside a longer name (only when one of its words has two letters: \"1U\" is never the code in \"1 U8/12A\"), else without a kind word among places of that kind, else by spelling. abbreviations are single words users and sources write differently (\"Tmn. Paramount\", \"Section 17\"), compared as the full word on both sides. A map place is also known by its other names in OpenStreetMap (short, official and alternative names). kind_words name a kind of place (\"Asia Jaya LRT\" is the station Asia Jaya; with no place of that kind, any place of the name). A misspelt name matches a graph or map name at fuzzy_cutoff similarity or more (0 to 1), with the same numbers, when it has at least fuzzy_min_length letters. At most max_candidates places go to the model; a place outside the city offers its nearby_areas closest areas. Before any model call, the place a question names is the longest start, of at most max_name_words words, of the words after \"in\", \"near\", \"at\"... that is a known place; a single word shorter than fuzzy_min_length letters must be a whole name.",
+      "abbreviations": {"tmn": "taman", "bdr": "bandar", "kg": "kampung", "kpg": "kampung", "sg": "sungai", "bkt": "bukit", "jln": "jalan", "ldg": "ladang", "sri": "seri", "section": "seksyen", "sek": "seksyen"},
+      "kind_words": {"station": ["lrt", "mrt", "ktm", "brt", "station", "stesen", "stn"], "mall": ["mall"]},
+      "fuzzy_cutoff": 0.88,
+      "fuzzy_min_length": 6,
+      "max_candidates": 4,
+      "max_name_words": 6,
+      "nearby_areas": 3
+    },
+    "alcohol": {
+      "description": "FoodSight recommends food and non-alcoholic drinks only. A question that asks for pubs, bars or alcohol (any of terms, as a whole word) is answered before any LLM call with response alcohol.decline and suggestions as quick replies. Words inside not_alcohol (a salad bar, an alcohol-free place, whether a place serves alcohol, which a halal check needs) are taken out first, so those questions go on as usual.",
+      "terms": ["pub", "pubs", "bar", "bars", "beer", "beers", "alcohol", "alcoholic", "liquor", "wine", "wines", "cocktail", "cocktails", "whisky", "whiskey", "vodka", "booze", "brewery", "breweries", "happy hour", "nightclub", "nightclubs", "minum arak", "arak"],
+      "not_alcohol": ["salad bar", "juice bar", "dessert bar", "snack bar", "milk bar", "coffee bar", "tea bar", "sushi bar", "chocolate bar", "granola bar", "protein bar", "ginger beer", "root beer", "no alcohol", "without alcohol", "alcohol free", "alcohol-free", "non alcoholic", "non-alcoholic", "serve alcohol", "serves alcohol", "serving alcohol", "sell alcohol", "sells alcohol"],
+      "suggestions": ["Nice cafes to chill in PJ", "Late-night supper spots in PJ", "Dessert places in PJ"]
+    },
+    "query_model": {
+      "description": "At most max_calls_per_turn query-model calls per turn, retries included; then the turn answers with what it has.",
+      "max_calls_per_turn": 3
+    },
+    "alternatives": {
+      "description": "When a place search finds fewer than min_results places (or fewer than the user asked for), loosen only the app's own defaults: first the review minimum, then the nearby radius. Explicit food, price, numeric distance, amenities and other requirements remain fixed until the user changes them. A loosened search is kept only when it finds more places, and every loosening is explained.",
+      "enabled": true,
+      "min_results": 3,
+      "automatic_radius_steps_meters": [5000, 8000],
+      "maximum_attempts": 3,
+      "time_budget_seconds": 4,
+      "result_limit": 3
+    },
+    "results": {
+      "description": "Explicit counts override defaults. maximum_limit 25 is the safety ceiling. place_cards: most place cards under one answer.",
+      "default_limit": 3,
+      "discovery_limit": 5,
+      "maximum_limit": 25,
+      "place_cards": 10
+    },
+    "proximity": {
+      "description": "Straight-line distance over available dataset records. Explicit distance wins, then an explicit mode, then venue/general defaults. A larger radius does not extend dataset coverage. time_words after \"at\" are a time, never a place (\"at midnight in SS 2\").",
+      "modes": {
+        "radius_search": {"terms": ["near me", "nearby", "around me", "around here", "close to me", "current location"]},
+        "nearest_search": {"terms": ["nearest", "closest"], "default_limit": 1},
+        "walking_proxy": {"terms": ["walking distance", "walkable"]},
+        "distance_measurement": {"terms": ["distance from", "distance between", "distance to", "how far"]},
+        "delivery_search": {"terms": ["delivery", "delivers near me", "can deliver here"]}
+      },
+      "time_words": ["midnight", "noon", "night"],
+      "default_radius_meters": 3000,
+      "venue_radius_meters": {
+        "cafe": 2000,
+        "coffee shop": 2000
+      },
+      "delivery_radius_meters": 5000,
+      "walking_radius_meters": 1000,
+      "minimum_radius_meters": 100,
+      "maximum_radius_meters": 50000
+    },
+    "ranking": {
+      "description": "Rating means highest average_rating; popularity means highest review_count, not visits or sales; price means lowest restaurant avg_meal_price; distance means shortest straight-line distance and requires coordinates. Best/top rated ranks only places with at least rated_minimum_reviews reviews; this default is loosened when nothing matches.",
+      "rated_minimum_reviews": 20,
+      "choices": {
+        "highest rated": "Restaurant.average_rating",
+        "highest rating": "Restaurant.average_rating",
+        "most popular": "Restaurant.review_count",
+        "cheapest": "PriceRange.avg_meal_price",
+        "closest": "Location.distance_m",
+        "nearest": "Location.distance_m",
+        "rating": "Restaurant.average_rating",
+        "price": "PriceRange.avg_meal_price",
+        "distance": "Location.distance_m",
+        "popularity": "Restaurant.review_count"
+      }
+    },
+    "recommendation": {
+      "description": "Ranks discovery results by what the question is after. Categories map words to business_profile.restaurant_type values (related ones are shown only as labelled alternatives); preferences map mood and occasion words to ambiance, target_segment and facility.name values, and opens_by is the latest opening time today that suits a meal. The query model names the intent (category, preferences, budget, ranking); the terms here are the fallback and add what it missed. An explicit ranking re-sorts by that metric. Ratings are Bayesian averages that pull a rating towards the PJ average until a place has prior_reviews reviews. candidate_pool is how many matches are ranked, mood_candidate_pool when the request has a mood or occasion (the query orders matches by rating, so a well-fitting lower-rated place must still be a candidate). Weights are percentages; price joins only when the user asks for a price level without a number (a number is a filter in the query): price_positions maps that level to the price_range.tier values it means, a place in one of them fits fully and each tier further away loses 1/price_tier_steps of the fit, and places in the wanted tiers are listed first. Distance joins whenever the results carry a distance, around the user's position or a named place (closer scores higher within the radius). A matched tag counts by how specific it is: one held by specific_share of PJ's places or fewer counts fully, a common one counts less but never below specificity_floor, since it is still what the user asked for. AI-inferred tags (ambiance, target_segment) are scaled by the profile's evidence level; Google facilities count fully. Several matched tags add up (each one raises the fit, never past 1). A preference's conflicts are tags that work against it (casual and students for a romantic dinner): they cut the fit by up to conflict_penalty. Places are grouped by fit first (strong, some, none by fit_tiers) and ordered by the score within a group, so popularity never outranks a much better fit.",
+      "weights": {"category": 35, "ambiance": 30, "suitability": 15, "rating": 10, "reviews": 10, "price": 20, "distance": 20},
+      "specific_share": 0.05,
+      "specificity_floor": 0.4,
+      "evidence": {"high": 1, "medium": 0.75, "low": 0.5, "submitted": 1},
+      "conflict_penalty": 0.5,
+      "fit_tiers": {"strong": 0.5, "some": 0.15},
+      "max_alternatives": 2,
+      "candidate_pool": 100,
+      "mood_candidate_pool": 400,
+      "prior_reviews": 50,
+      "price_positions": {"budget": ["budget"], "mid": ["mid"], "premium": ["upscale", "luxury"]},
+      "price_tier_steps": 2,
+      "rating_scale": {"low": 3.5, "high": 5.0},
+      "full_reviews": 2000,
+      "ranking_terms": {
+        "popularity": ["most popular", "popular", "famous", "most reviewed"],
+        "rating": ["highest rated", "top rated", "best rated", "highly rated"],
+        "price": ["cheapest"],
+        "distance": ["nearest", "closest"]
+      },
+      "budget_terms": ["cheap", "cheaper", "budget", "affordable", "inexpensive", "murah", "value for money"],
+      "categories": {
+        "cafe": {"terms": ["cafe", "cafes", "café", "cafés", "coffee shop", "coffee shops"],
+                 "types": ["cafe"], "venues": ["cafe"], "related": ["bakery", "dessert_shop", "kopitiam"]},
+        "dessert": {"terms": ["dessert", "desserts", "dessert shop", "dessert shops", "ice cream", "tong sui"],
+                    "types": ["dessert_shop"], "venues": ["ice_cream"], "related": ["bakery", "cafe"]},
+        "bakery": {"terms": ["bakery", "bakeries", "pastry", "pastries", "bread"],
+                   "types": ["bakery"], "venues": ["bakery"], "related": ["cafe", "dessert_shop"]},
+        "kopitiam": {"terms": ["kopitiam", "kopitiams"], "types": ["kopitiam"], "venues": [], "related": ["cafe"]},
+        "mamak": {"terms": ["mamak", "mamaks"], "types": ["mamak"], "venues": [], "related": []},
+        "fine_dining": {"terms": ["fine dining", "fine-dining"], "types": ["fine_dining"], "venues": [],
+                        "related": ["casual_restaurant"]}
+      },
+      "preferences": {
+        "chill": {"terms": ["chill", "chilling", "relax", "relaxing", "hang out", "hangout", "lepak", "cosy", "cozy"],
+                  "ambiance": {"cosy": 1, "quiet": 1, "nature": 0.8, "aesthetic": 0.6, "casual": 0.5},
+                  "segments": ["young_adults", "couples"], "facilities": ["Outdoor Seating"]},
+        "aesthetic": {"terms": ["aesthetic", "instagram", "instagrammable", "pretty", "photogenic", "nice decor"],
+                      "ambiance": {"aesthetic": 1, "themed": 0.8, "scenic_view": 0.8, "modern": 0.6},
+                      "segments": ["young_adults"], "facilities": [], "conflicts": {"ambiance": ["no_frills"], "segments": []}},
+        "quiet": {"terms": ["quiet", "calm", "peaceful", "tranquil", "read", "reading", "a book"],
+                  "ambiance": {"quiet": 1, "cosy": 0.6}, "segments": ["solo_diners"], "facilities": [],
+                  "conflicts": {"ambiance": ["lively"], "segments": ["large_groups", "late_night_crowd"]}},
+        "nature": {"terms": ["nature", "garden", "greenery", "green", "al fresco", "scenic", "view"],
+                   "ambiance": {"nature": 1, "scenic_view": 1}, "segments": [], "facilities": ["Outdoor Seating"]},
+        "study": {"terms": ["study", "studying", "work from", "working", "laptop", "remote work"],
+                  "ambiance": {"quiet": 1, "cosy": 0.6}, "segments": ["students", "solo_diners"], "facilities": [],
+                  "conflicts": {"ambiance": ["lively"], "segments": ["large_groups", "late_night_crowd"]}},
+        "family": {"terms": ["family", "families", "kids", "children", "child-friendly", "kid-friendly"],
+                   "ambiance": {}, "segments": ["families"], "facilities": ["Good for Children", "Kids Menu"],
+                   "conflicts": {"ambiance": [], "segments": ["late_night_crowd"]}},
+        "romantic": {"terms": ["romantic", "date", "date night", "anniversary"],
+                     "ambiance": {"romantic": 1, "elegant": 0.8, "scenic_view": 0.7, "cosy": 0.6},
+                     "segments": ["couples"], "facilities": [],
+                     "conflicts": {"ambiance": ["casual", "lively", "no_frills"],
+                                   "segments": ["students", "office_workers", "late_night_crowd"]}},
+        "groups": {"terms": ["group", "groups", "gathering", "celebration", "big group"],
+                   "ambiance": {}, "segments": ["large_groups", "young_adults"], "facilities": ["Good for Groups"]},
+        "breakfast": {"terms": ["breakfast"], "ambiance": {}, "segments": [], "facilities": ["Breakfast"],
+                      "opens_by": "10:30"},
+        "brunch": {"terms": ["brunch"], "ambiance": {}, "segments": [], "facilities": ["Brunch"],
+                   "opens_by": "12:00"}
+      }
+    },
+    "meals": {
+      "description": "A diner asking for a meal (lunch, dinner, a meal or a restaurant) wants somewhere that serves one, so places that only sell desserts, drinks or baked goods are left out unless the user asks for one of those kinds. Cafes stay because many serve full meals, but come after other meal places (only_if_needed) so coffee chains do not lead. Whether the user wants a meal is the query model's intent meal, read from the whole question in any wording (eat, food, hungry, lunch, dinner, a restaurant), and false when they also want drinks, snacks or sweets. A meal question with no category is still ranked by the Bayesian rating and review count (policy recommendation), so a 5.0 from 2 reviews does not lead.",
+      "not_meals": ["dessert_shop", "drinks_shop", "bakery"],
+      "only_if_needed": ["cafe"],
+      "unless_category": ["dessert", "bakery"]
+    },
+    "market_study": {
+      "description": "Where to open an F&B outlet. The model names the concept and goal; the app scores each area on weights (percentages; objectives replace some). Dimensions are normalised across areas, except competition = 1 / (1 + area share / PJ share). density: food-cluster density times the share of places in clusters. residents: residents per restaurant. Missing data is left out, not counted as zero. Areas need min_restaurants unless named. With no competitors, competition is capped at no_competitor_cap (no_competitor_cap_low_competition for a low-competition goal). The score shows only when every area has show_score_min_confidence of its data. A positioning alternative scores at least alternative_min_score_share of the first choice; a lower-competition one has a share at least lower_competition_min_points points lower. Outside food clusters, competitors are same-cuisine places within fallback_competitor_radius_m. not_restaurant_competitors kinds are not a restaurant's rivals unless they are over not_restaurant_competitors_max_share percent of the concept's places. nearby: who each nearby kind brings. key_facts lead each area's answer, by the user's goal.",
+      "key_facts": {
+        "balanced": ["competition", "demand", "residents", "competitor_price"],
+        "exposure": ["demand", "market", "competition", "residents"],
+        "low_competition": ["competition", "demand", "residents", "competitor_price"],
+        "price": ["competitor_prices", "area_price", "competition", "demand"],
+        "strongest_market": ["demand", "competition", "competitor_reviews", "residents"]
+      },
+      "weights": {"market": 20, "competition": 25, "generators": 15, "residents": 10, "price": 15, "differentiation": 10,
+                  "confidence": 5, "density": 10},
+      "objectives": {
+        "exposure": {"market": 35, "competition": 15, "density": 20},
+        "low_competition": {"market": 10, "competition": 50, "generators": 10, "density": 5},
+        "strongest_market": {"competition": 0, "differentiation": 0, "competitor_strength": 50, "density": 15}
+      },
+      "min_restaurants": 15,
+      "no_competitor_cap": 0.7,
+      "no_competitor_cap_low_competition": 0.9,
+      "rated_minimum_reviews": 50,
+      "sentiment_minimum_reviews": 30,
+      "show_score_min_confidence": 0.6,
+      "max_areas": 3,
+      "alternative_min_score_share": 0.6,
+      "lower_competition_min_points": 3,
+      "max_competitors": 2000,
+      "fallback_competitor_radius_m": 2000,
+      "not_restaurant_competitors": ["drinks_shop", "dessert_shop", "bakery", "cafe"],
+      "not_restaurant_competitors_max_share": 50,
+      "nearby": {
+        "school": {"weight": 1, "customers": "parents and students"},
+        "university": {"weight": 1, "customers": "students and young adults"},
+        "office": {"weight": 1, "customers": "office workers"},
+        "mall": {"weight": 1, "customers": "shoppers and families"},
+        "hospital": {"weight": 0.5, "customers": "visitors and healthcare staff"},
+        "hotel": {"weight": 0.5, "customers": "travellers"},
+        "station": {"weight": 0.5, "customers": "commuters"}
+      },
+      "preference_nearby": {"family": ["mall", "school"], "study": ["university", "school"], "groups": ["office", "mall"]}
+    },
+    "market_mix": {
+      "description": "An area's mix (type, cuisine) and missing concepts (what_to_open), as shares against PJ's. More common at more_ratio of PJ's share, much more at crowded_ratio; crowded at crowded_ratio with 3+ places or crowded_points over PJ; less common at under_ratio. Concepts are cuisines with min_pj_places in PJ, minus not_concepts, scored on weights (gap, demand, room); a top opportunity is not crowded and has at least min_interest_ratio of typical reviews; no place here caps the gap at no_place_cap. compare_areas ranks up to areas_compared areas. Missing groups need missing_min_pj_share of PJ. A column is compared only with min_known_places known; within min_place_gap places counts as the same as PJ. density ranks open places per km2 (density_rows shown; the same within density_same_within_pct). Pricing from fewer than min_priced_competitors competitors is a rough guide. Maps show up to map_places places. residents_for: analyses that show residents per restaurant. Demand: median reviews here against the group across PJ (needs min_demand_places), busy at busy_ratio, quiet at quiet_ratio. Under small_sample_places, counts are shown without a percentage.",
+      "residents_for": ["what_to_open", "focus"],
+      "weights": {"gap": 45, "demand": 35, "room": 20},
+      "min_pj_places": 10,
+      "not_concepts": ["Other"],
+      "no_place_cap": 0.65,
+      "more_ratio": 1.15,
+      "crowded_ratio": 1.5,
+      "crowded_points": 3,
+      "under_ratio": 0.67,
+      "rated_minimum_reviews": 50,
+      "missing_min_pj_share": 2,
+      "opportunities": 3,
+      "min_interest_ratio": 0.9,
+      "crowded_shown": 2,
+      "max_rows": 10,
+      "areas_compared": 8,
+      "table_rows": 6,
+      "min_known_places": 5,
+      "min_place_gap": 1,
+      "min_demand_places": 3,
+      "busy_ratio": 1.3,
+      "quiet_ratio": 0.77,
+      "small_sample_places": 3,
+      "density_same_within_pct": 15,
+      "min_priced_competitors": 5,
+      "density_rows": 5,
+      "map_places": 150
+    },
+    "competition_landscape": {
+      "description": "A location study also places every PJ area (each with market_study.min_restaurants) on competition and demand. Competition is the concept's direct competitors' share of the area's places against PJ's, judged like the map (market_mix more_ratio, crowded_ratio, under_ratio, min_place_gap): more common is high, about the same is average, less common or none is low. Demand is the mean of three ratios against all of PJ: reviews per place (proven diner traffic, against PJ's reviews per place), nearby places weighted by market_study.nearby (who is around, against PJ's average area) and residents per place (Area.residents, against PJ's); a ratio with no data is left out. It is strong at demand_strong_ratio or more and weak at demand_weak_ratio or less. Each area falls in the first of groups whose competition and demand both match, else in none. An area is open late or at lunch when open at late_time or lunch_time on at least min_days days of the week. Parking is the share of places with a facility of parking_category (categories.json), among places with any facility recorded. A share needs min_known_places known places. The answer suggests up to areas_listed other areas from suggested_groups, in that order, most demand first. Groups are listed best first.",
+      "demand_strong_ratio": 1.15,
+      "demand_weak_ratio": 0.87,
+      "late_time": "22:00",
+      "lunch_time": "12:30",
+      "min_days": 4,
+      "parking_category": "parking",
+      "min_known_places": 5,
+      "areas_listed": 3,
+      "suggested_groups": ["underserved", "promising"],
+      "groups": {
+        "underserved": {"competition": "low", "demand": "strong"},
+        "promising": {"competition": "average", "demand": "strong"},
+        "proven": {"competition": "high", "demand": "strong"},
+        "untested": {"competition": "low", "demand": "weak"},
+        "crowded": {"competition": "high", "demand": "weak"}
+      }
+    },
+    "tour_script": {
+      "description": "Map tour script. compare: facts the code compares across the toured places, and which end stands out (wording in response_templates tour_compared). retries: extra model calls for steps that failed the checks. retry_min_seconds: time a retry needs left in the budget.",
+      "compare": {"average_rating": ["highest"], "review_count": ["highest"], "average_price": ["lowest", "highest"], "distance_m": ["lowest"]},
+      "retries": 1,
+      "retry_min_seconds": 5
+    },
+    "price_matching": {
+      "default_currency": "MYR",
+      "currency_note": "Missing restaurant price currency uses MYR for the current Petaling Jaya dataset. Recorded currencies take precedence. Missing min/max remain unknown, never copied from averages."
+    }
+  }
+}

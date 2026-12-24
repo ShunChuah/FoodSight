@@ -1,0 +1,302 @@
+{
+  "description": "Everything FoodSight says to users. Values in braces are filled in by the code.",
+  "graph": {
+    "rating": "Rated {score}",
+    "price": "{tier} · {price}",
+    "postcode": "Postcode {postcode}",
+    "hours": "Today {hours}",
+    "hotspot": "{count} restaurants"
+  },
+  "tour_compared": {
+    "average_rating": {
+      "highest": "the highest rating of the places shown"
+    },
+    "review_count": {
+      "highest": "the most reviews of the places shown"
+    },
+    "average_price": {
+      "lowest": "the lowest price of the places shown",
+      "highest": "the highest price of the places shown"
+    },
+    "distance_m": {
+      "lowest": "the closest of the places shown"
+    }
+  },
+  "maps": {
+    "missing_coordinates": "I found some places, but I don’t know exactly where they are, so I can’t show them on the map.",
+    "partial_coordinates": "A few places don’t have an exact location, so they aren’t shown on the map.",
+    "overlays_unavailable": "I couldn’t draw the areas on the map this time, so it shows the places only.",
+    "hotspots_layer": "Food hotspots",
+    "whole_area": "Petaling Jaya"
+  },
+  "errors": {
+    "out_of_scope": "Sorry, I can only help with food and drink, like finding restaurants, comparing places, checking prices or menus, or F&B business questions.",
+    "unsupported_capability": "Sorry, I can’t help with {capabilities} yet.",
+    "outside": "Sorry, that’s outside what I can help with. I’m best at food, drinks and restaurants.",
+    "clarify": "Could you say that in another way?",
+    "unknown": "Sorry, I didn’t quite get that. Could you try rephrasing it?",
+    "answer": "Sorry, something went wrong while I was putting your answer together. Please try again.",
+    "no_results": "Sorry, I couldn’t find anything that matches.",
+    "unavailable": "Sorry, I can’t look up restaurants right now. Please try again in a moment.",
+    "retrieval": "Sorry, I couldn’t get that information just now. Please try again.",
+    "validation": "Sorry, I couldn’t run that search. Could you try asking in a different way?",
+    "unexpected": "Sorry, something went wrong on my side. Please try again.",
+    "stopped": "Interrupted"
+  },
+  "interface": {
+    "empty_message": "Please type a message first.",
+    "message_limit": "That message is a bit long. Please keep it under {maximum} characters.",
+    "chat_not_found": "Sorry, I couldn’t find that chat.",
+    "turn_not_found": "That answer has already finished.",
+    "empty_title": "Please enter a title.",
+    "rate_limited": "You’ve sent a lot of messages in a short time. Please try again in {wait}.",
+    "narration_unavailable": "The spoken explanation isn’t available right now.",
+    "narration_limited": "You’ve played a lot of new map tours. Please try again in {wait}."
+  },
+  "location": {
+    "permission": "I can find {venue} near you if you share your location. Is that okay?",
+    "area_instead": "No problem. Which area in Petaling Jaya should I look in? You can also type any area or landmark."
+  },
+  "coverage": {
+    "outside_nearby": "Sorry, I only know food and drink places in {city} for now, so I can’t look in {place}. The closest areas I cover are {areas}. Tap one below to search there, or tell me another area in PJ.",
+    "outside_far": "Sorry, I only know food and drink places in {city} for now, so I can’t look in {place}. If you’re ever in PJ, {areas} have lots of places to eat. Tap one below to search there, or tell me another area in PJ.",
+    "outside_branch": "Sorry, I only know food and drink places in {city} for now, so I can’t look in {asked}. In PJ, {place} is in {areas}. Tap one below to see it.",
+    "branch_reply": "{place} in {area}"
+  },
+  "clarify": {
+    "conflict": "One place can't be all of that. Which matters most to you?",
+    "several_branches": "I found a few places with that name. Which one do you mean?",
+    "vague_place": "Which {kind} do you mean?",
+    "broad_area": "{place} covers a few neighbourhoods. Which one do you mean?",
+    "whole_area": "All of {place}",
+    "no_match_anywhere": "Sorry, no place in Petaling Jaya matches all of that. Try leaving out one of your wishes.",
+    "unknown_place": "I couldn't find {place} in {city}. It may not be in my data, or the name may be spelt differently. Which restaurant do you mean?",
+    "did_you_mean": "I couldn't find that exact restaurant. Did you mean one of these?",
+    "unknown_area": "I couldn't find an area called “{place}” in {city}, which is the area I cover. Which area should I look in?",
+    "unknown_area_unnamed": "I couldn't find that area in {city}, which is the area I cover. Which area should I look in?",
+    "which_place": "Which {place} do you mean?",
+    "place_in_area": "{place} is part of {area}, so I searched there.",
+    "left_out_one": "I couldn't find {places}, so I can't include it.",
+    "left_out_many": "I couldn't find {places}, so I can't include them.",
+    "branch_elsewhere": "I couldn't find {place} in {asked}. In {city}, {place} is in {areas}.",
+    "branches_elsewhere": "I couldn't find {place} in {asked}. {place} has {count} branches in {city}; the closest are in {areas}."
+  },
+  "follow_up": {
+    "none_of_shown": "None of the places I just showed match that. Ask me to search the whole area for it instead."
+  },
+  "loosened": {
+    "radius": "Little matched close by, so I also looked further out, up to {distance}.",
+    "reviews": "Few places matched with at least {count} Google reviews, so I also included ones with fewer. Their ratings rest on fewer reviews, so judge them with care."
+  },
+  "alcohol": {
+    "decline": "Sorry, I don't recommend pubs, bars or places for drinking alcohol, as drinking isn't good for your health. How about a cafe, a dessert place or a supper spot instead?"
+  },
+  "analyst": {
+    "at_a_glance": "Key facts",
+    "residents_focus": "residents per restaurant",
+    "residents_table": "| Area | Restaurants | Residents | Residents per restaurant |",
+    "residents_pj": "In PJ overall, there are about {count} residents per restaurant.",
+    "residents_label": "Residents",
+    "residents_fact": "about {count} living here, {per} per restaurant (PJ overall: {pj})",
+    "residents_row": "Residents per restaurant",
+    "demand_label": "Demand",
+    "demand_fact": "{level}, judged from diner reviews, residents and nearby offices, schools and malls",
+    "recommendation": "My recommendation",
+    "next_steps": "Next steps",
+    "risk": "What could change this:",
+    "stands_out": "What stands out",
+    "differs": "Where {where} differs from PJ",
+    "largest_groups": "{title} in {where}",
+    "others_close": "Close to their PJ share: {names}.",
+    "others_more": "{count} smaller groups are not shown.",
+    "focus_title": "{group} in {where}: {compared}",
+    "unlisted_facility": "A place without this listing may still offer it.",
+    "too_few_known": "Too few places here have this recorded to compare with PJ.",
+    "scorecard": "Concept scorecard",
+    "sample": "Based on the {count} {kind} listed in {where}.",
+    "top_pick": "Top pick: {group}",
+    "ladder": "Competitor price ladder in {where}",
+    "ladder_pj": "Competitor price ladder across PJ",
+    "price_points": "Price points",
+    "empty_tier": "No competitor is listed in the {tiers} tier.",
+    "no_price": "{count} without a listed price are left out.",
+    "density_table": "Densest food areas in PJ",
+    "density_compared": "The areas you asked about",
+    "density_same": "{first} and {second} are about as packed: {a} and {b} open places per km².",
+    "density_more": "{first} is more packed than {second}: {a} against {b} open places per km², {gap}% more.",
+    "density_middle": "A typical PJ area has about {count} open places per km².",
+    "density_against": {
+      "higher": "above",
+      "lower": "below",
+      "about the same": "about the same as"
+    },
+    "density_fact": "{count} ({compared} a typical PJ area at {middle})",
+    "density_spread": "{count} over {size} km²",
+    "density_hotspots": "{count} of {total} ({share}) sit in {hotspots}. The largest hotspot has {largest} and can stretch into nearby areas",
+    "density_rank": "{rank} densest of {total} areas",
+    "density_few": "not ranked: only {count} open places listed",
+    "competitors": "Main competitors",
+    "compared": "How they compare",
+    "counted_places": "Most reviewed of the {count}",
+    "counted_all": "Which they are",
+    "competitors_across_pj": "Across PJ there are {count} direct competitors, the most being {names}.",
+    "landscape_title": "How {where} compares with PJ overall",
+    "landscape_stands": "**Verdict for {where}:** {group}, {meaning}.",
+    "landscape_between": "**Verdict for {where}:** no clear call, as competition is {compared} and demand is {meaning}.",
+    "nearest_outside": "No direct competitor is recorded in {where}, so these are the nearest ones outside it, measured from its centre.",
+    "unrated": "No rating yet: {names}.",
+    "themes": "What reviewers mention",
+    "key_figures": "Key figures",
+    "signal_none_here": "Not here yet",
+    "signal_crowded": "Crowded",
+    "signal_far_fewer": "Far fewer than PJ overall",
+    "signal_fewer": "Fewer than PJ overall",
+    "signal_in_line": "In line with PJ overall",
+    "tone_praise": "Praise",
+    "tone_complaint": "Complaint",
+    "tone_mixed": "Mixed",
+    "few_priced_here": "only {count} direct competitors in {where} have a price, too few for a local ladder, so these are PJ-wide figures",
+    "none_here": "no direct competitors are recorded in {where}, so these are PJ-wide figures",
+    "density_rank_as_one": "its {areas} areas together would rank {rank} densest of {total} areas",
+    "competition_levels": [
+      "saturated, far more of them than in PJ overall",
+      "crowded, more of them than in PJ overall",
+      "a normal level of competition, in line with PJ overall",
+      "room to grow, fewer of them than in PJ overall",
+      "under-supplied, far fewer of them than in PJ overall",
+      "no competitors yet"
+    ],
+    "entry_decisions": [
+      "look elsewhere, unless your concept is clearly different from what is here",
+      "enter only if you have a clear edge over the places already here",
+      "enter: competition here is normal for PJ",
+      "enter: there is room for more",
+      "enter: this is a gap worth testing",
+      "enter as the first one here, but test demand first"
+    ],
+    "entry_decisions_busy": [
+      "enter only with a clear edge: customers are here, but so are many competitors",
+      "enter with a clear edge: the places here are busy enough to share customers",
+      "enter: competition is normal and the places here are busier than usual",
+      "enter: there is room for more and the places here are busy",
+      "enter: this is a strong gap, with few places and busy ones",
+      "enter as the first one here: this kind gets more reviews than most places across PJ"
+    ],
+    "entry_decisions_quiet": [
+      "look elsewhere: there are many places here and they are quieter than usual",
+      "look elsewhere unless your concept is clearly different: the places here are quieter than usual",
+      "enter only with a different concept: the places here are quieter than usual",
+      "test demand before entering: the places here are quieter than usual",
+      "test demand first: the gap may mean few customers, since the places here are quieter than usual",
+      "test demand before entering: this kind gets fewer reviews than most places across PJ"
+    ],
+    "demand_here": "a typical one here has {mine} Google reviews; the same kind across PJ has {other}. So these places are {level}. Reviews measure popularity, not sales",
+    "demand_pj": "there are none here yet. Across PJ, a typical one has {mine} Google reviews, while places in general have {other}. So this kind is {level}. Reviews measure popularity, not sales",
+    "demand_levels": {
+      "busy": "busier than usual",
+      "usual": "about as busy as usual",
+      "quiet": "quieter than usual"
+    },
+    "calc_small": "if {where} had the same mix as PJ overall, it would have about {expected}. It has {places}. These counts are too small for a reliable percentage",
+    "places_known": "{places} of the {known} places whose {dimension} is known ({share}). PJ overall: {pj}",
+    "calc_label": "Expected vs actual",
+    "expected_column": "Expected",
+    "calc_none": "if {where} had the same mix as PJ overall, it would have about {expected}. It has none",
+    "calc_close": "if {where} had the same mix as PJ overall, it would have about {expected}. It has {places}, close enough to count as normal",
+    "calc_more": "if {where} had the same mix as PJ overall, it would have about {expected}. It has {places}, which is {pct}% more than normal",
+    "calc_fewer": "if {where} had the same mix as PJ overall, it would have about {expected}. It has {places}, which is {pct}% fewer than normal",
+    "per_place_label": "Residents per place",
+    "per_place": "about {here} residents for each one here. PJ overall: {pj}",
+    "price_middle": "around {typical} per person, the middle price of {count} competitors with a price. Half of them charge between {low} and {high}"
+  },
+  "landscape": {
+    "levels": [
+      "much higher than PJ overall",
+      "higher than PJ overall",
+      "about the same as PJ overall",
+      "lower than PJ overall",
+      "much lower than PJ overall",
+      "no direct competitors yet"
+    ],
+    "groups": {
+      "underserved": {
+        "label": "Underserved",
+        "meaning": "few or no competitors and busier than a typical PJ area: a real gap"
+      },
+      "promising": {
+        "label": "Promising",
+        "meaning": "busier than a typical PJ area, with a normal number of competitors"
+      },
+      "proven": {
+        "label": "Proven but crowded",
+        "meaning": "busy, but already full of competitors: you need a clear edge"
+      },
+      "untested": {
+        "label": "Untested",
+        "meaning": "few competitors, but quieter than a typical PJ area: the gap may be a lack of customers"
+      },
+      "crowded": {
+        "label": "Crowded",
+        "meaning": "many competitors and quieter than a typical PJ area: the riskiest choice"
+      }
+    },
+    "measures": {
+      "reviews_per_restaurant": "Google reviews per place (diner traffic)",
+      "demand_ratio": "Demand (diners, residents and nearby offices, schools and malls)",
+      "late_share": "Places open after {time}",
+      "lunch_share": "Places open at {time} (lunch)",
+      "parking_share": "Places listing parking on Google",
+      "competitors_late": "Direct competitors open after {time}",
+      "competition": "Competition vs PJ overall"
+    },
+    "columns": {
+      "measure": "Measure",
+      "typical": "PJ overall",
+      "area": "Area",
+      "competitors": "Competitors",
+      "verdict": "Verdict"
+    },
+    "demand": {
+      "strong": "strong, busier than a typical PJ area",
+      "average": "average, similar to a typical PJ area",
+      "weak": "weak, quieter than a typical PJ area"
+    }
+  },
+  "method": {
+    "title": "How I worked this out",
+    "mix_count": "Counted the {count} open {kind} listed in {where}, grouped by {dimension}.",
+    "pj_compare": "Compared each group's share of places here with its share of all {count} open {kind} in PJ.",
+    "thresholds": "A group is more common when its share is at least {more}% higher than in PJ overall, and much more common at {crowded}% higher. It is less common at {under}% lower. If the actual count is within {gap} place of the expected count, it counts as normal.",
+    "focus_count": "Counted how many of the {count} open {kind} in {where} match {group}.",
+    "interest": "Used the typical number of Google reviews per place to show how popular places are online. It does not measure sales.",
+    "demand": "Judged demand from Google reviews: a typical place here against the same kind across PJ, using only areas with at least {min} reviewed places. {busy}% more reviews counts as busier, {quiet}% fewer as quieter. With none here, this kind across PJ is compared with places in general.",
+    "concepts": "Scored each cuisine with at least {min} places across PJ on three things: how much rarer it is here than in PJ overall ({gap}%), online interest in PJ overall ({demand}%) and room to stand out against local ratings ({room}%).",
+    "crowded": "A cuisine whose share here is already {crowded}% above PJ overall counts as crowded and is not suggested.",
+    "pricing_pool": "Took the {count} direct competitors of this concept across PJ, {here} of them in {where}.",
+    "pricing_pool_pj": "Took the {count} direct competitors of this concept across PJ.",
+    "pricing_tiers": "Placed each one in a price tier by its average meal price; places without a price are left out.",
+    "compare": "Ranked the areas with at least {min} open {kind} by {focus}.",
+    "density": "Divided the open places listed in each area by the area's size, measured from its boundary.",
+    "density_rank": "Ranked the {count} areas with at least {min} open places. The middle one of them is used as a typical PJ area.",
+    "density_margin": "Two densities within {margin}% of each other count as about the same.",
+    "hotspots": "Food hotspots are groups of places packed close together, found with the DBSCAN clustering method.",
+    "study_scope": "Scored {count} areas on data from the knowledge graph. Competition is compared with PJ overall; the other figures are compared across these areas.",
+    "study_weights": "The score weighs {weights}.",
+    "study_competitors": "Direct competitors are open places serving the same concept; {count} were found across PJ.",
+    "reviews": "Read the {count} reviews the search returned and grouped what they mention into themes; each theme counts the reviews that mention it.",
+    "competitors": "Listed the {count} places that serve the concept, with their rating, Google reviews and price.",
+    "study_dimensions": {
+      "market": "diner interest",
+      "competition": "competition",
+      "generators": "nearby offices, schools and malls",
+      "residents": "residents per restaurant",
+      "price": "price fit",
+      "differentiation": "room to stand out",
+      "confidence": "how complete the data is",
+      "density": "food hotspots",
+      "competitor_strength": "competitor strength"
+    },
+    "compare_share": "the share of their places matching {focus}",
+    "thin_prices": "Only {count} of these competitors have a listed price, too few for a firm price point, so treat it as a rough guide."
+  }
+}

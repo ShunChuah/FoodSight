@@ -1,0 +1,382 @@
+{
+  "description": "Example questions and answers shown to the query model. Each query must pass the Cypher validator.",
+  "examples": [
+    {
+      "question": "Halal Japanese restaurants in SS 2 under RM30",
+      "cypher": "MATCH (r:Restaurant {counted_as_open: true})-[:SERVES]->(:Cuisine {name: 'Japanese'})\nMATCH (r)-[:HAS_PROFILE]->(:BusinessProfile {halal_status: 'halal'})\nMATCH (r)-[:PRICED_AT]->(p:PriceRange)\nWHERE p.avg_meal_price < $max_price\nMATCH (r)-[:LOCATED_IN]->(:Location)-[:IN_AREA]->(a:Area)\nWHERE a.name =~ $area_pattern\nOPTIONAL MATCH (r)-[:HAS_RATING]->(rt:Rating)\nRETURN r.restaurant_id AS restaurant_id\nORDER BY coalesce(rt.rating_score, 0) DESC, coalesce(rt.total_reviews, 0) DESC\nLIMIT 5",
+      "parameters": {
+        "max_price": 30,
+        "area_pattern": "(?i)^SS ?2\\b.*"
+      }
+    },
+    {
+      "question": "Cheap food in Damansara Utama",
+      "cypher": "MATCH (r:Restaurant {counted_as_open: true})-[:LOCATED_IN]->(:Location)-[:IN_AREA]->(a:Area)\nWHERE toLower(a.name) CONTAINS toLower($place)\nOPTIONAL MATCH (r)-[:HAS_RATING]->(rt:Rating)\nRETURN r.restaurant_id AS restaurant_id\nORDER BY coalesce(rt.rating_score, 0) DESC, coalesce(rt.total_reviews, 0) DESC\nLIMIT 5",
+      "parameters": {
+        "place": "Damansara Utama"
+      },
+      "intent": {
+        "budget": true,
+        "meal": true
+      }
+    },
+    {
+      "question": "One cheap and one expensive place for dinner",
+      "cypher": "MATCH (r:Restaurant {counted_as_open: true})-[:PRICED_AT]->(p:PriceRange)\nWHERE p.tier IN ['budget', 'luxury']\nOPTIONAL MATCH (r)-[:HAS_RATING]->(rt:Rating)\nWITH p.tier AS price_tier, r, rt\nORDER BY coalesce(rt.rating_score, 0) DESC, coalesce(rt.total_reviews, 0) DESC\nWITH price_tier, collect(r)[0..1] AS picks\nUNWIND picks AS r\nRETURN r.restaurant_id AS restaurant_id, price_tier\nORDER BY price_tier\nLIMIT 2",
+      "parameters": {},
+      "intent": {
+        "meal": true,
+        "time": "later"
+      }
+    },
+    {
+      "question": "Which areas have the best-rated restaurants?",
+      "cypher": "MATCH (r:Restaurant {counted_as_open: true})-[:LOCATED_IN]->(:Location)-[:IN_AREA]->(a:Area)\nOPTIONAL MATCH (r)-[:HAS_RATING]->(rt:Rating)\nWITH a.name AS area_name, count(DISTINCT r) AS restaurants, round(avg(rt.rating_score), 2) AS average_rating\nWHERE restaurants >= 10\nRETURN area_name, average_rating, restaurants\nORDER BY average_rating DESC\nLIMIT 5",
+      "parameters": {}
+    },
+    {
+      "question": "What is the average rating in each price tier?",
+      "cypher": "MATCH (a:Area) RETURN count(a) AS areas",
+      "parameters": {},
+      "intent": {
+        "analysis": "mix",
+        "mix_by": "price_tier"
+      }
+    },
+    {
+      "question": "Give me a quick snapshot of the food scene in Damansara Utama.",
+      "cypher": "MATCH (a:Area) RETURN count(a) AS areas",
+      "parameters": {},
+      "intent": {
+        "analysis": "mix",
+        "areas": [
+          "Damansara Utama"
+        ]
+      }
+    },
+    {
+      "question": "What share of PJ's restaurants serve Chinese, Malay, Indian and Western food?",
+      "cypher": "MATCH (a:Area) RETURN count(a) AS areas",
+      "parameters": {},
+      "intent": {
+        "analysis": "mix",
+        "mix_by": "cuisine"
+      }
+    },
+    {
+      "question": "Who are the competitors of Village Park Restaurant?",
+      "cypher": "MATCH (t:Restaurant)\nOPTIONAL MATCH (t)-[:LOCATED_IN]->(:Location)-[:IN_AREA]->(ta:Area)\nWITH t, toLower(t.name + ' ' + coalesce(ta.name, '')) AS label\nWHERE all(word IN $name_words WHERE label CONTAINS word)\nMATCH (t)-[:COMPETES_WITH]-(r:Restaurant {counted_as_open: true})\nWITH DISTINCT r, t\nOPTIONAL MATCH (r)-[:HAS_RATING]->(rt:Rating)\nRETURN r.restaurant_id AS restaurant_id, t.restaurant_id AS anchor_id, t.name AS competitor_of\nORDER BY coalesce(rt.rating_score, 0) DESC, coalesce(rt.total_reviews, 0) DESC\nLIMIT 5",
+      "parameters": {
+        "name_words": [
+          "village",
+          "park"
+        ]
+      }
+    },
+    {
+      "question": "Cafes near Village Park Restaurant",
+      "cypher": "MATCH (t:Restaurant)\nOPTIONAL MATCH (t)-[:LOCATED_IN]->(:Location)-[:IN_AREA]->(ta:Area)\nWITH t, toLower(t.name + ' ' + coalesce(ta.name, '')) AS label\nWHERE all(word IN $name_words WHERE label CONTAINS word)\nMATCH (t)-[:LOCATED_IN]->(tl:Location)\nMATCH (r:Restaurant {counted_as_open: true, amenity_type: 'cafe'})-[:LOCATED_IN]->(l:Location)\nWHERE r <> t\nWITH t, r, point.distance(point({latitude: l.latitude, longitude: l.longitude}),\n                          point({latitude: tl.latitude, longitude: tl.longitude})) AS distance_m\nWHERE distance_m <= $default_radius_m\nRETURN r.restaurant_id AS restaurant_id, round(distance_m) AS distance_m,\n       t.restaurant_id AS anchor_id, t.name AS near_place\nORDER BY distance_m\nLIMIT 5",
+      "parameters": {
+        "name_words": [
+          "village",
+          "park"
+        ]
+      }
+    },
+    {
+      "question": "Cafes near an LRT station",
+      "cypher": "MATCH (r:Restaurant {counted_as_open: true, amenity_type: 'cafe'})-[s:NEAREST_STATION]->(st:NearbyPlace {station_type: 'LRT'})\nWHERE s.distance_m <= 500\nRETURN r.restaurant_id AS restaurant_id, st.name AS station, round(s.distance_m) AS distance_m\nORDER BY distance_m\nLIMIT 5",
+      "parameters": {}
+    },
+    {
+      "question": "Lunch near Paradigm Mall",
+      "cypher": "MATCH (r:Restaurant {counted_as_open: true})-[n:NEAR]->(np:NearbyPlace {kind: 'mall'})\nWHERE toLower(np.name) CONTAINS toLower($place)\nWITH r, min(n.distance_m) AS nearest, collect(np.name)[0] AS near_place\nRETURN r.restaurant_id AS restaurant_id, near_place, round(nearest) AS distance_m\nORDER BY distance_m\nLIMIT 5",
+      "parameters": {
+        "place": "paradigm mall"
+      },
+      "intent": {
+        "meal": true,
+        "time": "later"
+      }
+    },
+    {
+      "question": "Is Starbucks Damansara Uptown halal?",
+      "cypher": "MATCH (r:Restaurant)\nOPTIONAL MATCH (r)-[:LOCATED_IN]->(:Location)-[:IN_AREA]->(a:Area)\nWITH r, toLower(r.name + ' ' + coalesce(a.name, '')) AS label\nWHERE all(word IN $name_words WHERE label CONTAINS word)\nOPTIONAL MATCH (r)-[:HAS_RATING]->(rt:Rating)\nRETURN r.restaurant_id AS restaurant_id\nORDER BY coalesce(rt.total_reviews, 0) DESC\nLIMIT 3",
+      "parameters": {
+        "name_words": [
+          "starbucks",
+          "damansara",
+          "uptown"
+        ]
+      },
+      "details": true
+    },
+    {
+      "question": "Any 24 hour mamak? Just give me a few.",
+      "cypher": "MATCH (r:Restaurant {counted_as_open: true})-[:HAS_PROFILE]->(:BusinessProfile {restaurant_type: 'mamak'})\nMATCH (r)-[:HAS_HOURS]->(:OperatingHours {is_24_7: true})\nOPTIONAL MATCH (r)-[:HAS_RATING]->(rt:Rating)\nRETURN r.restaurant_id AS restaurant_id\nORDER BY coalesce(rt.rating_score, -1) DESC\nLIMIT 3",
+      "parameters": {}
+    },
+    {
+      "question": "Places open late in SS2",
+      "cypher": "MATCH (r:Restaurant {counted_as_open: true})-[:LOCATED_IN]->(:Location)-[:IN_AREA]->(a:Area)\nWHERE a.name =~ $area_pattern\nOPTIONAL MATCH (r)-[:HAS_RATING]->(rt:Rating)\nRETURN r.restaurant_id AS restaurant_id\nORDER BY coalesce(rt.rating_score, 0) DESC, coalesce(rt.total_reviews, 0) DESC\nLIMIT 5",
+      "parameters": {
+        "area_pattern": "(?i)^SS ?2\\b.*"
+      },
+      "intent": {
+        "time": "late"
+      }
+    },
+    {
+      "question": "Any halal food near me?",
+      "cypher": "MATCH (r:Restaurant {counted_as_open: true})-[:HAS_PROFILE]->(:BusinessProfile {halal_status: 'halal'})\nMATCH (r)-[:LOCATED_IN]->(l:Location)\nWITH r, point.distance(point({latitude: l.latitude, longitude: l.longitude}),\n                       point({latitude: $latitude, longitude: $longitude})) AS distance_m\nWHERE distance_m <= $default_radius_m\nOPTIONAL MATCH (r)-[:HAS_RATING]->(rt:Rating)\nWITH r, distance_m, coalesce(rt.rating_score, 0) AS score\nORDER BY score DESC, distance_m\nLIMIT 5\nRETURN r.restaurant_id AS restaurant_id, round(distance_m) AS distance_m",
+      "parameters": {},
+      "intent": {
+        "meal": true
+      }
+    },
+    {
+      "question": "What's the closest mamak?",
+      "cypher": "MATCH (r:Restaurant {counted_as_open: true})-[:HAS_PROFILE]->(:BusinessProfile {restaurant_type: 'mamak'})\nMATCH (r)-[:LOCATED_IN]->(l:Location)\nWITH r, point.distance(point({latitude: l.latitude, longitude: l.longitude}),\n                       point({latitude: $latitude, longitude: $longitude})) AS distance_m\nORDER BY distance_m\nLIMIT 3\nRETURN r.restaurant_id AS restaurant_id, round(distance_m) AS distance_m",
+      "parameters": {},
+      "intent": {
+        "category": "mamak",
+        "ranking": "distance"
+      }
+    },
+    {
+      "question": "Mixue or Chagee, which one should I go to?",
+      "cypher": "MATCH (r:Restaurant)\nOPTIONAL MATCH (r)-[:LOCATED_IN]->(:Location)-[:IN_AREA]->(a:Area)\nWITH r, toLower(r.name + ' ' + coalesce(a.name, '')) AS label\nWHERE any(words IN $places WHERE all(word IN words WHERE label CONTAINS word))\nOPTIONAL MATCH (r)-[:HAS_RATING]->(rt:Rating)\nRETURN r.restaurant_id AS restaurant_id\nORDER BY coalesce(rt.total_reviews, 0) DESC\nLIMIT 5",
+      "parameters": {
+        "places": [
+          [
+            "mixue"
+          ],
+          [
+            "chagee"
+          ]
+        ]
+      }
+    },
+    {
+      "question": "Which of these is the cheapest? (a follow-up: the previous answer showed the places with restaurant_id 1001, 1002 and 1003)",
+      "intent": {
+        "answer": "pick_one",
+        "ranking": "price"
+      },
+      "parameters": {},
+      "cypher": "MATCH (r:Restaurant {counted_as_open: true})\nWHERE r.restaurant_id IN [1001, 1002, 1003]\nOPTIONAL MATCH (r)-[:PRICED_AT]->(p:PriceRange)\nRETURN r.restaurant_id AS restaurant_id\nORDER BY coalesce(p.avg_meal_price, 1e9) ASC\nLIMIT 3"
+    },
+    {
+      "question": "What do people complain about at cafes?",
+      "cypher": "MATCH (r:Restaurant {amenity_type: 'cafe'})-[:HAS_REVIEW]->(v:Review {sentiment: 'negative'})\nRETURN r.name AS restaurant, v.individual_rating AS stars, left(v.text, 300) AS review\nORDER BY v.published_at DESC\nLIMIT 10",
+      "parameters": {}
+    },
+    {
+      "question": "Top rated cafes in Kota Damansara",
+      "cypher": "MATCH (r:Restaurant {counted_as_open: true})-[:HAS_PROFILE]->(bp:BusinessProfile)\nWHERE bp.restaurant_type = 'cafe'\nMATCH (r)-[:LOCATED_IN]->(:Location)-[:IN_AREA]->(a:Area)\nWHERE toLower(a.name) CONTAINS toLower($place)\nMATCH (r)-[:HAS_RATING]->(rt:Rating)\nWHERE rt.total_reviews >= $default_min_reviews\nRETURN r.restaurant_id AS restaurant_id\nORDER BY rt.rating_score DESC, rt.total_reviews DESC\nLIMIT 5",
+      "parameters": {
+        "place": "Kota Damansara"
+      },
+      "intent": {
+        "category": "cafe",
+        "ranking": "rating"
+      }
+    },
+    {
+      "question": "Nice cafes to chill in PJ",
+      "cypher": "MATCH (r:Restaurant {counted_as_open: true})-[:HAS_PROFILE]->(bp:BusinessProfile)\nWHERE bp.restaurant_type = 'cafe'\nOPTIONAL MATCH (r)-[:HAS_RATING]->(rt:Rating)\nRETURN r.restaurant_id AS restaurant_id\nORDER BY coalesce(rt.rating_score, 0) DESC, coalesce(rt.total_reviews, 0) DESC\nLIMIT 5",
+      "parameters": {}
+    },
+    {
+      "question": "Who would I compete with if I open a Korean restaurant in Kota Damansara?",
+      "cypher": "MATCH (r:Restaurant {counted_as_open: true})-[:SERVES]->(:Cuisine {name: 'Korean'})\nMATCH (r)-[:LOCATED_IN]->(:Location)-[:IN_AREA]->(a:Area)\nWHERE toLower(a.name) CONTAINS toLower($place)\nOPTIONAL MATCH (r)-[:HAS_RATING]->(rt:Rating)\nRETURN r.restaurant_id AS restaurant_id\nORDER BY coalesce(rt.total_reviews, 0) DESC\nLIMIT 5",
+      "parameters": {
+        "place": "Kota Damansara"
+      }
+    },
+    {
+      "question": "Is SS2 saturated with cafes?",
+      "cypher": "MATCH (a:Area) RETURN count(a) AS areas",
+      "parameters": {},
+      "intent": {
+        "analysis": "mix",
+        "areas": [
+          "SS2"
+        ]
+      }
+    },
+    {
+      "question": "Which cuisines are missing in Kelana Jaya?",
+      "cypher": "MATCH (a:Area) RETURN count(a) AS areas",
+      "parameters": {},
+      "intent": {
+        "analysis": "what_to_open",
+        "areas": [
+          "Kelana Jaya"
+        ]
+      }
+    },
+    {
+      "question": "Which cuisine has the least competition in Kota Damansara?",
+      "cypher": "MATCH (a:Area) RETURN count(a) AS areas",
+      "parameters": {},
+      "intent": {
+        "analysis": "what_to_open",
+        "areas": [
+          "Kota Damansara"
+        ]
+      }
+    },
+    {
+      "question": "Which areas are underserved for Korean food?",
+      "cypher": "MATCH (r:Restaurant {counted_as_open: true})-[:SERVES]->(:Cuisine {name: 'Korean'})\nRETURN DISTINCT r.restaurant_id AS restaurant_id\nLIMIT 5",
+      "parameters": {},
+      "intent": {
+        "analysis": "where_to_open",
+        "objective": "low_competition"
+      }
+    },
+    {
+      "question": "Where should I open a new coffee shop in PJ to get more customers?",
+      "cypher": "MATCH (r:Restaurant {counted_as_open: true})-[:HAS_PROFILE]->(bp:BusinessProfile)\nWHERE bp.restaurant_type = 'cafe'\nRETURN DISTINCT r.restaurant_id AS restaurant_id\nLIMIT 5",
+      "parameters": {},
+      "intent": {
+        "category": "cafe",
+        "analysis": "where_to_open",
+        "objective": "exposure"
+      }
+    },
+    {
+      "question": "Is Kota Damansara or SS2 better for a premium Western restaurant?",
+      "cypher": "MATCH (r:Restaurant {counted_as_open: true})-[:SERVES]->(:Cuisine {category: 'Western'})\nRETURN DISTINCT r.restaurant_id AS restaurant_id\nLIMIT 5",
+      "parameters": {},
+      "intent": {
+        "analysis": "where_to_open",
+        "areas": [
+          "Kota Damansara",
+          "SS2"
+        ],
+        "price_position": "premium"
+      }
+    },
+    {
+      "question": "How many chains vs independent restaurants are there in SS2?",
+      "cypher": "MATCH (a:Area) RETURN count(a) AS areas",
+      "parameters": {},
+      "intent": {
+        "analysis": "mix",
+        "mix_by": "business_style",
+        "areas": [
+          "SS2"
+        ]
+      }
+    },
+    {
+      "question": "How many halal restaurants are there in Kota Damansara compared with PJ?",
+      "cypher": "MATCH (a:Area) RETURN count(a) AS areas",
+      "parameters": {},
+      "intent": {
+        "analysis": "mix",
+        "mix_by": "halal",
+        "areas": [
+          "Kota Damansara"
+        ]
+      }
+    },
+    {
+      "question": "Which areas have the most student-focused cafes?",
+      "cypher": "MATCH (a:Area) RETURN count(a) AS areas",
+      "parameters": {},
+      "intent": {
+        "analysis": "compare_areas",
+        "category": "cafe",
+        "mix_by": "target_segment",
+        "focus": [
+          "students"
+        ]
+      }
+    },
+    {
+      "question": "Which areas have the most offices around their restaurants?",
+      "cypher": "MATCH (a:Area) RETURN count(a) AS areas",
+      "parameters": {},
+      "intent": {
+        "analysis": "compare_areas",
+        "mix_by": "nearby",
+        "focus": [
+          "office"
+        ]
+      }
+    },
+    {
+      "question": "Where are the biggest food hubs in PJ?",
+      "cypher": "MATCH (c:Cluster)-[:SPANS]->(a:Area)\nWITH c, collect(a.name)[0..3] AS areas\nRETURN c.restaurant_count AS restaurants, areas\nORDER BY restaurants DESC\nLIMIT 5",
+      "parameters": {}
+    },
+    {
+      "question": "Where are the densest food spots in PJ?",
+      "cypher": "MATCH (c:Cluster)-[:SPANS]->(a:Area)\nWITH c, collect(a.name)[0..3] AS areas\nRETURN areas, round(c.density_score) AS restaurants_per_km2, c.restaurant_count AS restaurants\nORDER BY restaurants_per_km2 DESC\nLIMIT 5",
+      "parameters": {}
+    },
+    {
+      "question": "What price should I set for a new Thai restaurant in Kota Damansara?",
+      "cypher": "MATCH (r:Restaurant {counted_as_open: true})-[:SERVES]->(:Cuisine {name: 'Thai'})\nRETURN DISTINCT r.restaurant_id AS restaurant_id\nLIMIT 5",
+      "parameters": {},
+      "intent": {
+        "analysis": "pricing",
+        "areas": [
+          "Kota Damansara"
+        ],
+        "meal": true
+      }
+    },
+    {
+      "question": "Cafes with free parking",
+      "cypher": "MATCH (r:Restaurant {counted_as_open: true, amenity_type: 'cafe'})-[:HAS_FACILITY]->(f:Facility)\nWHERE f.name IN ['Free Parking Lot', 'Free Street Parking', 'Free Garage Parking']\nOPTIONAL MATCH (r)-[:HAS_RATING]->(rt:Rating)\nRETURN DISTINCT r.restaurant_id AS restaurant_id, rt.rating_score AS rating, rt.total_reviews AS reviews\nORDER BY coalesce(rating, 0) DESC, coalesce(reviews, 0) DESC\nLIMIT 5",
+      "parameters": {}
+    },
+    {
+      "question": "Cafes with wifi",
+      "action": "decline",
+      "reply": "I don't have Wi-Fi information for restaurants yet, so I can't filter by it.",
+      "options": [
+        "Quiet cafes to work in",
+        "Cafes with outdoor seating"
+      ]
+    },
+    {
+      "question": "Good BBQ in Uptown",
+      "action": "clarify",
+      "reply": "Do you mean grilling at your own table, or barbecued dishes like satay and roast meat?",
+      "options": [
+        "Grill at the table",
+        "Barbecued dishes"
+      ]
+    },
+    {
+      "question": "A cheap but luxurious restaurant in SS 2",
+      "action": "clarify",
+      "reply": "Do you want cheap eats, fine dining or one of each?",
+      "options": [
+        "Cheap eats",
+        "Fine dining",
+        "One of each"
+      ]
+    },
+    {
+      "question": "Japanese Chinese food in Uptown",
+      "action": "clarify",
+      "reply": "Do you mean Japanese, Chinese, or some of each?",
+      "options": [
+        "Japanese food",
+        "Chinese food",
+        "Some of each"
+      ]
+    },
+    {
+      "question": "What's the difference between a kopitiam and a mamak?",
+      "action": "explain",
+      "reply": "A kopitiam is a traditional coffee shop with local drinks, toast and simple meals, often with several food stalls inside. A mamak is an Indian Muslim eatery known for roti canai, nasi kandar and teh tarik, and many stay open late."
+    }
+  ]
+}
