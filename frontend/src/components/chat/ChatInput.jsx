@@ -5,6 +5,16 @@ import { narrator } from "../../services/narrator";
 import { QUICK_QUERY_COUNT, quickQueries } from "../../../data/quickQueriesTemplate";
 
 const MAX_MESSAGE_CHARACTERS = 1000;
+const MIC_DENIED = "Please allow microphone access to use voice input.";
+const VOICE_ERRORS = {
+  "not-allowed": MIC_DENIED,
+  "service-not-allowed": MIC_DENIED,
+  "audio-capture": "No microphone was found. Check that one is connected and allowed in your system settings.",
+  network: "Voice input couldn't reach this browser's speech service. Check your connection, or try Chrome or Edge.",
+  "no-speech": "I didn't hear anything. Tap the mic and speak again.",
+  "language-not-supported": "Voice input in English isn't available in this browser.",
+};
+const VOICE_FAILED = "Voice input stopped. Please try again.";
 const MESSAGE_LIMIT_NOTICE = `Your message is too long. Please keep it under ${MAX_MESSAGE_CHARACTERS.toLocaleString("en-US")} characters.`;
 
 function pickQuickQueries(list) {
@@ -92,9 +102,7 @@ function ChatInput({
     };
     recognition.onerror = (event) => {
       console.error("Speech recognition failed", event.error);
-      if (["not-allowed", "service-not-allowed"].includes(event.error)) {
-        setMicPermissionTooltip("Please allow microphone access to use voice input.");
-      }
+      if (event.error !== "aborted") setMicPermissionTooltip(VOICE_ERRORS[event.error] ?? VOICE_FAILED);
       setIsRecording(false);
     };
     recognition.onend = () => {
@@ -110,7 +118,7 @@ function ChatInput({
       setIsRecording(true);
     } catch (error) {
       console.error("Failed to start speech recognition", error);
-      setMicPermissionTooltip("Please allow microphone access to use voice input.");
+      setMicPermissionTooltip(MIC_DENIED);
       recognitionRef.current = null;
       setIsRecording(false);
     }
