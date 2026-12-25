@@ -743,6 +743,28 @@
   color: var(--dark-muted);
 }
 
+.chat-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: calc(15 * var(--px));
+}
+
+.chat-skeleton-question {
+  align-self: flex-end;
+  width: 35%;
+  padding: calc(12 * var(--px)) calc(16 * var(--px));
+  border: 1px solid #e4e4e7;
+  border-radius: calc(18 * var(--px)) calc(18 * var(--px)) 0 calc(18 * var(--px));
+}
+
+.chat-skeleton-short {
+  width: 60%;
+}
+
+[data-theme="dark"] .chat-skeleton-question {
+  border-color: var(--dark-border);
+}
+
 [data-theme="dark"] .suggestion-btn {
   background: var(--dark-bg);
   border-color: var(--dark-border);

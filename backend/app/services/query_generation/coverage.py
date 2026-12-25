@@ -67,6 +67,12 @@ def coverage_reply(question: str, place: OutsidePlace, conversation_context: str
     return CoverageReply(message, tuple(dict.fromkeys(_suggestion(question, typed, area, food) for area in areas)))
 
 
+def position_lead(place) -> str:
+    city = policy("coverage")["city"]
+    return response("location.you_in_town", town=place.town, city=city) if place.town \
+        else response("location.you_outside", city=city)
+
+
 def _as_written(question: str, place: OutsidePlace) -> OutsidePlace:
     start = question.casefold().find(place.name.casefold())
     if start < 0:

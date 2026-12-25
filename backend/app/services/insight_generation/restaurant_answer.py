@@ -1,6 +1,8 @@
 import re
+from collections import Counter
 from typing import Any
 
+from ..query_generation.coverage import short_area
 from ..shared.messages import response, wording
 from .answer_prompts import CARD_FIELDS
 from .answer_text import _sentence, _without_markers, _without_technical, area_label, clean_opening
@@ -35,7 +37,7 @@ def _render_model_answer(payload: dict | None, rows: list[dict[str, Any]], card:
         if isinstance(text, str):
             match = re.fullmatch(r"R(\d+)", str(item.get("record_id", "")))
             if match and 1 <= int(match.group(1)) <= len(rows):
-                descriptions[int(match.group(1))] = text
+                descriptions[int(match.group(1))] = _named(text, rows)
     conclusion = _named(payload.get("conclusion") if isinstance(payload.get("conclusion"), str) else "", rows)
     if card:
         introduction = _direct_answer(clean_opening(payload["introduction"].strip()), question)
@@ -58,11 +60,19 @@ RECORD = re.compile(r"\[?\bR(\d+)\b\]?")
 
 
 # The model names its picks by record id, so the names shown are always places in the list.
+# Branches sharing a name are told apart by their area.
 def _named(text: str, rows: list[dict[str, Any]]) -> str:
+    shared = Counter(row.get("restaurant_name") for row in rows)
+
+    def name(row: dict[str, Any]) -> str:
+        area = row.get("area")
+        if shared[row.get("restaurant_name")] > 1 and isinstance(area, str) and area:
+            return response("answer_closing.branch", name=row["restaurant_name"], area=short_area(area))
+        return str(row["restaurant_name"])
+
     sentences = [sentence for sentence in re.split(r"(?<=[.!?])\s+", text)
                  if all(1 <= int(number) <= len(rows) for number in RECORD.findall(sentence))]
-    return " ".join(RECORD.sub(lambda match: str(rows[int(match[1]) - 1]["restaurant_name"]), sentence)
-                    for sentence in sentences)
+    return " ".join(RECORD.sub(lambda match: name(rows[int(match[1]) - 1]), sentence) for sentence in sentences)
 
 
 def render_restaurants(rows: list[dict[str, Any]], introduction: str, descriptions: dict[int, str],

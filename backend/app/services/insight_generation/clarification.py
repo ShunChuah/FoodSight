@@ -9,7 +9,7 @@ from ...contracts import QueryPlan
 from ..shared.config import policy
 from ..shared.messages import response
 from ..shared.neo4j import execute_cypher
-from ..query_generation.coverage import area_choices, coverage_reply, short_area
+from ..query_generation.coverage import area_choices, coverage_reply, position_lead, short_area
 from ..query_generation.cypher_generation import NEAR_KINDS, landmarks, searched_around, whole_city
 from ..query_generation.gazetteer import areas_named, known_area, likely_areas, outside_place
 from .graph_reads import _area_parameters, _query_time
@@ -82,6 +82,13 @@ def area_instead_of_position() -> Clarification:
     options = area_choices()
     return Clarification(MISSING, "area instead of position", response("location.area_instead"), options,
                          _area_meanings(options))
+
+
+# The user's position is outside the city and nothing is near it: the nearest areas are offered.
+def area_instead_of_outside(position) -> Clarification:
+    options = position.nearby or area_choices()
+    question = response("location.area_outside", lead=position_lead(position), city=policy("coverage")["city"])
+    return Clarification(MISSING, "position outside the city", question, options, _area_meanings(options))
 
 
 def which_place(name: str, reply: str | None, options: tuple[str, ...], is_real) -> Clarification | None:

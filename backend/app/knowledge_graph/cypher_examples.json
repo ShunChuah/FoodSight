@@ -311,7 +311,7 @@
     },
     {
       "question": "Where are the biggest food hubs in PJ?",
-      "cypher": "MATCH (c:Cluster)-[:SPANS]->(a:Area)\nWITH c, collect(a.name)[0..3] AS areas\nRETURN c.restaurant_count AS restaurants, areas\nORDER BY restaurants DESC\nLIMIT 5",
+      "cypher": "MATCH (c:Cluster)-[:SPANS]->(a:Area)\nWITH c, collect(a.name)[0..3] AS areas\nMATCH (r:Restaurant {counted_as_open: true})-[:IN_CLUSTER]->(c)\nOPTIONAL MATCH (r)-[:HAS_RATING]->(rt:Rating)\nWITH c, areas, r ORDER BY coalesce(rt.total_reviews, 0) DESC\nWITH c, areas, collect(r.name)[0..3] AS best_known_places\nRETURN best_known_places, areas, c.restaurant_count AS restaurants\nORDER BY restaurants DESC\nLIMIT 5",
       "parameters": {}
     },
     {

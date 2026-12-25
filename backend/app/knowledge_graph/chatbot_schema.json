@@ -333,10 +333,11 @@
     "active restaurant": "r.counted_as_open = true",
     "cafe": "MATCH (r)-[:HAS_PROFILE]->(bp:BusinessProfile) WHERE bp.restaurant_type = 'cafe'",
     "dessert shop": "MATCH (r)-[:HAS_PROFILE]->(bp:BusinessProfile) WHERE bp.restaurant_type = 'dessert_shop' OR r.amenity_type = 'ice_cream'",
+    "bakery": "MATCH (r)-[:HAS_PROFILE]->(bp:BusinessProfile) WHERE bp.restaurant_type = 'bakery' OR r.amenity_type = 'bakery'",
     "market share": "round(100.0 * restaurants of one kind / all active restaurants in the same area, 1)",
     "chain / independent": "r.brand IS NOT NULL (an outlet of a brand with branches) / r.brand IS NULL",
     "near any school, university, hospital, mall, hotel or office": "(r)-[n:NEAR]->(np:NearbyPlace {kind: '...'}) with n.distance_m, or the counts on NearbyContext; a named one is searched around $latitude and $longitude",
-    "food hub or food cluster": "(c:Cluster) ranked by c.restaurant_count, or by c.density_score for the densest or most packed; (c)-[:SPANS]->(a:Area) gives the sections it reaches"
+    "food hub or food cluster": "(c:Cluster) ranked by c.restaurant_count, or by c.density_score for the densest or most packed; (c)-[:SPANS]->(a:Area) gives the sections it reaches; a cluster has no name, so return its best-known restaurants (IN_CLUSTER) to say where it is"
   },
   "query_expansions": {
     "Chinese": {

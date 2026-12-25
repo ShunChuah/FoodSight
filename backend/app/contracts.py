@@ -154,10 +154,10 @@ class RetrievalResult:
     # Why the turn failed, so the app can offer Try again; None when it did not fail.
     failure: "FailureReason | None" = None
     evidence: EvidenceScope | None = None
-    # The dish isn't where the user looked, but is elsewhere in PJ.
-    dish_elsewhere: bool = False
     # What the user asked for (ledger.Need), judged against these records by the answer.
     needs: tuple = ()
+    # The question that ends the answer: a change to the search the graph showed finds what was missing.
+    follow_up: str | None = None
 
 
 FailureReason = Literal["timeout", "model", "search", "unexpected", "stopped"]

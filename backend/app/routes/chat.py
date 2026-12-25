@@ -10,7 +10,7 @@ from time import perf_counter
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -36,6 +36,7 @@ from ..schemas import (
     ChatPreflightRequest,
     ChatPreflightResponse,
     ChatRead,
+    ChatSummary,
     ChatRenameRequest,
     ChatSendRequest,
     ChatSendResponse,
@@ -163,17 +164,16 @@ def get_session_timestamp(chat: ChatHistory) -> datetime:
     return first_message.created_at if first_message else chat.created_at
 
 
+def _summary(chat: ChatHistory, started_at: datetime) -> ChatSummary:
+    return ChatSummary(id=chat.id, title=chat.title, date=format_date(started_at), time=format_time(started_at),
+                       pinned=chat.pinned, createdAt=chat.created_at, updatedAt=chat.updated_at or chat.created_at,
+                       startedAt=started_at)
+
+
 def serialize_chat(chat: ChatHistory) -> ChatRead:
     session_timestamp = get_session_timestamp(chat)
-    updated_at = chat.updated_at or chat.created_at
     return ChatRead(
-        id=chat.id,
-        title=chat.title,
-        date=format_date(session_timestamp),
-        time=format_time(session_timestamp),
-        pinned=chat.pinned,
-        createdAt=chat.created_at,
-        updatedAt=updated_at,
+        **_summary(chat, session_timestamp).model_dump(),
         messages=[
             serialize_message(message)
             for message in get_ordered_messages(chat)
@@ -266,30 +266,23 @@ def list_chat_histories(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> ChatListResponse:
-    session_timestamp = (
-        select(ChatMessage.created_at)
-        .where(ChatMessage.chat_id == ChatHistory.id, ChatMessage.role == "user")
-        .order_by(ChatMessage.created_at.asc())
-        .limit(1)
-        .scalar_subquery()
-    )
-    chats = db.scalars(
-        select(ChatHistory)
+    def first(*conditions):
+        return (select(func.min(ChatMessage.created_at)).where(ChatMessage.chat_id == ChatHistory.id, *conditions)
+                .scalar_subquery())
+
+    first_question = first(ChatMessage.role == "user")
+    started = func.coalesce(first_question, first(), ChatHistory.created_at, type_=ChatHistory.created_at.type)
+    rows = db.execute(
+        select(ChatHistory, started)
         .where(ChatHistory.user_id == user.id)
-        .options(
-            selectinload(ChatHistory.messages).selectinload(ChatMessage.map_snapshot),
-            selectinload(ChatHistory.messages).selectinload(ChatMessage.quick_replies),
-            selectinload(ChatHistory.messages).selectinload(ChatMessage.failure),
-            selectinload(ChatHistory.messages).selectinload(ChatMessage.graph_snapshot),
-            selectinload(ChatHistory.messages).selectinload(ChatMessage.graph_job),
-        )
         .order_by(
             ChatHistory.pinned.desc(),
-            session_timestamp.desc().nullslast(),
+            first_question.desc().nullslast(),
             ChatHistory.created_at.desc(),
+            ChatHistory.id.desc(),
         )
     ).all()
-    return ChatListResponse(chats=[serialize_chat(chat) for chat in chats])
+    return ChatListResponse(chats=[_summary(chat, started_at) for chat, started_at in rows])
 
 
 @router.post("", response_model=ChatRead, status_code=status.HTTP_201_CREATED)

@@ -73,12 +73,8 @@
       "breakdown_values": 3
     },
     "near_misses": {
-      "description": "When a search finds nothing. graded: number limits that show the closest misses, within a share (ratio) or amount (points) of the limit. open_minutes: places opening or closing this close to the time asked. shown: most near misses listed. wider_radius_meters: distances offered when the user's own distance finds nothing. Other requirements are explained, never loosened.",
-      "graded": {
-        "PriceRange.avg_meal_price": {"ratio": 0.5},
-        "Rating.rating_score": {"points": 0.3},
-        "Rating.total_reviews": {"ratio": 0.5}
-      },
+      "description": "When a search finds nothing. graded: number limits whose closest misses are shown instead. open_minutes: places opening or closing this close to the time asked. shown: most near misses listed. wider_radius_meters: distances offered when the user's own distance finds nothing. Other requirements are explained, never loosened.",
+      "graded": ["PriceRange.avg_meal_price", "Rating.rating_score", "Rating.total_reviews"],
       "open_minutes": 60,
       "shown": 3,
       "wider_radius_meters": [1000, 2000, 5000]
@@ -217,7 +213,7 @@
                      "continental", "arab", "arabic", "chinese", "taiwanese", "cantonese"]
     },
     "market_study": {
-      "description": "Where to open an F&B outlet. The model names the concept and goal; the app scores each area on weights (percentages; objectives replace some). Dimensions are normalised across areas, except competition = 1 / (1 + area share / PJ share). density: food-cluster density times the share of places in clusters. residents: residents per restaurant. Missing data is left out, not counted as zero. Areas need min_restaurants unless named. With no competitors, competition is capped at no_competitor_cap (no_competitor_cap_low_competition for a low-competition goal). The score shows only when every area has show_score_min_confidence of its data. A positioning alternative scores at least alternative_min_score_share of the first choice; a lower-competition one has a share at least lower_competition_min_points points lower. Outside food clusters, competitors are same-cuisine places within fallback_competitor_radius_m. not_restaurant_competitors kinds are not a restaurant's rivals unless they are over not_restaurant_competitors_max_share percent of the concept's places. nearby: who each nearby kind brings. Nearby kinds count double when they bring the customers asked for: preference_nearby by the user's preferences, segment_nearby by the customer groups the outlet is for (target_segment values), and those kinds lead the answer's Nearby line. key_facts lead each area's answer, by the user's goal.",
+      "description": "Where to open an F&B outlet. The model names the concept and goal; the app scores each area on weights (percentages; objectives replace some). Dimensions are normalised across areas, except competition = 1 / (1 + area share / PJ share). density: food-cluster density times the share of places in clusters. residents: residents per restaurant. Missing data is left out, not counted as zero. Areas need min_restaurants unless named. With no competitors, competition is capped at no_competitor_cap (no_competitor_cap_low_competition for a low-competition goal). The score shows only when every area has show_score_min_confidence of its data. A positioning alternative scores at least alternative_min_score_share of the first choice; a lower-competition one has a share at least lower_competition_min_points points lower. Outside food clusters, competitors are same-cuisine places within fallback_competitor_radius_m. not_restaurant_competitors kinds are not a restaurant's rivals unless they are over not_restaurant_competitors_max_share percent of the concept's places. nearby: who each nearby kind brings. Nearby kinds count double when they bring the customers asked for: preference_nearby by the user's preferences, segment_nearby by the customer groups the outlet is for (target_segment values), and those kinds lead the answer's Nearby line. When the user names kinds to be near, only areas near one are scored, only those kinds count and their weight is near_weight. key_facts lead each area's answer, by the user's goal.",
       "key_facts": {
         "balanced": ["competition", "demand", "residents", "competitor_price"],
         "exposure": ["demand", "market", "competition", "residents"],
@@ -233,6 +229,7 @@
         "strongest_market": {"competition": 0, "differentiation": 0, "competitor_strength": 50, "density": 15}
       },
       "min_restaurants": 15,
+      "near_weight": 40,
       "no_competitor_cap": 0.7,
       "no_competitor_cap_low_competition": 0.9,
       "rated_minimum_reviews": 50,

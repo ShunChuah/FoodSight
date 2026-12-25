@@ -37,6 +37,8 @@
     "unknown": "Sorry, I didn’t quite get that. Could you try rephrasing it?",
     "answer": "Sorry, something went wrong while I was putting your answer together. Please try again.",
     "no_results": "Sorry, I couldn’t find anything that matches.",
+    "no_results_hint": "Sorry, I couldn’t find anything that matches. You could try a different cuisine, a wider budget or another area.",
+    "unsupported_request": "Sorry, I don’t have that information yet, so I can’t search by it. I can help with cuisines, prices, ratings, opening hours, halal status, and services like delivery or reservations.",
     "unavailable": "Sorry, I can’t look up restaurants right now. Please try again in a moment.",
     "retrieval": "Sorry, I couldn’t get that information just now. Please try again.",
     "validation": "Sorry, I couldn’t run that search. Could you try asking in a different way?",
@@ -56,7 +58,11 @@
   },
   "location": {
     "permission": "I can find {venue} near you if you share your location. Is that okay?",
-    "area_instead": "No problem. Which area in Petaling Jaya should I look in? You can also type any area or landmark."
+    "area_instead": "No problem. Which area in Petaling Jaya should I look in? You can also type any area or landmark.",
+    "you_outside": "Your location is outside {city}, the area I cover.",
+    "you_in_town": "Your location is in {town}, outside {city}, the area I cover.",
+    "closest_shown": "{lead} These are the closest places I know.",
+    "area_outside": "{lead} Which area in {city} should I search instead? You can also type any area or landmark."
   },
   "coverage": {
     "outside_lead": "Sorry, I only know food and drink places in {city} for now, so I can’t look in {place}.",
@@ -106,7 +112,15 @@
     "branches_elsewhere": "I couldn't find {place} in {asked}. {place} has {count} branches in {city}; the closest are in {areas}."
   },
   "follow_up": {
-    "none_of_shown": "None of the places I just showed match that. Ask me to search the whole area for it instead."
+    "none_of_shown": "None of the places I just showed match that. Ask me to search the whole area for it instead.",
+    "limit": "Would you like to see {places}{fit}?",
+    "radius": "Would you like me to look further out, within {distance}{fit}?",
+    "city": "Would you like me to look across Petaling Jaya{fit}?",
+    "city_reply": "Search all of Petaling Jaya",
+    "fit_wish": ", where {count:one place offers|some places offer} {wish}",
+    "fit_meal": ", where {count:one place serves|some places serve} full meals",
+    "fit_more": " for more choices",
+    "only_these": "{count:This is the only match|These are the only matches} in the area you asked about."
   },
   "why_empty": {
     "many": "I found {count} places that match the rest of your search, but none {requirement}{found}.",
@@ -114,8 +128,10 @@
     "shown_many": "None of the {count} places I just showed {requirement}{found}.",
     "shown_one": "The place I just showed {requirement}{found}.",
     "wider": "Would you like me to look across Petaling Jaya for it?",
+    "none_in_area": "Sorry, I couldn’t find anything that matches in that area. Would you like me to look across Petaling Jaya instead?",
+    "no_exact": "I couldn't find an exact match.",
     "near_many": "None of the {count} places that match the rest of your search {requirement}, so {shown:this is the one|these are the ones} closest to it{found}.",
-    "near_one": "The only place that matches the rest of your search {requirement}{found}, but it comes closest.",
+    "near_one": "The only place that matches the rest of your search {requirement}{found}, so here it is as the closest match.",
     "anyway_question": "Would you like to see {places} instead?",
     "anyway_reply": "Show {places}",
     "anyway": {
@@ -159,8 +175,9 @@
     "some_confirmed": "Only {names} clearly offer {dish}, going by their names or reviews; the {others:other is a close match|others are close matches}.",
     "none_in": "I couldn't find a place in {where} that serves {dish}: my data has no menus, and no place's name or reviews there mention it.",
     "none_near": "I couldn't find a place close by that serves {dish}: my data has no menus, and no place's name or reviews nearby mention it.",
-    "none_meeting": "{count:The only place|None of the {count} places} in {where} whose name or reviews mention {dish} {requirement}.",
-    "none_meeting_near": "{count:The only place|None of the {count} places} close by whose name or reviews mention {dish} {requirement}.",
+    "none_meeting": "{count:The only place|None of the {count} places} in {where} whose name or reviews mention {dish} {requirement}{closest}.",
+    "none_meeting_near": "{count:The only place|None of the {count} places} close by whose name or reviews mention {dish} {requirement}{closest}.",
+    "closest": ", so {count:here it is as the closest match|these are the closest matches}",
     "not_open": "{count:is not|is} open at that time",
     "rest_unmet": "{count:does not match|matches} the rest of your search",
     "evidence_named": "{dish}: in its name or description",
@@ -205,10 +222,13 @@
     "list": "My picks",
     "card": "Worth visiting if",
     "compare": "My recommendation",
-    "fillers": ["So", "Overall", "In short", "In summary", "All in all", "Ultimately", "To sum up"]
+    "branch": "{name} in {area}",
+    "fillers":["So", "Overall", "In short", "In summary", "All in all", "Ultimately", "To sum up"]
   },
   "brand": {
     "branches": "{count} branches in {where}",
+    "some_shown": "{place} has {count} branches in {where}; these are {shown} of them.",
+    "rating_range": "Across all of them, ratings run from {low} to {high}.",
     "rating": "{rating}/5 from {reviews} Google reviews across its branches",
     "top_branch_label": "Most-reviewed branch",
     "top_branch": "{area}, {rating}/5 ({reviews} Google reviews)"
@@ -245,6 +265,8 @@
     "decline": "Sorry, I don't recommend pubs, bars or places for drinking alcohol, as drinking isn't good for your health. How about a cafe, a dessert place or a supper spot instead?"
   },
   "analyst": {
+    "where_next": "Which area in PJ suits a new {group} outlet?",
+    "what_next": "What kind of restaurant should I open{where}?",
     "circle": "the {radius} around {place}",
     "circle_empty": "I found no open places within {radius} of {places}. Try a wider distance.",
     "at_a_glance": "Key facts",
@@ -261,6 +283,7 @@
     "rough_average": "No area has {min} {kind} with this figure, so the areas with the most are ranked: treat it as a rough guide.",
     "no_averaged_areas": "No area has enough {kind} with a known {measure} to rank them fairly.",
     "ranked_by_number": "Areas ranked by their number of {group}",
+    "nearby_per_place": "{nearby} for each of its {kind}",
     "group_places": {
       "target_segment": "places for {focus}",
       "hours": "places {focus}",
@@ -332,6 +355,12 @@
     "landscape_stands": "**Verdict for {where}:** {group}, {meaning}.",
     "landscape_between": "**Verdict for {where}:** no clear call, as competition is {compared} and demand is {meaning}.",
     "nearest_outside": "No direct competitor is recorded in {where}, so these are the nearest ones outside it, measured from its centre.",
+    "none_in_area": "The available records show no matching places in that area, so a new outlet there would have no direct competitors yet. Would you like me to look across Petaling Jaya instead?",
+    "no_competitors": "I couldn’t find any direct competitors recorded for that place yet. Ask me about places of the same cuisine or price in its area instead.",
+    "nearby_rivals": "It has no competitors recorded in its food cluster, so these are the nearest places within {radius} that serve the same cuisine.",
+    "no_study_areas": "I couldn’t find enough restaurants in those areas to compare. Try another area, or ask about all of Petaling Jaya.",
+    "no_compare_group": "I couldn’t tell what to compare the areas on. Try, for example, “Which areas have the most places for students?” or “Which areas have the most offices nearby?”",
+    "no_pricing_concept": "I couldn’t tell which kind of place to price. Tell me the concept, for example “How should I price a Japanese restaurant in SS 2?”",
     "not_meal_competitors": "I counted restaurants only, leaving out {names}.",
     "unrated": "No rating yet: {names}.",
     "themes": "What reviewers mention",
@@ -482,6 +511,7 @@
     "hotspots": "Food hotspots are groups of places packed close together, found with the DBSCAN clustering method.",
     "study_scope": "Scored {count} {count:area|areas} on data from the knowledge graph. {count:Its figures are compared with PJ overall.|Competition is compared with PJ overall; the other figures are compared across these areas.}",
     "study_weights": "The score weighs {weights}.",
+    "study_near": "Only areas with {kinds} nearby were scored.",
     "study_competitors": "Direct competitors are open places serving the same concept; {count} {count:was|were} found across PJ.",
     "reviews": "Read the {count} {count:review|reviews} the search returned and grouped what {count:it mentions|they mention} into themes; each theme counts the reviews that mention it.",
     "competitors": "{count:Listed the only place that serves|Listed the {count} places that serve} the concept, with {count:its|their} rating, Google reviews and price.",
@@ -498,6 +528,7 @@
     },
     "compare_share": "the share of their places matching {focus}",
     "compare_number": "the number of their places matching {focus}",
+    "compare_count": "their number of open {kind}",
     "compare_figure": "Ranked the {sized} by the {measure} of those places, {order} first.",
     "thin_prices": "Only {count} of these {many} have a listed price, too few for a firm price point, so treat it as a rough guide."
   }

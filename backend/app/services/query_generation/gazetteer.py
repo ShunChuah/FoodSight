@@ -121,7 +121,8 @@ def _towns(bounds: dict) -> list[tuple[str, bool, list]]:
 # "SS 17": Subang Jaya; "" for a town itself ("Puchong", "Rawang" station) or a name that says its town.
 def _town(place: "Place", bounds: dict) -> str:
     towns = _towns(bounds)
-    if place.kind in _settings()["town_kinds"] or words(place.name) in _TOWNS["names"]:
+    named = words(place.name)
+    if place.kind in _settings()["town_kinds"] or named and named in _TOWNS["names"]:
         return ""
     holding = [(name, named) for name, named, rings in towns if _inside(place.longitude, place.latitude, rings)]
     name = next((name for name, named in holding if named), holding[0][0] if holding else "")
@@ -279,6 +280,10 @@ def _placed(row: dict) -> Place:
                      key=lambda item: _km(lon, lat, item[1]))
     nearby = tuple(dict.fromkeys(short_area(name) for name, _ in closest))[:_settings()["nearby_areas"]]
     return replace(place, inside=False, nearby=nearby, town=_town(place, bounds))
+
+
+def located(latitude: float, longitude: float) -> Place:
+    return _placed({"name": "", "lat": latitude, "lon": longitude})
 
 
 def _metres(first: Place, second: Place) -> float:

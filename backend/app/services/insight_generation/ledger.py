@@ -39,10 +39,10 @@ def own_price(parameters: dict[str, Any]) -> bool:
 
 
 # search: a search for places (not a business question), where a budget wish can be checked.
-def asked(question: str, plan: QueryPlan, search: bool = True) -> tuple[Need, ...]:
+def asked(question: str, plan: QueryPlan, search: bool = True, earlier: str = "") -> tuple[Need, ...]:
     intent = plan.intent or {}
     needs: list[Need] = []
-    dish = asked_dish(question, plan.parameters, intent.get("places"), intent.get("dish_spellings"))
+    dish = asked_dish(question, plan.parameters, intent.get("places"), intent.get("dish_spellings"), earlier)
     if dish:
         needs.append(dish_need(dish))
     labels, day = wording("wishes")["labels"], asked_day(intent)
@@ -152,16 +152,14 @@ def unmet_by_all(rows: list[dict[str, Any]], needs: tuple[Need, ...], kind: str 
 
 
 # One sentence per need, in a fixed order (the dish, the wishes, the budget, what isn't recorded); the only question,
-# the offer to look across PJ, comes last.
-def opening(needs: tuple[Need, ...], rows: list[dict[str, Any]], wider: bool = False,
-            dish_elsewhere: bool = False) -> str | None:
-    said, question = [], None
+# a checked change to the search (follow_up), comes last.
+def opening(needs: tuple[Need, ...], rows: list[dict[str, Any]], follow_up: str | None = None) -> str | None:
+    said = []
     named = [row for row in rows if row.get("restaurant_name")]
     for need in [need for need in needs if need.kind == "dish"]:
         confirmed = [row["restaurant_name"] for row in named if judge(row, need)]
         if not confirmed:
             said.append(response("dish.unconfirmed", dish=need.label, count=len(rows)))
-            question = response("wishes.wider", wish=need.label) if dish_elsewhere else None
         elif len(confirmed) < len(rows):
             said.append(response("dish.some_confirmed" if len(confirmed) > 1 else "dish.one_confirmed",
                                  names=_join(confirmed, "and"), dish=need.label, others=len(rows) - len(confirmed)))
@@ -169,21 +167,25 @@ def opening(needs: tuple[Need, ...], rows: list[dict[str, Any]], wider: bool = F
     nowhere = [need.label for need in unmet_by_all(named, tuple(wishes))]
     if nowhere:
         said.append(response("wishes.none", wish=" or ".join(nowhere), count=len(rows)))
-        question = question or (response("wishes.wider", wish=" or ".join(nowhere)) if wider else None)
+    split: dict[tuple, list[str]] = {}
     for need in wishes:
-        fitting = [row["restaurant_name"] for row in named if judge(row, need)]
-        missing = [row["restaurant_name"] for row in named if not judge(row, need)]
-        if fitting and missing and len(fitting) > len(missing):
-            said.append(response("wishes.most", names=_join(missing, "and"), wish=need.label, others=len(missing)))
-        elif fitting and missing:
-            said.append(response("wishes.some", names=_join(fitting, "and"), count=len(fitting), wish=need.label,
+        fitting = tuple(row["restaurant_name"] for row in named if judge(row, need))
+        missing = tuple(row["restaurant_name"] for row in named if not judge(row, need))
+        if fitting and missing:
+            split.setdefault((fitting, missing), []).append(need.label)
+    for (fitting, missing), labels in split.items():
+        wish = _join(labels, "and")
+        if len(fitting) > len(missing):
+            said.append(response("wishes.most", names=_join(missing, "and"), wish=wish, others=len(missing)))
+        else:
+            said.append(response("wishes.some", names=_join(fitting, "and"), count=len(fitting), wish=wish,
                                  others=len(missing)))
     # The budget tier ends where the next one starts (categories.json).
     for need in unmet_by_all(rows, needs, "budget"):
         said.append(response("asked.budget_none", ceiling=money_label(list(price_tiers().values())[1], "MYR")))
     for need in [need for need in needs if need.kind == "not_recorded"]:
         said.append(response("not_recorded.note", things=need.label, count=need.count))
-    return " ".join([*said, *([question] if question else [])]) or None
+    return " ".join([*said, *([follow_up] if follow_up else [])]) or None
 
 
 def _join(names: list[str], word: str) -> str:

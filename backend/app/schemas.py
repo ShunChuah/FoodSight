@@ -91,7 +91,7 @@ class ChatMessageRead(BaseModel):
     createdAt: datetime
 
 
-class ChatRead(BaseModel):
+class ChatSummary(BaseModel):
     id: int
     title: str
     date: str
@@ -99,11 +99,15 @@ class ChatRead(BaseModel):
     pinned: bool
     createdAt: datetime
     updatedAt: datetime
+    startedAt: datetime
+
+
+class ChatRead(ChatSummary):
     messages: list[ChatMessageRead] = Field(default_factory=list)
 
 
 class ChatListResponse(BaseModel):
-    chats: list[ChatRead]
+    chats: list[ChatSummary]
 
 
 class ChatSendResponse(BaseModel):
