@@ -4,6 +4,7 @@ import ChatInput from "./ChatInput";
 import AIResponseCard from "./AIResponseCard";
 import ProcessingSteps from "./ProcessingSteps";
 import FailureCard from "./FailureCard";
+import ChatSkeleton from "./ChatSkeleton";
 import ErrorBoundary from "../ErrorBoundary";
 import UserQuestionBubble from "./UserQuestionBubble";
 import AIExplanationPanel from "../explanation/AIExplanationPanel";
@@ -33,6 +34,9 @@ function ChatArea({
   isStopping = false,
   retryingMessageId = null,
   onRetryQuery,
+  chatLoading = false,
+  chatLoadFailed = false,
+  onRetryChat,
 }) {
   const hasPendingQuery = Boolean(pendingQuery.trim());
   const messages = withoutRetried(selectedChat?.messages ?? [], retryingMessageId);
@@ -43,8 +47,9 @@ function ChatArea({
   );
   // A message that could not be sent at all: its question and why, with Try again.
   const [failedSend, setFailedSend] = useState(null);
+  const opening = chatLoading || chatLoadFailed;
   const showWelcome =
-    !hasPendingQuery && !failedSend && (!selectedChat || messages.length === 0);
+    !opening && !hasPendingQuery && !failedSend && (!selectedChat || messages.length === 0);
   const resultRef = useRef(null);
   const [role, setRole] = useState("diner");
   const [explanationMessageId, setExplanationMessageId] = useState(null);
@@ -186,6 +191,10 @@ function ChatArea({
           <WelcomeScreen darkMode={darkMode} role={role} onRoleChange={setRole} />
         ) : (
           <div className="chat-result-area" ref={resultRef}>
+            {chatLoading && <ChatSkeleton />}
+            {chatLoadFailed && (
+              <FailureCard message="This chat couldn't be loaded." onRetry={onRetryChat} />
+            )}
             {messages.map((message, index) => {
               const replies = message.type === "user" ? null : repliesFor(messages, index, pendingQuery);
               if (message.type === "assistant" && message.failure) {
@@ -248,7 +257,7 @@ function ChatArea({
           quickReplies={showWelcome ? [] : openReplies(messages, pendingQuery)}
           showSuggestions={showWelcome}
           role={role}
-          disabled={isSending || hasPendingQuery}
+          disabled={isSending || hasPendingQuery || opening}
         />
       </section>
 

@@ -17,6 +17,7 @@ import {
   deleteChatHistory,
   stopChatTurn,
   fetchChatHistories,
+  fetchChatHistory,
   fetchGraphEvidence,
   preflightChatMessage,
   renameChatHistory,
@@ -62,6 +63,8 @@ function DashboardPage() {
   const [businessKey, setBusinessKey] = useState(0);
   const [chats, setChats] = useState([]);
   const [isLoadingChats, setIsLoadingChats] = useState(true);
+  const [openFailedId, setOpenFailedId] = useState(null);
+  const [openAttempt, setOpenAttempt] = useState(0);
   const [selectedChatId, setSelectedChatId] = useState(null);
   const [isSending, setIsSending] = useState(false);
   const [pendingQuery, setPendingQuery] = useState("");
@@ -85,8 +88,27 @@ function DashboardPage() {
       (message) => message.type === "user",
     );
 
-    return new Date(firstUserMessage?.createdAt ?? chat.createdAt).getTime();
+    return new Date(firstUserMessage?.createdAt ?? chat.startedAt ?? chat.createdAt).getTime();
   };
+
+  const withMessages = useCallback((loaded) => {
+    setChats((previous) => previous.map((chat) => (chat.id === loaded.id && !chat.messages ? { ...chat, ...loaded } : chat)));
+  }, []);
+
+  const selectedChat = chats.find((chat) => chat.id === selectedChatId) ?? null;
+  const needsMessages = selectedChat !== null && !selectedChat.messages;
+  useEffect(() => {
+    if (!needsMessages) return undefined;
+    let ignore = false;
+    fetchChatHistory(selectedChatId).then(
+      (loaded) => { if (!ignore) withMessages(loaded); },
+      (error) => {
+        console.error("Failed to load the chat", error);
+        if (!ignore) setOpenFailedId(selectedChatId);
+      },
+    );
+    return () => { ignore = true; };
+  }, [needsMessages, selectedChatId, openAttempt, withMessages]);
 
   const replaceChat = (savedChat) => {
     setChats((prevChats) => {
@@ -111,6 +133,7 @@ function DashboardPage() {
         if (!ignore) {
           setChats(savedChats);
           setChatLoadFailed(false);
+          if (savedChats[0]) fetchChatHistory(savedChats[0].id).then(withMessages, () => {});
         }
       } catch (error) {
         console.error("Failed to load chat histories", error);
@@ -128,7 +151,7 @@ function DashboardPage() {
     return () => {
       ignore = true;
     };
-  }, [chatLoadAttempt]);
+  }, [chatLoadAttempt, withMessages]);
 
   const handleRetryChatLoad = () => {
     setChatLoadFailed(false);
@@ -328,6 +351,7 @@ function DashboardPage() {
   };
 
   const handleSelectChat = (chatId) => {
+    setOpenFailedId(null);
     setSelectedChatId(chatId);
     setMainView("chat");
   };
@@ -387,7 +411,6 @@ function DashboardPage() {
     if (failedIds.length) throw new Error(`Failed to delete ${failedIds.length} chats.`);
   };
 
-  const selectedChat = chats.find((chat) => chat.id === selectedChatId);
   const selectedOwnsPendingRequest =
     pendingChatId === null
       ? selectedChatId === null && Boolean(pendingQuery.trim())
@@ -473,6 +496,9 @@ function DashboardPage() {
           isStopping={isStopping}
           retryingMessageId={retryingMessageId}
           onRetryQuery={handleRetryQuery}
+          chatLoading={needsMessages && openFailedId !== selectedChatId}
+          chatLoadFailed={needsMessages && openFailedId === selectedChatId}
+          onRetryChat={() => { setOpenFailedId(null); setOpenAttempt((attempt) => attempt + 1); }}
         />
       )}
 
