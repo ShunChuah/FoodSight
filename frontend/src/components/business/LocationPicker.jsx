@@ -360,7 +360,7 @@ function LocationPicker({ id, value, onChange, darkMode = false, error, pinned =
       ) : (
         <>
           <span className={`business-map-pin${moving ? " is-moving" : ""}`} aria-hidden="true">
-            <svg viewBox="0 0 28 36" width="34" height="44">
+            <svg viewBox="0 0 28 36" style={{ width: "calc(34 * var(--px))", height: "calc(44 * var(--px))" }}>
               <path d="M14 35s12-11.3 12-21A12 12 0 0 0 2 14c0 9.7 12 21 12 21Z" fill="#ff6129" stroke="#ffffff" strokeWidth="2" />
               <circle cx="14" cy="14" r="5" fill="#ffffff" />
             </svg>
@@ -463,7 +463,7 @@ export function LocationPreview({ location, darkMode = false, className = "" }) 
       ) : (
         <>
           <span className="business-map-pin" aria-hidden="true">
-            <svg viewBox="0 0 28 36" width="34" height="44">
+            <svg viewBox="0 0 28 36" style={{ width: "calc(34 * var(--px))", height: "calc(44 * var(--px))" }}>
               <path d="M14 35s12-11.3 12-21A12 12 0 0 0 2 14c0 9.7 12 21 12 21Z" fill="#ff6129" stroke="#ffffff" strokeWidth="2" />
               <circle cx="14" cy="14" r="5" fill="#ffffff" />
             </svg>

@@ -6,7 +6,7 @@ function FailureCard({ message, onRetry, retryDisabled = false }) {
   return (
     <div className="ai-response-card failure-card" role="alert">
       <div className="failure-message">
-        <TriangleAlert className="failure-icon" size={18} strokeWidth={2.2} aria-hidden="true" />
+        <TriangleAlert className="failure-icon" style={{ "--icon": 18 }} strokeWidth={2.2} aria-hidden="true" />
         <p className="ai-response-summary">{message}</p>
       </div>
       {onRetry && (

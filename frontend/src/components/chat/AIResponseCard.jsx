@@ -128,7 +128,7 @@ function AIResponseCard({
                 aria-pressed={selectedReply ? chosen : undefined}
                 onClick={() => onQuickReply && onQuickReply(reply)}
               >
-                {chosen && <Check size={14} strokeWidth={2.5} aria-hidden="true" />}
+                {chosen && <Check style={{ "--icon": 14 }} strokeWidth={2.5} aria-hidden="true" />}
                 {reply}
               </button>
             );

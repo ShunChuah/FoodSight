@@ -18,7 +18,7 @@
   --color-gray-500: #71717a;
 }
 
-/* The whole layout scales with the window width, as on the design screen, but never below 90% so text stays readable.
+/* The whole layout scales with the window width, so every screen keeps the design screen's proportions.
    --design-width is that screen's innerWidth; --px is one design pixel, and every size is a multiple of it or of rem. */
 @property --px {
   syntax: "<length>";
@@ -28,9 +28,16 @@
 
 :root {
   --design-width: 1536;
-  --px: clamp(0.9px, 100vw / var(--design-width), 1.6px);
+  --px: max(0.6px, 100vw / var(--design-width));
 }
 
 html {
   font-size: calc(14.87 * var(--px));
+}
+
+@layer base {
+  svg.lucide {
+    width: calc(var(--icon, 24) * var(--px));
+    height: calc(var(--icon, 24) * var(--px));
+  }
 }
