@@ -222,6 +222,15 @@ function KnowledgeGraphEvidence({ graphData, darkMode = false }) {
     if (status === "ready") cyRef.current?.style(graphStyle(darkMode, fontFamilyRef.current));
   }, [darkMode, status]);
 
+  // Dragging the panel wider or narrower resizes the graph's box, which Cytoscape does not notice by itself.
+  useEffect(() => {
+    const container = containerRef.current;
+    if (status !== "ready" || !container) return undefined;
+    const observer = new ResizeObserver(() => cyRef.current?.resize());
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [status]);
+
   useEffect(() => {
     const cy = cyRef.current;
     if (status !== "ready" || !cy) return;
