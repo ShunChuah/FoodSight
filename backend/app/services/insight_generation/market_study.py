@@ -203,13 +203,15 @@ def _benchmark(rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def _weights(objective: str, price_position: str, target_price: float | None) -> dict[str, float]:
+def _weights(objective: str, price_position: str, target_price: float | None, near: bool = False) -> dict[str, float]:
     values = settings()
     weights = {name: 0.0 for name in DIMENSIONS}
     weights.update(values["weights"])
     weights.update(values["objectives"].get(objective, {}))
     if price_position in ("none", "mid") and target_price is None:
         weights["price"] = 0.0  # no price aim: nothing to judge prices against
+    if near:
+        weights["generators"] = values["near_weight"]
     return weights
 
 
@@ -217,7 +219,7 @@ def _weights(objective: str, price_position: str, target_price: float | None) ->
 def _dimensions(areas: list[dict[str, Any]], price_position: str, target_price: float | None,
                 boosted: set[str], objective: str = "balanced",
                 ratings: tuple[float, float] | None = None,
-                pj_share: float | None = None) -> list[dict[str, float | None]]:
+                pj_share: float | None = None, near: set[str] | None = None) -> list[dict[str, float | None]]:
     values = settings()
     reviews = _scaled([_log(area["reviews"]) for area in areas])
     size = _scaled([float(area["restaurants"]) for area in areas])
@@ -231,7 +233,8 @@ def _dimensions(areas: list[dict[str, Any]], price_position: str, target_price: 
     share = [None if (value := _number(area["competitor_share"])) is None or not pj_share
              else 1 - 1 / (1 + value / pj_share) for area in areas]
     nearby = _scaled([_log(sum(values["nearby"][kind]["weight"] * (2 if kind in boosted else 1) * count
-                                for kind, count in area["nearby_places"].items() if kind in values["nearby"]))
+                                for kind, count in area["nearby_places"].items()
+                                if kind in values["nearby"] and (not near or kind in near)))
                       if area["nearby_places"] else None for area in areas])
     # People living there per place to eat: more locals each place can serve.
     residents = _scaled([_log(_number(area.get("residents_per_restaurant"))) for area in areas])
@@ -429,6 +432,11 @@ def study(competitor_ids: list[Any], intent: dict[str, Any], question: str,
                        timeout_seconds=timeout_seconds, purpose="nearby places")
     around = ({row["area_name"]: dict(row.get("nearby") or []) for row in nearby.records}
               if nearby.status == "success" else {})
+    # The kinds of place the user wants to be near ("close to universities"): areas near none of them are left out.
+    near = [kind for kind in intent.get("focus") or [] if kind in values["nearby"]]
+    if near and not named:
+        eligible = [row for row in eligible if any((around.get(row["area_name"]) or {}).get(kind) for kind in near)] \
+            or eligible
     price_position = intent.get("price_position") if intent.get("price_position") in PRICE_POSITIONS else "none"
     tiers = tuple(policy("recommendation")["price_positions"].get(price_position, []))
     areas = [_area(row, around.get(row["area_name"]), tiers) for row in eligible]
@@ -441,13 +449,13 @@ def study(competitor_ids: list[Any], intent: dict[str, Any], question: str,
     objective = intent.get("objective") if intent.get("objective") in OBJECTIVES else "balanced"
     target_price = float(intent["target_price"]) if isinstance(intent.get("target_price"), (int, float))         and intent["target_price"] > 0 else None
     boosted = list(dict.fromkeys(
-        [kind for name in intent.get("customer_focus") or [] for kind in values["segment_nearby"].get(name, [])]
+        near + [kind for name in intent.get("customer_focus") or [] for kind in values["segment_nearby"].get(name, [])]
         + [kind for name in intent.get("preferences") or [] for kind in values["preference_nearby"].get(name, [])]))
-    weights = _weights(objective, price_position, target_price)
+    weights = _weights(objective, price_position, target_price, bool(near))
     ratings = rating_range(values["rated_minimum_reviews"], timeout_seconds=timeout_seconds)
     pj = _benchmark(rows)
     for area, dimensions in zip(areas, _dimensions(areas, price_position, target_price, set(boosted), objective, ratings,
-                                                   pj["competitor_share"])):
+                                                   pj["competitor_share"], set(near))):
         area["dimensions"] = {name: round(value, 3) for name, value in dimensions.items() if value is not None}
         area["score"] = _score(dimensions, weights)
     order = sorted(areas, key=lambda area: (-area["score"], area["area_name"]))
@@ -459,6 +467,6 @@ def study(competitor_ids: list[Any], intent: dict[str, Any], question: str,
     picked = [{**area, "role": role, "show_score": show, "pj": pj, "objective": objective, "weights": weights,
                "areas_scored": len(eligible), **({"around_m": radius_m} if circles else {}),
                "price_position": price_position, "target_price": target_price, "customer_focus": focus,
-               "customer_kinds": boosted}
+               "customer_kinds": boosted, "near_kinds": near}
               for area, role in chosen]
     return picked, [place for area in picked for place in area["main_competitors"]]

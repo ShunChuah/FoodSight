@@ -39,10 +39,10 @@ def own_price(parameters: dict[str, Any]) -> bool:
 
 
 # search: a search for places (not a business question), where a budget wish can be checked.
-def asked(question: str, plan: QueryPlan, search: bool = True) -> tuple[Need, ...]:
+def asked(question: str, plan: QueryPlan, search: bool = True, earlier: str = "") -> tuple[Need, ...]:
     intent = plan.intent or {}
     needs: list[Need] = []
-    dish = asked_dish(question, plan.parameters, intent.get("places"), intent.get("dish_spellings"))
+    dish = asked_dish(question, plan.parameters, intent.get("places"), intent.get("dish_spellings"), earlier)
     if dish:
         needs.append(dish_need(dish))
     labels, day = wording("wishes")["labels"], asked_day(intent)

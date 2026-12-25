@@ -508,8 +508,10 @@ def pricing_points(rows: list[dict[str, Any]]) -> list[str]:
     best = first.get("best_rated" if not prefix else "pj_best_rated")
     if best and spread:
         facts.append(("Best rated", _place_text(best)))
-    if local and first.get("area_average_price") is not None and not first.get("every_place"):
-        facts.append(("All places here", response("analyst.area_average", price=_money(first["area_average_price"]))))
+    if (local or not first.get("area_name")) and first.get("area_average_price") is not None \
+            and not first.get("every_place"):
+        facts.append(("All places here" if local else "All places in PJ",
+                      response("analyst.area_average", price=_money(first["area_average_price"]))))
     return _facts(facts)
 
 
@@ -593,7 +595,9 @@ def _focus_text(rows: list[dict[str, Any]]) -> str:
     if first["mix_by"] == "residents":
         return response("analyst.residents_focus")
     if first["mix_by"] == "nearby":
-        return " and ".join(NEARBY_NAMES.get(kind, kind).lower() for kind in first["focus"]) + " nearby"
+        nearby = " and ".join(NEARBY_NAMES.get(kind, kind).lower() for kind in first["focus"]) + " nearby"
+        return response("analyst.nearby_per_place", nearby=nearby, kind=_kind_plural(rows)) \
+            if first.get("ranked_by") == "per_place" else nearby
     if not first["focus"]:
         return _kind_plural(rows)
     return _group_places(first) + _among(rows)
@@ -644,15 +648,17 @@ def _compare_table(rows: list[dict[str, Any]]) -> list[str]:
             return area_title(row["group"])
         return f"**{area_title(row['group'])}**" + (f" (ranked {row['rank']})" if row["rank"] != position else "")
 
+    focused = bool(rows[0]["focus"])
     if _area_figure(rows):
-        focused = bool(rows[0]["focus"])
         return _table(["Area", "Restaurants", *([matched] if focused else []), "Average meal price", "Average rating"],
                       [False, True, *([True] if focused else []), True, True],
                       [[name(row, position), str(row["restaurants"]), *([str(row["places"])] if focused else []),
                         _money(row.get("average_price")) or "–", _rating(row.get("average_rating"))]
                        for position, row in enumerate(rows, 1)])
-    return _table(["Area", "Restaurants", matched, "Share", "Average rating"], [False, True, True, True, True],
-                  [[name(row, position), str(row["restaurants"]), str(row["places"]), _pct(row["share_pct"]),
+    return _table(["Area", "Restaurants", *([matched, "Share"] if focused else []), "Average rating"],
+                  [False, True, *([True, True] if focused else []), True],
+                  [[name(row, position), str(row["restaurants"]),
+                    *([str(row["places"]), _pct(row["share_pct"])] if focused else []),
                     _rating(row.get("average_rating"))] for position, row in enumerate(rows, 1)])
 
 
@@ -848,7 +854,8 @@ def _evidence(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
              "rated_places": f"places here rated from {policy('market_mix')['rated_minimum_reviews']}+ reviews",
              "residents": "estimated residents", "residents_per_restaurant": "estimated residents per restaurant",
              "all_median_reviews": "Google reviews of a typical place of any kind",
-             "restaurants": f"{_narrowed(rows) or 'restaurants'} in this area"}
+             "restaurants": f"{_narrowed(rows) or 'restaurants'} in this area",
+             "per_place": f"nearby places for each of its {_kind_plural(rows)}"}
     if rows[0]["analysis"] == "compare_areas":
         plain["places"] = "nearby places around its restaurants" if rows[0].get("mix_by") == "nearby" \
             else "matching places in this area"

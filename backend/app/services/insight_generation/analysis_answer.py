@@ -52,8 +52,8 @@ NOT_A_COUNT = re.compile(r"pct|share|rating|price|spend|avg|average|per_|ratio|r
 def _analysis(user_query: str, rows: list[dict[str, Any]], note: str | None, conversation_context: str,
               deadline: float | None, kind: str, on_answer: Callable[[str], None] | None = None,
               business: bool = True, counted: str = "", places: tuple[str, ...] = ()) -> AnswerResult:
-    # A diner's count gets the figures, not business advice.
-    diner = not business and kind == "groups"
+    # A diner's count or review summary gets the figures, not business advice.
+    diner = not business and kind in ("groups", "reviews")
     place = reviewed_place(rows, deadline) if kind == "reviews" else None
     fallback = render_area_analysis(rows) if kind == "areas" else render_analysis(rows, kind, question=user_query,
                                                                                     diner=diner, place=place)
@@ -319,12 +319,15 @@ def _names(value: Any) -> bool:
                                       and all(isinstance(item, str) for item in value))
 
 
-# The row label is the first text column wherever it sits, and may be a list of names ("PJU 3, PJU 5").
+# The row label is the first text column that tells the rows apart, and may be a list of names ("PJU 3, PJU 5").
 def _group_table(rows: list[dict[str, Any]]) -> list[str] | None:
     columns = [key for key in rows[0] if not _hidden(key)
                and (not isinstance(rows[0].get(key), (dict, list)) or _names(rows[0].get(key)))]
-    label = next((key for key in columns if _names(rows[0].get(key))), None)
-    metrics = [key for key in columns if key != label and not isinstance(rows[0].get(key), list)]
+    named = [key for key in columns if _names(rows[0].get(key))]
+    # A name every row shares (all "SS 2") does not tell the rows apart, so the next one labels them.
+    label = next((key for key in named if len({str(row.get(key)) for row in rows}) > 1), named[0] if named else None)
+    shared = set(named[:named.index(label)]) if label else set()
+    metrics = [key for key in columns if key != label and key not in shared and not isinstance(rows[0].get(key), list)]
     if not label or not metrics:
         return None
     rows = [row for row in rows if row.get(label) not in (None, "", [])] or rows

@@ -50,7 +50,7 @@ MARKET_ANALYSES = ("mix", "what_to_open", "pricing", "compare_areas", "density")
 # What a mix splits places by: a categories.json column each.
 MIX_BY = ("type", "cuisine", "business_style", "price_tier", "halal", "target_segment", "service_style", "ambiance",
           "facility", "hours", "nearby", "residents")
-AREAS_BY = ("share", "number", "lowest_price", "highest_price", "highest_rating")
+AREAS_BY = ("share", "number", "lowest_price", "highest_price", "highest_rating", "per_place")
 AREA_FIGURES = ("lowest_price", "highest_price", "highest_rating")
 # The intent used when a reply has none.
 INTENT_DEFAULTS = {"category": "none", "preferences": [], "budget": False, "location_study": False, "areas": [],
@@ -85,7 +85,7 @@ INTENT_SCHEMA = {
                                        "mean it: " + "; ".join(f"{name} ({', '.join(entry['terms'])})" for name, entry
                                                                in RECOMMENDATION["preferences"].items())
                                        + ". Something not in the list (supper, a snack) is never mapped to the "
-                                       "nearest one."},
+                                       "nearest one, and a meal eaten elsewhere (\"dessert after dinner\") is none."},
         "budget": {"type": "boolean"},
         "areas": {"type": "array", "items": {"type": "string"},
                   "description": "Every area, section or neighbourhood the user names, as written (\"SS2\", "
@@ -123,6 +123,8 @@ INTENT_SCHEMA = {
             "For compare_areas, how areas are ranked: number when the user asks which areas have the most of a "
             "group or to rank them by how many they have; lowest_price, highest_price or highest_rating by the "
             "average meal price or rating of the group's places (focus [] for all places: \"cheapest area to eat\"); "
+            "per_place, with mix_by nearby, for many of a nearby kind but few places (\"lots of offices nearby but few "
+            "places to eat\", \"near malls but few cafes\"); "
             "share when they ask for the highest share, proportion or concentration, or say neither.")},
         "analysis": {"type": "string", "enum": list(ANALYSES), "description": (
             "One choice by what the answer is. where_to_open: an area (where to open, which area suits a concept or has "
@@ -151,7 +153,8 @@ INTENT_SCHEMA = {
             "living there per restaurant).")},
         "focus": {"type": "array", "items": {"type": "string"}, "description": (
             "For mix and compare_areas, the mix_by values the user asks about, lowercase (students; office, "
-            "university; delivery; cafe); [] when they ask for the whole split. A cuisine that only narrows the "
+            "university; delivery; cafe); [] when they ask for the whole split. For where_to_open, the nearby kinds "
+            "the area must be near (\"close to universities\" = [\"university\"]). A cuisine that only narrows the "
             "places goes in cuisines (\"most halal Chinese places\": focus [\"halal\"]).")},
         "cuisines": {"type": "array", "items": {"type": "string"}, "description": (
             "Cuisines (cuisine.name values) an analysis is narrowed to, split by another mix_by: \"price mix of "
@@ -277,7 +280,8 @@ OUTPUT_RULES = """# Writing the Cypher
 - A dish (roti canai, char kuey teow): menus are not recorded. Match the cuisine whose Covers list names it or the
   restaurant name: WHERE EXISTS {{ MATCH (r)-[:SERVES]->(:Cuisine {{name: 'Indian Muslim'}}) }} OR
   toLower(r.name) CONTAINS $dish. A taste (spicy) is the cuisines known for it, with no $dish. A concept that is two
-  cuisines (Korean BBQ = Korean and Hot Pot & BBQ) needs one EXISTS per cuisine; IN [...] means any one of them.
+  cuisines (Korean BBQ = Korean and Hot Pot & BBQ) needs one EXISTS per cuisine joined by AND; IN [...] or OR means
+  any one of them.
 - Meanings: popular or famous = most reviews. Hidden gems = rating_score of at least 4.5 with 20 to 300 reviews.
   Competition in an area or cuisine = places of the same kind there; COMPETES_WITH only when the user names one
   restaurant.
@@ -923,18 +927,18 @@ def _radius_parameters(cypher: str) -> list[str]:
     return re.findall(rf"distance\w*(?:\.\w+)?\s*(?:{nested})?\s*<=?\s*\$(\w+)", cypher, flags=re.IGNORECASE)
 
 
-def _user_turns(conversation_context: str) -> list[str]:
+def user_turns(conversation_context: str) -> list[str]:
     return re.findall(r"^User:\s*(.+)$", conversation_context or "", flags=re.MULTILINE)
 
 
 def _earlier_radii(conversation_context: str) -> set[int]:
-    return {radius for turn in _user_turns(conversation_context)
+    return {radius for turn in user_turns(conversation_context)
             if (radius := explicit_radius_meters(turn)) is not None}
 
 
 def _default_radius(question: str, conversation_context: str) -> int:
     general = policy("proximity")["default_radius_meters"]
-    for turn in [question, *reversed(_user_turns(conversation_context))]:
+    for turn in [question, *reversed(user_turns(conversation_context))]:
         radius = default_radius(turn)
         if radius is not None and radius != general:
             return radius
@@ -1112,6 +1116,10 @@ def normalised_intent(intent: dict[str, Any] | None, business: bool = True) -> d
     if intent.get("location_study") is True and intent["analysis"] == "none":
         intent["analysis"] = "where_to_open"
     intent["location_study"] = intent["analysis"] == "where_to_open"
+    # A location study's focus is the kinds of place it must be near.
+    if intent["location_study"]:
+        kinds = load_vocabulary()["columns"]["nearby_place.kind"]["values"]
+        intent["focus"] = [kind for kind in kinds if kind in {value.removesuffix("s") for value in intent["focus"]}]
     price = intent.get("target_price")
     intent["target_price"] = float(price) if isinstance(price, (int, float)) and not isinstance(price, bool) and price > 0 else 0
     return intent

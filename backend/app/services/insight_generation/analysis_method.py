@@ -47,8 +47,9 @@ def market_method(rows: list[dict[str, Any]]) -> list[str]:
         lines.append(response("method.compare_figure", sized=area_figure_sized(rows), measure=figure["measure"],
                               order=figure["order"]))
     elif kind == "compare_areas":
-        lines.append(response("method.compare_all" if first.get("by_number") else "method.compare", min=minimum,
-                              kind=sized_kind(rows), focus=_compare_focus(rows, _focus_text)))
+        lines.append(response("method.compare_all" if first.get("by_number") else "method.compare",
+                              min=first.get("min_restaurants", minimum), kind=sized_kind(rows),
+                              focus=_compare_focus(rows, _focus_text)))
     elif kind == "pricing":
         every = first.get("every_place")
         if first.get("competitors_here") and area:
@@ -98,6 +99,8 @@ def market_method(rows: list[dict[str, Any]]) -> list[str]:
 def _compare_focus(rows: list[dict[str, Any]], focus_text) -> str:
     if rows[0]["mix_by"] in ("nearby", "residents"):
         return focus_text(rows)
+    if not rows[0]["focus"]:
+        return response("method.compare_count", kind=focus_text(rows))
     return response("method.compare_number" if rows[0].get("by_number") else "method.compare_share",
                     focus=" or ".join(rows[0]["focus"]))
 
@@ -108,10 +111,17 @@ def study_method(rows: list[dict[str, Any]]) -> list[str]:
     scored = {name for row in rows for name in row.get("dimensions") or {}}
     weights = {name: weight for name, weight in (first.get("weights") or {}).items()
                if weight and (name in scored or not scored)}
-    total, names = sum(weights.values()), wording("method")["study_dimensions"]
+    from .mix_answer import NEARBY_NAMES
+
+    total, names = sum(weights.values()), dict(wording("method")["study_dimensions"])
+    near = " and ".join(NEARBY_NAMES.get(kind, kind).lower() for kind in first.get("near_kinds") or [])
+    if near:
+        names["generators"] = f"nearby {near}"
     parts = [f"{names.get(name, name)} {round(100 * weight / total)}%"
              for name, weight in sorted(weights.items(), key=lambda item: -item[1])]
     lines = [response("method.study_scope", count=first.get("areas_scored") or len(rows))]
+    if near:
+        lines.append(response("method.study_near", kinds=near))
     if parts:
         lines.append(response("method.study_weights", weights=", ".join(parts[:-1]) + " and " + parts[-1]
                               if len(parts) > 1 else parts[0]))

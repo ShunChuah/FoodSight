@@ -58,7 +58,11 @@
   },
   "location": {
     "permission": "I can find {venue} near you if you share your location. Is that okay?",
-    "area_instead": "No problem. Which area in Petaling Jaya should I look in? You can also type any area or landmark."
+    "area_instead": "No problem. Which area in Petaling Jaya should I look in? You can also type any area or landmark.",
+    "you_outside": "Your location is outside {city}, the area I cover.",
+    "you_in_town": "Your location is in {town}, outside {city}, the area I cover.",
+    "closest_shown": "{lead} These are the closest places I know.",
+    "area_outside": "{lead} Which area in {city} should I search instead? You can also type any area or landmark."
   },
   "coverage": {
     "outside_lead": "Sorry, I only know food and drink places in {city} for now, so I can’t look in {place}.",
@@ -218,10 +222,13 @@
     "list": "My picks",
     "card": "Worth visiting if",
     "compare": "My recommendation",
-    "fillers": ["So", "Overall", "In short", "In summary", "All in all", "Ultimately", "To sum up"]
+    "branch": "{name} in {area}",
+    "fillers":["So", "Overall", "In short", "In summary", "All in all", "Ultimately", "To sum up"]
   },
   "brand": {
     "branches": "{count} branches in {where}",
+    "some_shown": "{place} has {count} branches in {where}; these are {shown} of them.",
+    "rating_range": "Across all of them, ratings run from {low} to {high}.",
     "rating": "{rating}/5 from {reviews} Google reviews across its branches",
     "top_branch_label": "Most-reviewed branch",
     "top_branch": "{area}, {rating}/5 ({reviews} Google reviews)"
@@ -276,6 +283,7 @@
     "rough_average": "No area has {min} {kind} with this figure, so the areas with the most are ranked: treat it as a rough guide.",
     "no_averaged_areas": "No area has enough {kind} with a known {measure} to rank them fairly.",
     "ranked_by_number": "Areas ranked by their number of {group}",
+    "nearby_per_place": "{nearby} for each of its {kind}",
     "group_places": {
       "target_segment": "places for {focus}",
       "hours": "places {focus}",
@@ -503,6 +511,7 @@
     "hotspots": "Food hotspots are groups of places packed close together, found with the DBSCAN clustering method.",
     "study_scope": "Scored {count} {count:area|areas} on data from the knowledge graph. {count:Its figures are compared with PJ overall.|Competition is compared with PJ overall; the other figures are compared across these areas.}",
     "study_weights": "The score weighs {weights}.",
+    "study_near": "Only areas with {kinds} nearby were scored.",
     "study_competitors": "Direct competitors are open places serving the same concept; {count} {count:was|were} found across PJ.",
     "reviews": "Read the {count} {count:review|reviews} the search returned and grouped what {count:it mentions|they mention} into themes; each theme counts the reviews that mention it.",
     "competitors": "{count:Listed the only place that serves|Listed the {count} places that serve} the concept, with {count:its|their} rating, Google reviews and price.",
@@ -519,6 +528,7 @@
     },
     "compare_share": "the share of their places matching {focus}",
     "compare_number": "the number of their places matching {focus}",
+    "compare_count": "their number of open {kind}",
     "compare_figure": "Ranked the {sized} by the {measure} of those places, {order} first.",
     "thin_prices": "Only {count} of these {many} have a listed price, too few for a firm price point, so treat it as a rough guide."
   }

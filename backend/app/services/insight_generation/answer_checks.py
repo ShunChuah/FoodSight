@@ -74,9 +74,10 @@ def _dish_terms() -> tuple[str, ...]:
     return tuple(sorted((term for term in terms if _not_a_cuisine(term)), key=len, reverse=True))
 
 
-# Cuisines, kinds of place ("mamak") and ranking wishes are never dishes.
+# Cuisines (also by their region, "Hong Kong style"), kinds of place ("mamak") and ranking wishes are never dishes.
 def _not_a_cuisine(term: str) -> bool:
-    names = [name.lower() for name in load_vocabulary()["columns"]["cuisine.name"]["values"]]
+    names = [part.lower() for name in load_vocabulary()["columns"]["cuisine.name"]["values"]
+             for part in [name, *re.findall(r"\(([^)]+)\)", name)]]
     wishes = {word.lower() for terms in preferences().values() for word in terms}
     kinds = {word.replace("_", " ").lower() for name, entry in policy("recommendation")["categories"].items()
              for word in [name, *entry["types"], *entry["venues"]]}
@@ -114,12 +115,13 @@ def dish_words(dish: str) -> str:
 
 
 def asked_dish(question: str, parameters: dict[str, Any], places: list[Any] | None = None,
-               spelt: list[str] | None = None) -> str | None:
-    dish = _asked_dish(question, parameters, places, spelt or [])
+               spelt: list[str] | None = None, earlier: str = "") -> str | None:
+    dish = _asked_dish(question, parameters, places, spelt or [], earlier)
     return Dish(dish, _other_spellings(dish, spelt or [])) if dish else None
 
 
-def _asked_dish(question: str, parameters: dict[str, Any], places: list[Any] | None, spelt: list[str]) -> str | None:
+def _asked_dish(question: str, parameters: dict[str, Any], places: list[Any] | None, spelt: list[str],
+                earlier: str = "") -> str | None:
     named = parameters.get("dish")
     if isinstance(named, str) and named.strip():
         return named.strip().lower()
@@ -129,7 +131,12 @@ def _asked_dish(question: str, parameters: dict[str, Any], places: list[Any] | N
     own = spelt[:1] if spelt and (set(spelt) & set(_dish_terms()) or _not_a_cuisine(spelt[0])) else []
     # Longest first, so "claypot noodles" beats "claypot".
     known = sorted(dict.fromkeys([*_dish_terms(), *own]), key=len, reverse=True)
-    return next((term for term in known if re.search(rf"\b{re.escape(term)}(?:e?s)?\b", question, re.IGNORECASE)
+    # A follow-up ("Seksyen 16") keeps a dish the model carried over only from the user's own earlier words.
+    return _dish_in(question, known, names) or _dish_in(earlier, [term for term in known if term in spelt], names)
+
+
+def _dish_in(text: str, terms: list[str], names: list[str]) -> str | None:
+    return next((term for term in terms if re.search(rf"\b{re.escape(term)}(?:e?s)?\b", text, re.IGNORECASE)
                  and not any(re.sub(r"\W", "", term) in name for name in names)), None)
 
 

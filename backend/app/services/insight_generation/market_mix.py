@@ -834,13 +834,18 @@ def compare_areas(everyone: list[dict[str, Any]], mix_by: str, focus: list[str],
                                purpose="nearby by area")
         if found.status != "success":
             return None
+        # "Many offices but few places to eat" ranks by nearby places for each place, so small areas take part.
+        per_place = ranked_by == "per_place"
+        floor = totals["min_restaurants"] = settings()["small_sample_places"] if per_place else minimum
         nearby: dict[str, dict[str, int]] = {}
         for row in found.records:
-            if sizes.get(row["area_name"], 0) >= minimum or row["area_name"] in named:
+            if sizes.get(row["area_name"], 0) >= floor or row["area_name"] in named:
                 nearby.setdefault(row["area_name"], {})[row["kind"]] = row["places"]
         rows = [{"group": area, "restaurants": len(by_area.get(area, [])), "nearby": counts,
                  "places": sum(counts.values())} for area, counts in nearby.items()]
-        rows.sort(key=lambda row: (-row["places"], row["group"]))
+        for row in rows if per_place else ():
+            row["per_place"] = round(row["places"] / max(row["restaurants"], 1), 2)
+        rows.sort(key=lambda row: (-row.get("per_place", row["places"]), row["group"]))
         rows = rows[:limit]
         totals["focus"] = kinds or sorted({kind for row in rows for kind in row["nearby"]})
     elif mix_by == "residents":
@@ -861,7 +866,8 @@ def compare_areas(everyone: list[dict[str, Any]], mix_by: str, focus: list[str],
         totals["focus"] = ["residents"]
     else:
         wanted = _focus_labels(mix_by, focus)
-        if not wanted and not figure:
+        # With no group, every place counts: "cheapest area to eat", "areas with the most restaurants".
+        if not wanted and not (figure or by_number):
             return [], []
         matching = (lambda place: any(_same(value) in wanted for value in _values(place, mix_by))) if wanted \
             else (lambda place: True)  # noqa: E731
@@ -874,7 +880,7 @@ def compare_areas(everyone: list[dict[str, Any]], mix_by: str, focus: list[str],
         for area, places in eligible.items():
             chosen = [place for place in places if matching(place)]
             rows.append({"group": area, "restaurants": len(places), "places": len(chosen),
-                         "share_pct": _share(len(chosen), len(places)), **_figures(chosen),
+                         "share_pct": _share(len(chosen), len(places)) if wanted else None, **_figures(chosen),
                          **({"_exact": _exact_figure(chosen, ranked_by)} if figure else {})})
         if figure:
             pj = _figures(pj_matching)
@@ -889,7 +895,7 @@ def compare_areas(everyone: list[dict[str, Any]], mix_by: str, focus: list[str],
             sign = 1 if ranked_by == "lowest_price" else -1
             rows.sort(key=lambda row: (sign * row["_exact"][0], -row["_exact"][1], row["group"]))
         else:
-            rows.sort(key=lambda row: (-row["places"], -row["share_pct"], row["group"]) if by_number
+            rows.sort(key=lambda row: (-row["places"], -(row["share_pct"] or 0), row["group"]) if by_number
                       else (-row["share_pct"], -row["places"], row["group"]))
         for row in rows:
             row.pop("_exact", None)
