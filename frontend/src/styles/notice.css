@@ -1,21 +1,21 @@
 .app-notice {
   position: fixed;
   left: 50%;
-  bottom: 24px;
+  bottom: calc(24 * var(--px));
   z-index: 1000;
   transform: translateX(-50%);
   width: max-content;
-  max-width: calc(100vw - 32px);
-  padding: 12px 14px;
+  max-width: calc(100vw - calc(32 * var(--px)));
+  padding: calc(12 * var(--px)) calc(14 * var(--px));
   border: 1px solid #e4e4e7;
-  border-radius: 12px;
+  border-radius: calc(12 * var(--px));
   background: #ffffff;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 calc(8 * var(--px)) calc(24 * var(--px)) rgba(0, 0, 0, 0.12);
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: calc(10 * var(--px));
   color: #09090b;
-  font-size: 14px;
+  font-size: calc(14 * var(--px));
   line-height: 1.45;
 }
 
@@ -30,10 +30,10 @@
 
 .app-notice-close {
   flex-shrink: 0;
-  width: 28px;
-  height: 28px;
+  width: calc(28 * var(--px));
+  height: calc(28 * var(--px));
   border: none;
-  border-radius: 8px;
+  border-radius: calc(8 * var(--px));
   background: transparent;
   color: #71717a;
   display: grid;
@@ -46,8 +46,8 @@
 }
 
 .app-notice-close:focus-visible {
-  outline: 2px solid #ff6129;
-  outline-offset: 2px;
+  outline: calc(2 * var(--px)) solid #ff6129;
+  outline-offset: calc(2 * var(--px));
 }
 
 [data-theme="dark"] .app-notice {
@@ -66,7 +66,7 @@
 
 .app-crash {
   min-height: 100vh;
-  padding: 24px 16px;
+  padding: calc(24 * var(--px)) calc(16 * var(--px));
   display: grid;
   place-items: center;
   background: #fafafa;
@@ -74,35 +74,35 @@
 }
 
 .app-crash-card {
-  max-width: 420px;
-  padding: 24px;
+  max-width: calc(420 * var(--px));
+  padding: calc(24 * var(--px));
   border: 1px solid #e4e4e7;
-  border-radius: 20px;
+  border-radius: calc(20 * var(--px));
   background: #ffffff;
 }
 
 .app-crash-card h1 {
-  margin: 0 0 8px;
-  font-size: 18px;
+  margin: 0 0 calc(8 * var(--px));
+  font-size: calc(18 * var(--px));
   color: #09090b;
 }
 
 .app-crash-card p {
-  margin: 0 0 16px;
-  font-size: 14px;
+  margin: 0 0 calc(16 * var(--px));
+  font-size: calc(14 * var(--px));
   line-height: 1.5;
   color: #52525b;
 }
 
 .app-crash-card button {
-  height: 36px;
-  padding: 0 16px;
+  height: calc(36 * var(--px));
+  padding: 0 calc(16 * var(--px));
   border: none;
-  border-radius: 10px;
+  border-radius: calc(10 * var(--px));
   background: #ff6129;
   color: #ffffff;
   font: inherit;
-  font-size: 14px;
+  font-size: calc(14 * var(--px));
   font-weight: 500;
   cursor: pointer;
 }
