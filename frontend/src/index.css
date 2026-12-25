@@ -18,9 +18,21 @@
   --color-gray-500: #71717a;
 }
 
-/* Every size in the app is in rem, so this one rule shrinks the whole layout on short
-   windows until the tallest page (register, about 55rem tall) fits without scrolling.
-   16px is the design size, reached from about 890px tall. */
+/* The whole layout scales as one, so every screen shows it as the design screen does.
+   --design-width and --design-height are that screen's browser window (innerWidth, innerHeight).
+   --px is one design pixel; every size in the styles is a multiple of it, or of rem. */
+@property --px {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 1px;
+}
+
+:root {
+  --design-width: 1536;
+  --design-height: 826;
+  --px: clamp(0.6px, min(100vw / var(--design-width), 100vh / var(--design-height)), 1.6px);
+}
+
 html {
-  font-size: clamp(9px, 1.8vh, 16px);
+  font-size: calc(0.018 * var(--design-height) * var(--px));
 }

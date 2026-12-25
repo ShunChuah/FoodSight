@@ -4,19 +4,19 @@
 }
 
 .business-flag-notes {
-  margin: -6px 0 18px;
-  padding: 12px 16px;
+  margin: calc(-6 * var(--px)) 0 calc(18 * var(--px));
+  padding: calc(12 * var(--px)) calc(16 * var(--px));
   border: 1px solid #facc15;
-  border-radius: 10px;
+  border-radius: calc(10 * var(--px));
   background: #fefce8;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: calc(6 * var(--px));
 }
 
 .business-flag-notes p {
   margin: 0;
-  font-size: 14px;
+  font-size: calc(14 * var(--px));
   line-height: 1.5;
   color: #344054;
 }
@@ -28,33 +28,33 @@
 .business-flag-notes .business-flag-title {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 13px;
+  gap: calc(6 * var(--px));
+  font-size: calc(13 * var(--px));
   font-weight: 700;
   color: #a16207;
 }
 
 .business-flag-title svg {
-  width: 15px;
-  height: 15px;
+  width: calc(15 * var(--px));
+  height: calc(15 * var(--px));
   stroke-width: 2.5;
 }
 
 .business-hours .business-flag-notes {
-  margin: 14px 0 0;
+  margin: calc(14 * var(--px)) 0 0;
 }
 
 .business-review-row.is-flagged {
-  margin: 0 -12px;
-  padding-left: 12px;
-  padding-right: 12px;
-  border-radius: 10px;
+  margin: 0 calc(-12 * var(--px));
+  padding-left: calc(12 * var(--px));
+  padding-right: calc(12 * var(--px));
+  border-radius: calc(10 * var(--px));
   background: #fefce8;
 }
 
 /* MY SUBMISSIONS */
 .my-sub-header {
-  margin-bottom: 24px;
+  margin-bottom: calc(24 * var(--px));
 }
 
 .my-sub-card {
@@ -65,8 +65,8 @@
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 24px;
+  gap: calc(16 * var(--px));
+  padding: calc(24 * var(--px));
   border: none;
   background: transparent;
   font: inherit;
@@ -77,37 +77,37 @@
 
 .my-sub-head:focus-visible,
 .my-sub-step-head:focus-visible {
-  outline: 2px solid #ff6129;
-  outline-offset: -2px;
-  border-radius: 16px;
+  outline: calc(2 * var(--px)) solid #ff6129;
+  outline-offset: calc(-2 * var(--px));
+  border-radius: calc(16 * var(--px));
 }
 
 .my-sub-head h2 {
   flex: 1;
   margin: 0;
-  font-size: 22px;
+  font-size: calc(22 * var(--px));
 }
 
 .my-sub-icon {
-  width: 56px;
-  height: 56px;
+  width: calc(56 * var(--px));
+  height: calc(56 * var(--px));
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  border-radius: 12px;
+  border-radius: calc(12 * var(--px));
   background: #fff3ed;
   color: #ff6129;
 }
 
 .my-sub-icon svg {
-  width: 26px;
-  height: 26px;
+  width: calc(26 * var(--px));
+  height: calc(26 * var(--px));
 }
 
 .my-sub-chevron,
 .my-sub-step-head svg {
-  width: 20px;
-  height: 20px;
+  width: calc(20 * var(--px));
+  height: calc(20 * var(--px));
   flex-shrink: 0;
   stroke-width: 2.5;
   transition: transform 0.2s ease;
@@ -119,15 +119,15 @@
 }
 
 .my-sub-progress {
-  margin: 0 24px 24px;
-  padding: 22px 24px 24px;
+  margin: 0 calc(24 * var(--px)) calc(24 * var(--px));
+  padding: calc(22 * var(--px)) calc(24 * var(--px)) calc(24 * var(--px));
   border: 1px solid #f0f0f1;
-  border-radius: 16px;
+  border-radius: calc(16 * var(--px));
 }
 
 .my-sub-progress h3 {
-  margin: 0 0 18px;
-  font-size: 18px;
+  margin: 0 0 calc(18 * var(--px));
+  font-size: calc(18 * var(--px));
   font-weight: 700;
 }
 
@@ -140,8 +140,8 @@
 .my-sub-step {
   position: relative;
   display: flex;
-  gap: 16px;
-  padding-bottom: 14px;
+  gap: calc(16 * var(--px));
+  padding-bottom: calc(14 * var(--px));
 }
 
 .my-sub-step:last-child {
@@ -151,8 +151,8 @@
 .my-sub-dot {
   position: relative;
   z-index: 1;
-  width: 32px;
-  height: 32px;
+  width: calc(32 * var(--px));
+  height: calc(32 * var(--px));
   flex-shrink: 0;
   display: grid;
   place-items: center;
@@ -162,20 +162,20 @@
 }
 
 .my-sub-dot svg {
-  width: 16px;
-  height: 16px;
+  width: calc(16 * var(--px));
+  height: calc(16 * var(--px));
   stroke-width: 3;
 }
 
 .my-sub-step.is-current .my-sub-dot {
   background: #ffffff;
-  border: 2px solid #ff6129;
-  box-shadow: inset 0 0 0 5px #ffffff, inset 0 0 0 16px #ff6129;
+  border: calc(2 * var(--px)) solid #ff6129;
+  box-shadow: inset 0 0 0 calc(5 * var(--px)) #ffffff, inset 0 0 0 calc(16 * var(--px)) #ff6129;
 }
 
 .my-sub-step.is-pending .my-sub-dot {
   background: #ffffff;
-  border: 2px solid #d4d4d8;
+  border: calc(2 * var(--px)) solid #d4d4d8;
 }
 
 .my-sub-step.is-approved .my-sub-dot {
@@ -188,10 +188,10 @@
 
 .my-sub-line {
   position: absolute;
-  top: 38px;
-  bottom: 4px;
-  left: 15px;
-  width: 1.5px;
+  top: calc(38 * var(--px));
+  bottom: calc(4 * var(--px));
+  left: calc(15 * var(--px));
+  width: calc(1.5 * var(--px));
   background: #ff6129;
 }
 
@@ -202,11 +202,11 @@
 
 .my-sub-step-head {
   width: 100%;
-  min-height: 32px;
+  min-height: calc(32 * var(--px));
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 0 4px 0 0;
+  gap: calc(12 * var(--px));
+  padding: 0 calc(4 * var(--px)) 0 0;
   border: none;
   background: transparent;
   font: inherit;
@@ -217,7 +217,7 @@
 
 .my-sub-step-label {
   flex: 1;
-  font-size: 15px;
+  font-size: calc(15 * var(--px));
   font-weight: 600;
 }
 
@@ -234,54 +234,54 @@
 }
 
 .my-sub-step-time {
-  font-size: 13px;
+  font-size: calc(13 * var(--px));
   color: #344054;
 }
 
 .my-sub-step-detail {
-  padding: 8px 0 4px;
+  padding: calc(8 * var(--px)) 0 calc(4 * var(--px));
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: calc(12 * var(--px));
 }
 
 .my-sub-step-detail > p {
   margin: 0;
-  font-size: 14px;
+  font-size: calc(14 * var(--px));
   color: #344054;
 }
 
 .my-sub-issue {
-  padding: 14px 16px;
+  padding: calc(14 * var(--px)) calc(16 * var(--px));
   border: 1px solid #facc15;
-  border-radius: 10px;
+  border-radius: calc(10 * var(--px));
   background: #fefce8;
 }
 
 .my-sub-issue strong {
-  font-size: 14px;
+  font-size: calc(14 * var(--px));
   font-weight: 700;
 }
 
 .my-sub-issue p {
-  margin: 6px 0 0;
-  font-size: 14px;
+  margin: calc(6 * var(--px)) 0 0;
+  font-size: calc(14 * var(--px));
   color: #344054;
 }
 
 .my-sub-actions {
   display: flex;
   justify-content: flex-end;
-  padding-top: 12px;
+  padding-top: calc(12 * var(--px));
 }
 
 .my-sub-empty {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 16px;
-  padding: 40px 24px;
-  font-size: 15px;
+  gap: calc(16 * var(--px));
+  padding: calc(40 * var(--px)) calc(24 * var(--px));
+  font-size: calc(15 * var(--px));
   color: #344054;
 }
 
@@ -291,12 +291,12 @@
 
 @media (max-width: 640px) {
   .my-sub-head {
-    padding: 18px;
+    padding: calc(18 * var(--px));
   }
 
   .my-sub-progress {
-    margin: 0 12px 12px;
-    padding: 18px 14px;
+    margin: 0 calc(12 * var(--px)) calc(12 * var(--px));
+    padding: calc(18 * var(--px)) calc(14 * var(--px));
   }
 
   .my-sub-step-head {
@@ -349,7 +349,7 @@
 }
 
 [data-theme="dark"] .my-sub-step.is-current .my-sub-dot {
-  box-shadow: inset 0 0 0 5px var(--dark-card), inset 0 0 0 16px #ff6129;
+  box-shadow: inset 0 0 0 calc(5 * var(--px)) var(--dark-card), inset 0 0 0 calc(16 * var(--px)) #ff6129;
 }
 
 [data-theme="dark"] .my-sub-step.is-pending .my-sub-dot {

@@ -1,14 +1,14 @@
 .settings-dialog {
-  width: min(400px, calc(100vw - 32px));
+  width: min(calc(400 * var(--px)), calc(100vw - calc(32 * var(--px))));
   max-width: none;
-  max-height: calc(100dvh - 32px);
+  max-height: calc(100dvh - calc(32 * var(--px)));
   margin: auto;
   padding: 0;
   border: 1px solid #e4e4e7;
-  border-radius: 20px;
+  border-radius: calc(20 * var(--px));
   background: #ffffff;
   color: #09090b;
-  box-shadow: 0 16px 32px rgba(0, 0, 0, 0.2), 0 0 2px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 calc(16 * var(--px)) calc(32 * var(--px)) rgba(0, 0, 0, 0.2), 0 0 calc(2 * var(--px)) rgba(0, 0, 0, 0.12);
   overflow-y: auto;
 }
 
@@ -18,14 +18,14 @@
 
 .settings-content {
   position: relative;
-  padding: 22px 20px 24px;
+  padding: calc(22 * var(--px)) calc(20 * var(--px)) calc(24 * var(--px));
 }
 
 .settings-content h2 {
-  margin: 0 0 8px;
+  margin: 0 0 calc(8 * var(--px));
   /* Room for the back arrow and the X beside the title. */
-  padding: 0 44px;
-  font-size: 28px;
+  padding: 0 calc(44 * var(--px));
+  font-size: calc(28 * var(--px));
   line-height: 1.3;
   font-weight: 700;
   text-align: center;
@@ -39,31 +39,31 @@
    (top left) on Profile and Change Password. */
 .dialog-corner-button {
   position: absolute;
-  top: 22px;
-  width: 36px;
-  height: 36px;
+  top: calc(22 * var(--px));
+  width: calc(36 * var(--px));
+  height: calc(36 * var(--px));
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 0;
   border: none;
-  border-radius: 8px;
+  border-radius: calc(8 * var(--px));
   background: transparent;
   color: inherit;
   cursor: pointer;
 }
 
 .dialog-back {
-  left: 14px;
+  left: calc(14 * var(--px));
 }
 
 .dialog-close {
-  right: 14px;
+  right: calc(14 * var(--px));
 }
 
 .dialog-corner-button svg {
-  width: 24px;
-  height: 24px;
+  width: calc(24 * var(--px));
+  height: calc(24 * var(--px));
   stroke-width: 2.5;
 }
 
@@ -72,55 +72,55 @@
 }
 
 .dialog-corner-button:focus-visible {
-  outline: 2px solid #ff6129;
-  outline-offset: 2px;
+  outline: calc(2 * var(--px)) solid #ff6129;
+  outline-offset: calc(2 * var(--px));
 }
 
 .settings-menu {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: calc(2 * var(--px));
 }
 
 .settings-menu-item {
   width: 100%;
-  min-height: 46px;
+  min-height: calc(46 * var(--px));
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 8px;
+  gap: calc(16 * var(--px));
+  padding: calc(8 * var(--px));
   border: none;
-  border-radius: 10px;
+  border-radius: calc(10 * var(--px));
   background: transparent;
   color: inherit;
-  font-size: 16px;
-  line-height: 24px;
+  font-size: calc(16 * var(--px));
+  line-height: calc(24 * var(--px));
   font-weight: 400;
   text-align: left;
   cursor: pointer;
 }
 
 .settings-menu-item > svg {
-  width: 24px;
-  height: 24px;
+  width: calc(24 * var(--px));
+  height: calc(24 * var(--px));
   flex-shrink: 0;
   stroke-width: 2.3;
 }
 
 .settings-password-icon {
-  width: 24px;
-  height: 24px;
+  width: calc(24 * var(--px));
+  height: calc(24 * var(--px));
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  border: 2px solid currentColor;
+  border: calc(2 * var(--px)) solid currentColor;
   border-radius: 50%;
 }
 
 .settings-password-icon svg {
-  width: 14px;
-  height: 14px;
+  width: calc(14 * var(--px));
+  height: calc(14 * var(--px));
   stroke-width: 2.5;
 }
 
@@ -129,8 +129,8 @@
 }
 
 .settings-menu-item:focus-visible {
-  outline: 2px solid #ff6129;
-  outline-offset: 2px;
+  outline: calc(2 * var(--px)) solid #ff6129;
+  outline-offset: calc(2 * var(--px));
 }
 
 .settings-dialog button:disabled {
@@ -149,11 +149,11 @@
 .settings-theme-switch {
   display: flex;
   align-items: center;
-  flex: 0 0 52px;
-  height: 28px;
+  flex: 0 0 calc(52 * var(--px));
+  height: calc(28 * var(--px));
   margin-left: auto;
-  padding: 4px;
-  border-radius: 999px;
+  padding: calc(4 * var(--px));
+  border-radius: calc(999 * var(--px));
   background: #e4e4e7;
   transition: background 0.2s ease;
 }
@@ -163,21 +163,21 @@
 }
 
 .settings-theme-thumb {
-  width: 20px;
-  height: 20px;
+  width: calc(20 * var(--px));
+  height: calc(20 * var(--px));
   border-radius: 50%;
   background: #ffffff;
   transition: transform 0.2s ease;
 }
 
 .settings-menu-item[aria-checked="true"] .settings-theme-thumb {
-  transform: translateX(24px);
+  transform: translateX(calc(24 * var(--px)));
 }
 
 .settings-notice,
 .settings-error {
-  margin: 16px 8px 0;
-  font-size: 14px;
+  margin: calc(16 * var(--px)) calc(8 * var(--px)) 0;
+  font-size: calc(14 * var(--px));
   line-height: 1.5;
   color: #344054;
 }

@@ -14,6 +14,7 @@ import { answerPlaces } from "../../services/mapPlaces";
 import { narrator } from "../../services/narrator";
 import { openReplies, repliesFor } from "../../services/quickReplies";
 import { failureText, questionBefore, withoutRetried } from "../../services/failures";
+import { KEYBOARD_STEP, MIN_PANEL_WIDTH, loadPanelWidth, panelWidthFor, savePanelWidth, screenScale } from "../../services/panelWidth";
 import "../../styles/chat.css";
 
 const UNSHOWABLE_ANSWER = "This answer couldn't be shown. Your other messages are fine.";
@@ -57,6 +58,70 @@ function ChatArea({
   const explanationTabs = explanationMessage ? tabsFor(explanationMessage) : [];
   const submissionInFlight = useRef(false);
   const wasSending = useRef(isSending);
+  const areaRef = useRef(null);
+  const dividerRef = useRef(null);
+  // space: the width the chat and the panel share; scale: one design pixel on this screen.
+  const [{ space, scale }, setLayout] = useState({ space: 0, scale: 1 });
+  // In design pixels, so a width chosen on one screen looks the same on another.
+  const [chosenWidth, setChosenWidth] = useState(loadPanelWidth);
+  const [resizing, setResizing] = useState(false);
+  const hasPanel = explanationTabs.length > 0;
+  const panelWidth = hasPanel && space > 0
+    ? panelWidthFor(Number.isFinite(chosenWidth) ? chosenWidth * scale : null, space, scale) : null;
+
+  useEffect(() => {
+    const area = areaRef.current;
+    if (!hasPanel || !area) return undefined;
+    const measure = () => {
+      const style = getComputedStyle(area);
+      const inner = area.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      setLayout({ space: Math.max(0, inner - (dividerRef.current?.offsetWidth ?? 0)), scale: screenScale() });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [hasPanel]);
+
+  const choosePanelWidth = (width) => {
+    const next = panelWidthFor(width, space, scale);
+    setChosenWidth(next / scale);
+    return next / scale;
+  };
+
+  const startResize = (event) => {
+    if (event.button !== 0 || panelWidth === null) return;
+    event.preventDefault();
+    const handle = event.currentTarget;
+    const startX = event.clientX;
+    const startWidth = panelWidth;
+    let latest = startWidth / scale;
+    handle.setPointerCapture(event.pointerId);
+    setResizing(true);
+    const move = (moved) => { latest = choosePanelWidth(startWidth - (moved.clientX - startX)); };
+    const end = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", end);
+      handle.removeEventListener("pointercancel", end);
+      setResizing(false);
+      savePanelWidth(latest);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", end);
+    handle.addEventListener("pointercancel", end);
+  };
+
+  const resizeByKey = (event) => {
+    const step = { ArrowLeft: KEYBOARD_STEP, ArrowRight: -KEYBOARD_STEP }[event.key];
+    if (!step || panelWidth === null) return;
+    event.preventDefault();
+    savePanelWidth(choosePanelWidth(panelWidth + step * scale));
+  };
+
+  const resetPanelWidth = () => {
+    setChosenWidth(null);
+    savePanelWidth(null);
+  };
 
   // Ready the location before any "near me" question, when the user has already allowed it.
   useEffect(() => {
@@ -112,9 +177,9 @@ function ChatArea({
 
   return (
     <main
-      className={`chat-area-with-panel ${
-        explanationTabs.length ? "has-explanation" : ""
-      }`}
+      ref={areaRef}
+      className={`chat-area-with-panel${hasPanel ? " has-explanation" : ""}${resizing ? " is-resizing" : ""}`}
+      style={panelWidth === null ? undefined : { "--panel-width": `${panelWidth}px` }}
     >
       <section className="chat-card">
         {showWelcome ? (
@@ -187,7 +252,24 @@ function ChatArea({
         />
       </section>
 
-      {explanationTabs.length > 0 && (
+      {hasPanel && (
+        <div
+          ref={dividerRef}
+          className="panel-divider"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize the chat and map panels"
+          aria-valuenow={panelWidth === null ? undefined : Math.round(panelWidth / scale)}
+          aria-valuemin={MIN_PANEL_WIDTH}
+          tabIndex={0}
+          title="Drag to resize. Double-click to reset."
+          onPointerDown={startResize}
+          onKeyDown={resizeByKey}
+          onDoubleClick={resetPanelWidth}
+        />
+      )}
+
+      {hasPanel && (
         <ErrorBoundary resetKey={explanationMessageId} fallback={(
           <aside className="ai-explanation-panel">
             <FailureCard message="This view couldn't be shown. Close it and open it again." />

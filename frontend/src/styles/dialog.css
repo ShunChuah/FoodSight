@@ -5,38 +5,38 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: calc(20 * var(--px));
   background: rgba(9, 9, 11, 0.48);
 }
 
 .general-dialog {
   position: relative;
-  width: min(400px, 100%);
-  padding: 28px;
+  width: min(calc(400 * var(--px)), 100%);
+  padding: calc(28 * var(--px));
   border: 1px solid #e4e4e7;
-  border-radius: 8px;
+  border-radius: calc(8 * var(--px));
   background: #ffffff;
-  box-shadow: 0 20px 45px rgba(9, 9, 11, 0.22);
+  box-shadow: 0 calc(20 * var(--px)) calc(45 * var(--px)) rgba(9, 9, 11, 0.22);
   color: #09090b;
   text-align: center;
 }
 
 .general-dialog h2 {
-  margin: 18px 0 10px;
-  font-size: 20px;
-  line-height: 28px;
+  margin: calc(18 * var(--px)) 0 calc(10 * var(--px));
+  font-size: calc(20 * var(--px));
+  line-height: calc(28 * var(--px));
   letter-spacing: 0;
 }
 
 .general-dialog-close {
   position: absolute;
-  top: 12px;
-  right: 12px;
-  width: 34px;
-  height: 34px;
+  top: calc(12 * var(--px));
+  right: calc(12 * var(--px));
+  width: calc(34 * var(--px));
+  height: calc(34 * var(--px));
   padding: 0;
   border: none;
-  border-radius: 8px;
+  border-radius: calc(8 * var(--px));
   background: transparent;
   color: #09090b;
   cursor: pointer;
@@ -50,24 +50,24 @@
 }
 
 .general-dialog-close svg {
-  width: 24px;
-  height: 24px;
+  width: calc(24 * var(--px));
+  height: calc(24 * var(--px));
   stroke-width: 2.5;
 }
 
 .general-dialog-description {
   margin: 0;
   color: #344054;
-  font-size: 14px;
-  line-height: 21px;
+  font-size: calc(14 * var(--px));
+  line-height: calc(21 * var(--px));
   overflow-wrap: anywhere;
 }
 
 .general-dialog-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin-top: 24px;
+  gap: calc(10 * var(--px));
+  margin-top: calc(24 * var(--px));
 }
 
 .general-dialog-actions.single {
@@ -76,9 +76,9 @@
 
 .general-dialog-primary,
 .general-dialog-secondary {
-  height: 42px;
-  border-radius: 10px;
-  font-size: 14px;
+  height: calc(42 * var(--px));
+  border-radius: calc(10 * var(--px));
+  font-size: calc(14 * var(--px));
   font-weight: 500;
   cursor: pointer;
 }
@@ -122,8 +122,8 @@
 .general-dialog-primary:focus-visible,
 .general-dialog-secondary:focus-visible,
 .general-dialog-close:focus-visible {
-  outline: 3px solid rgba(255, 97, 41, 0.3);
-  outline-offset: 2px;
+  outline: calc(3 * var(--px)) solid rgba(255, 97, 41, 0.3);
+  outline-offset: calc(2 * var(--px));
 }
 
 [data-theme="dark"] .general-dialog {

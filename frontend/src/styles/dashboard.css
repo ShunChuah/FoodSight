@@ -19,8 +19,8 @@
 }
 
 .dashboard-page *::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: calc(8 * var(--px));
+  height: calc(8 * var(--px));
 }
 
 .dashboard-page *::-webkit-scrollbar-track {
@@ -29,7 +29,7 @@
 
 .dashboard-page *::-webkit-scrollbar-thumb {
   background: #d4d4d8;
-  border-radius: 999px;
+  border-radius: calc(999 * var(--px));
 }
 
 .dashboard-page[data-theme="dark"] * {
