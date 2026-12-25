@@ -34,6 +34,7 @@ Rules:
 - A market tour is for someone planning a food business: the places are the market they would enter. Say what each shows about that market (its pull in reviews, its rating, price or distance) and never call one a pick or suggest a visit. Its closing says what the map means for their plan.
 - Each step has its own job. Never repeat a point an earlier step already made.
   - search circle: where the search was centred and how far it reached.
+  - area or areas searched: which areas the search kept to. With several, say they were searched together and how the places spread across them.
   - areas compared: which areas were compared and what they were compared on.
   - places found: how many places matched and what the group has in common or how it varies (for example the price spread or opening hours). This is the only step that says the order, starting from number 1. Do not list the names or restate the question.
   - place: what this place is, then why it fits the request.
@@ -109,6 +110,13 @@ def tour_steps(map_data: dict | None, step_ids: list[str]) -> list[dict]:
     overlays = {overlay.get("id"): overlay for overlay in map_data.get("overlays") or [] if isinstance(overlay, dict)}
     # The all-of-PJ region is only a backdrop, never a tour step (as in cinematicScript.js).
     areas = [overlay for overlay in overlays.values() if overlay.get("kind") == "area" and not (overlay.get("properties") or {}).get("whole")]
+    ranked = [area for area in areas if isinstance((area.get("properties") or {}).get("rank"), int)]
+    searched = [area for area in areas if not (area.get("properties") or {}).get("alternative")]
+    # A place's area by its map name, so the tour names it as the map does.
+    for facts in places.values():
+        area = overlays.get(f"area:{facts.get('area')}")
+        if area and area.get("label"):
+            facts["area"] = area["label"]
     # Landmarks the places are near are not where the search started (as in cinematicScript.js).
     circles = [overlay for overlay in overlays.values()
                if overlay.get("kind") == "radius" and not (overlay.get("properties") or {}).get("reference")]
@@ -127,8 +135,13 @@ def tour_steps(map_data: dict | None, step_ids: list[str]) -> list[dict]:
             steps.append({"id": step_id, "kind": "search circle",
                           "facts": {"centre": radius.get("label"), **(radius.get("properties") or {}),
                                     **({"places": [circle.get("label") for circle in circles]} if len(circles) > 1 else {})}})
-        elif step_id == "areas" and areas:
-            steps.append({"id": step_id, "kind": "areas compared", "facts": {"areas": [area.get("label") for area in areas]}})
+        elif step_id == "areas" and len(ranked) > 1:
+            steps.append({"id": step_id, "kind": "areas compared", "facts": {"areas": [area.get("label") for area in ranked]}})
+        elif step_id == "areas" and searched:
+            labels = [area.get("label") for area in searched]
+            spread = {label: sum(facts.get("area") == label for facts in places.values()) for label in labels}
+            steps.append({"id": step_id, "kind": "areas searched",
+                          "facts": {"areas": labels, **({"places_per_area": spread} if places else {})}})
         elif step_id == "places" and places:
             steps.append({"id": step_id, "kind": "places found", "facts": {"places": len(places),
                                                                            "shown": sum(step in places for step in step_ids)}})

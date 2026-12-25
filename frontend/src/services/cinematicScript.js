@@ -15,12 +15,12 @@ function count(number, word) {
   return `${number} ${word}${number === 1 ? "" : "s"}`;
 }
 
-function placeCaption(place) {
-  const parts = [];
+function placeCaption(place, where) {
+  const parts = where ? [`in ${where}`] : [];
   if (typeof place.average_rating === "number") {
     parts.push(typeof place.review_count === "number" && place.review_count > 0
-      ? `Rated ${place.average_rating} from ${place.review_count.toLocaleString()} reviews`
-      : `Rated ${place.average_rating}`);
+      ? `rated ${place.average_rating} from ${place.review_count.toLocaleString()} reviews`
+      : `rated ${place.average_rating}`);
   }
   const price = priceLabel(place);
   if (price) parts.push(price);
@@ -68,11 +68,11 @@ function spokenKind(kind) {
   return `${/^[aeiou]/i.test(words) ? "an" : "a"} ${words}`;
 }
 
-function placeNarration(place, kind, top) {
+function placeNarration(place, kind, top, where) {
   const name = place.label || "this place";
   const what = kind ? `, ${spokenKind(kind)}` : "";
   const opening = top ? `My top pick is ${name}${what}.` : `Number ${place.rank}, ${name}${what}.`;
-  const facts = [];
+  const facts = where ? [`is in ${where}`] : [];
   if (typeof place.average_rating === "number") {
     facts.push(typeof place.review_count === "number" && place.review_count > 0
       ? `is rated ${place.average_rating} from ${place.review_count.toLocaleString()} reviews` : `is rated ${place.average_rating}`);
@@ -131,11 +131,22 @@ export function cinematicScenes(mapData) {
         caption: areaCaption(area), narration: areaNarration(area, true), places: false });
     }
   } else {
-    for (const area of areas.slice(0, 2)) {
+    // Suggested alternatives are shown on the map but were not searched.
+    const searched = areas.filter((area) => !area.properties?.alternative);
+    const labels = searched.map((area) => area.label);
+    if (searched.length > 1) {
+      scenes.push({ id: "areas", focus: { type: "areas" }, title: `I searched ${count(searched.length, "area")}`,
+        caption: `${labels.join(", ")}.`,
+        narration: `I searched ${count(searched.length, "area")} together: ${spokenList(labels)}, outlined on the map.`,
+        places: false });
+    } else if (searched.length) {
+      const [area] = searched;
       scenes.push({ id: `area:${area.id}`, focus: { type: "area", id: area.id }, title: `I searched in ${area.label}`,
         caption: areaCaption(area), narration: areaNarration(area, false), places: false });
     }
   }
+  // With several areas on the map, each place says which one it is in.
+  const areaLabels = areas.length > 1 ? new Map(areas.map((area) => [area.id.replace(/^area:/, ""), area.label])) : new Map();
 
   if (radius) {
     const metres = radius.properties?.radius_m;
@@ -168,9 +179,10 @@ export function cinematicScenes(mapData) {
       places: true });
     for (const place of shown) {
       const kind = placeKind(place);
+      const where = areaLabels.get(place.area);
       scenes.push({ id: `place:${place.id}`, focus: { type: "place", id: place.id },
-        title: `#${place.rank} ${place.label || "Unnamed place"}${kind ? ` · ${kind}` : ""}`, caption: placeCaption(place),
-        narration: placeNarration(place, kind, !market && place.rank === 1 && shown.length > 1), places: true });
+        title: `#${place.rank} ${place.label || "Unnamed place"}${kind ? ` · ${kind}` : ""}`, caption: placeCaption(place, where),
+        narration: placeNarration(place, kind, !market && place.rank === 1 && shown.length > 1, where), places: true });
     }
   }
 
