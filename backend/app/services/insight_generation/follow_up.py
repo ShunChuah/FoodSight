@@ -62,9 +62,7 @@ def _closer_limit(plan: QueryPlan, wanted: Wanted, fit: Fit, deadline: float | N
     for requirement in requirements(plan.cypher, plan.parameters):
         if not graded(requirement):
             continue
-        limit = requirement.values[0] if requirement.values else None
-        near = past_limit(plan, requirement, policy("results")["maximum_limit"], _query_time(deadline))
-        values = {place: value for place, value in near if not _within(requirement, value, limit)}
+        values = dict(past_limit(plan, requirement, policy("results")["maximum_limit"], _query_time(deadline)))
         found = [row for row in _details(list(values), deadline) if wanted(row)]
         value = values[found[0]["restaurant_id"]] if found else None
         places = offer_places(requirement, value)

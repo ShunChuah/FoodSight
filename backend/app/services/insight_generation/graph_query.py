@@ -379,6 +379,10 @@ def query_graph(
                                 named_place=named_place)
             if rerun.records:
                 note_turn(near_miss=block.requirement.key)
+                wider = not rerun.follow_up and filters_on_area(plan.cypher) and _matches_anywhere(plan, deadline)
+                if wider:
+                    replies["quick_replies"] = [SEARCH_ALL_PJ]
+                    rerun = replace(rerun, follow_up=response("why_empty.wider"))
                 return _with_note(rerun, near_note(block, rerun.records))
         return _nothing_found(plan, block, among_shown, generated.options, replies, deadline)
     left: list[str] = []

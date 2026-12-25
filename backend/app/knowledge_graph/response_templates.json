@@ -127,7 +127,7 @@
     "none_in_area": "Sorry, I couldn’t find anything that matches in that area. Would you like me to look across Petaling Jaya instead?",
     "no_exact": "I couldn't find an exact match.",
     "near_many": "None of the {count} places that match the rest of your search {requirement}, so {shown:this is the one|these are the ones} closest to it{found}.",
-    "near_one": "The only place that matches the rest of your search {requirement}{found}, but it comes closest.",
+    "near_one": "The only place that matches the rest of your search {requirement}{found}, so here it is as the closest match.",
     "anyway_question": "Would you like to see {places} instead?",
     "anyway_reply": "Show {places}",
     "anyway": {

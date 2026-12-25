@@ -100,8 +100,8 @@ def blocked(plan: QueryPlan, deadline: float | None, wanted: datetime | None = N
     return None
 
 
-def graded(requirement: Requirement) -> dict[str, float] | None:
-    return policy("near_misses")["graded"].get(requirement.key) if requirement.operator != "=" else None
+def graded(requirement: Requirement) -> bool:
+    return requirement.operator != "=" and requirement.key in policy("near_misses")["graded"]
 
 
 def near_miss_plan(plan: QueryPlan, block: Blocked) -> QueryPlan | None:
@@ -110,34 +110,33 @@ def near_miss_plan(plan: QueryPlan, block: Blocked) -> QueryPlan | None:
     return replace(plan, cypher=near[0], parameters=near[1], result_limit=min(plan.result_limit, shown)) if near else None
 
 
-# Places past the user's limit but within its tolerance, closest first, as (restaurant_id, value).
+# Places past the user's limit, closest first, as (restaurant_id, value).
 def past_limit(plan: QueryPlan, requirement: Requirement, most: int, timeout_seconds: float | None) -> list[tuple]:
     near = _near_query(plan, requirement, most, with_value=True)
     if not near:
         return []
     found = execute_cypher(*translate_cuisines(*near), timeout_seconds=timeout_seconds, purpose="past the limit")
-    return [(row["restaurant_id"], row["value"]) for row in found.records] if found.status == "success" else []
+    return [(row["restaurant_id"], row["value"]) for row in found.records if row["value"] is not None] \
+        if found.status == "success" else []
 
 
+# Places with no value recorded come last.
 def _near_query(plan: QueryPlan, requirement: Requirement, shown: int,
                 with_value: bool = False) -> tuple[str, dict[str, Any]] | None:
-    tolerance = graded(requirement)
     anchor = _anchor(plan.cypher)
-    head = _head(requirement, anchor) if tolerance else None
+    head = _head(requirement, anchor) if graded(requirement) else None
     limit = requirement.values[0] if requirement.values else None
     if not head or not isinstance(limit, (int, float)) or isinstance(limit, bool):
         return None
-    slack = limit * tolerance["ratio"] if "ratio" in tolerance else tolerance["points"]
-    below = requirement.operator in ("<", "<=")
     field = f"near_value.{requirement.prop}"
     value = ", near_found AS value" if with_value else ""
     cypher = (head + f"WITH DISTINCT {anchor}\n"
-              f"MATCH ({anchor})-[:{requirement.relationship}]->(near_value:{requirement.label})\n"
-              f"WHERE {field} {'<=' if below else '>='} $near_bound\n"
+              f"OPTIONAL MATCH ({anchor})-[:{requirement.relationship}]->(near_value:{requirement.label})\n"
               f"WITH DISTINCT {anchor}, abs({field} - $near_limit) AS near_gap, {field} AS near_found\n"
+              f"WHERE NOT coalesce(near_found {requirement.operator} $near_limit, false)\n"
               f"RETURN {anchor}.restaurant_id AS restaurant_id{value} ORDER BY near_gap LIMIT {shown}")
-    parameters = {**plan.parameters, "near_bound": round(limit + slack if below else limit - slack, 6),
-                  "near_limit": limit, **({DEFAULT_MIN_REVIEWS: 0} if DEFAULT_MIN_REVIEWS in plan.parameters else {})}
+    parameters = {**plan.parameters, "near_limit": limit,
+                  **({DEFAULT_MIN_REVIEWS: 0} if DEFAULT_MIN_REVIEWS in plan.parameters else {})}
     return cypher, parameters
 
 
@@ -154,8 +153,11 @@ def closest_found(requirement: Requirement, total: int, shown: list[dict[str, An
     column = detail_column(requirement.label, requirement.prop)
     numbers = [value for value in (row.get(column) for row in shown)
                if isinstance(value, (int, float)) and not isinstance(value, bool)]
-    best = (min if requirement.operator in ("<", "<=") else max)(numbers) if numbers else None
-    return _found(requirement, [{"value": best}], total) if best is not None else ""
+    if numbers:
+        return _found(requirement, [{"value": (min if requirement.operator in ("<", "<=") else max)(numbers)}], total)
+    texts = wording("why_empty")["found"]
+    return texts["breakdown"].format(values=texts["unknown"]) \
+        if _shape(requirement) == "closest" and any(column in row for row in shown) else ""
 
 
 # The smallest change to the user's limit that finds a place: "places up to RM35".
