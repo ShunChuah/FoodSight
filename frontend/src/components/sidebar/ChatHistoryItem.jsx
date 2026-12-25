@@ -140,8 +140,8 @@ function ChatHistoryItem({
               onPinToggle();
             }}
           >
-            <Pin size={26} strokeWidth={2.3} className="pin-normal-icon" />
-            <PinOff size={26} strokeWidth={2.3} className="pin-unpin-icon" />
+            <Pin style={{ "--icon": 26 }} strokeWidth={2.3} className="pin-normal-icon" />
+            <PinOff style={{ "--icon": 26 }} strokeWidth={2.3} className="pin-unpin-icon" />
           </button>
         )}
 
@@ -154,7 +154,7 @@ function ChatHistoryItem({
             onMoreClick();
           }}
         >
-          <MoreVertical size={20} strokeWidth={3} />
+          <MoreVertical style={{ "--icon": 20 }} strokeWidth={3} />
         </button>
 
         {menuOpen && (

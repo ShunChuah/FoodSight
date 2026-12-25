@@ -4,9 +4,9 @@ import AIResponseSkeleton from "./AIResponseSkeleton";
 import "../../styles/chat.css";
 
 const ICONS = {
-  done: <Check className="processing-icon is-done" size={16} strokeWidth={2.5} aria-hidden="true" />,
-  current: <LoaderCircle className="processing-icon is-current" size={18} strokeWidth={2.5} aria-hidden="true" />,
-  waiting: <Circle className="processing-icon is-waiting" size={16} strokeWidth={2} aria-hidden="true" />,
+  done: <Check className="processing-icon is-done" style={{ "--icon": 16 }} strokeWidth={2.5} aria-hidden="true" />,
+  current: <LoaderCircle className="processing-icon is-current" style={{ "--icon": 18 }} strokeWidth={2.5} aria-hidden="true" />,
+  waiting: <Circle className="processing-icon is-waiting" style={{ "--icon": 16 }} strokeWidth={2} aria-hidden="true" />,
 };
 
 function ProcessingSteps({ stage = null, onStop, stopping = false }) {

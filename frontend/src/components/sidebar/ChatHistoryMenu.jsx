@@ -10,15 +10,15 @@ function ChatHistoryMenu({ pinned, onRename, onPinToggle, onDelete, top, left })
   return (
     <div className="chat-menu" style={menuStyle} onClick={(e) => e.stopPropagation()}>
       <button className="chat-menu-item" type="button" onClick={onRename}>
-        <Pencil size={22} strokeWidth={2.5} />
+        <Pencil style={{ "--icon": 22 }} strokeWidth={2.5} />
         <span>Rename</span>
       </button>
 
       <button className="chat-menu-item" type="button" onClick={onPinToggle}>
         {pinned ? (
-          <PinOff size={22} strokeWidth={2.5} />
+          <PinOff style={{ "--icon": 22 }} strokeWidth={2.5} />
         ) : (
-          <Pin size={22} strokeWidth={2.5} />
+          <Pin style={{ "--icon": 22 }} strokeWidth={2.5} />
         )}
         <span>{pinned ? "Unpin Chat" : "Pin Chat"}</span>
       </button>
@@ -28,7 +28,7 @@ function ChatHistoryMenu({ pinned, onRename, onPinToggle, onDelete, top, left })
         type="button"
         onClick={onDelete}
       >
-        <Trash2 size={22} strokeWidth={2.5} />
+        <Trash2 style={{ "--icon": 22 }} strokeWidth={2.5} />
         <span>Delete</span>
       </button>
     </div>

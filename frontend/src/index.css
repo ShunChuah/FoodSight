@@ -18,9 +18,8 @@
   --color-gray-500: #71717a;
 }
 
-/* The whole layout scales as one, so every screen shows it as the design screen does.
-   --design-width and --design-height are that screen's browser window (innerWidth, innerHeight).
-   --px is one design pixel; every size in the styles is a multiple of it, or of rem. */
+/* The whole layout scales with the window width, so every screen keeps the design screen's proportions.
+   --design-width is that screen's innerWidth; --px is one design pixel, and every size is a multiple of it or of rem. */
 @property --px {
   syntax: "<length>";
   inherits: true;
@@ -29,10 +28,16 @@
 
 :root {
   --design-width: 1536;
-  --design-height: 826;
-  --px: clamp(0.6px, min(100vw / var(--design-width), 100vh / var(--design-height)), 1.6px);
+  --px: max(0.6px, 100vw / var(--design-width));
 }
 
 html {
-  font-size: calc(0.018 * var(--design-height) * var(--px));
+  font-size: calc(14.87 * var(--px));
+}
+
+@layer base {
+  svg.lucide {
+    width: calc(var(--icon, 24) * var(--px));
+    height: calc(var(--icon, 24) * var(--px));
+  }
 }
