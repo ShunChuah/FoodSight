@@ -85,6 +85,10 @@ def _validate(data: dict) -> None:
         raise ValueError("search_point.area_kinds and join_words must list words")
     if not all(_positive_int(point[key]) for key in ("radius_meters", "same_spot_m", "between_extra_m")):
         raise ValueError("search_point.radius_meters, same_spot_m and between_extra_m must be positive whole numbers")
+    reads = settings["graph_reads"]
+    floor = reads["min_attempt_seconds"]
+    if not _positive_int(reads["attempts"]) or isinstance(floor, bool) or not isinstance(floor, (int, float)) or floor <= 0:
+        raise ValueError("graph_reads.attempts must be a positive whole number and min_attempt_seconds above 0")
 
     alternatives = settings["alternatives"]
     if not isinstance(alternatives["enabled"], bool):

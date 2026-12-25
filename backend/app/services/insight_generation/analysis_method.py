@@ -20,8 +20,8 @@ def _above(ratio: float) -> int:
 
 
 def market_method(rows: list[dict[str, Any]]) -> list[str]:
-    from .mix_answer import (DIMENSIONS, _focus_text, _focused, _kind_plural, _where, dimension_name, on_known,
-                             pool_words, sized_kind, thin_pricing)
+    from .mix_answer import (DIMENSIONS, _area_figure, _focus_text, _focused, _kind_plural, _where, area_figure_sized,
+                             dimension_name, on_known, pool_words, sized_kind, thin_pricing)
 
     first, kind = rows[0], rows[0]["analysis"]
     values, minimum = policy("market_mix"), policy("market_study")["min_restaurants"]
@@ -42,6 +42,10 @@ def market_method(rows: list[dict[str, Any]]) -> list[str]:
     elif kind == "compare_areas" and first.get("around_m"):
         lines.append(response("method.compare_around", radius=radius_label(first["around_m"]), kind=sized_kind(rows),
                               focus=_compare_focus(rows, _focus_text)))
+    elif kind == "compare_areas" and _area_figure(rows):
+        figure = _area_figure(rows)
+        lines.append(response("method.compare_figure", sized=area_figure_sized(rows), measure=figure["measure"],
+                              order=figure["order"]))
     elif kind == "compare_areas":
         lines.append(response("method.compare_all" if first.get("by_number") else "method.compare", min=minimum,
                               kind=sized_kind(rows), focus=_compare_focus(rows, _focus_text)))

@@ -151,6 +151,12 @@ def _restaurant_names() -> list[tuple[str, ...]]:
     return _NAMES
 
 
+def in_restaurant_name(text: str) -> bool:
+    said = _name_words(text)
+    return len(said) > 1 and any(name[start:start + len(said)] == said
+                                 for name in _restaurant_names() for start in range(len(name) - len(said) + 1))
+
+
 # Restaurant names are removed so "Secret Recipe" is never a recipe request.
 def _without_names(normalized: str) -> str:
     said = _name_words(normalized)

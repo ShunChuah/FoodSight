@@ -49,6 +49,7 @@ class QueryPlan:
     centres: tuple[dict[str, Any], ...] = ()
     # With several centres, how their results join: any, all, between or compare.
     joined: str = ""
+    food: bool = True   # the query model judged it about food or drink
 
 
 @dataclass(frozen=True)

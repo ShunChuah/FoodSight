@@ -71,8 +71,9 @@ Return JSON only with exactly this shape:
 """.strip()
 
 # Only one of these is sent, so what couldn't be confirmed is said once: by the app's note, else by the model.
-NOTE_SHOWN = ("The app shows this note just before your introduction, in the same paragraph. Never repeat or rephrase "
-              "it, and never say what you couldn't confirm: {note}")
+NOTE_SHOWN = ("The app shows this note just before your introduction, in the same paragraph. Never repeat it, say "
+              "what wasn't confirmed or name the dish or wish it is about. Instead, say from the evidence why these "
+              "places still fit, such as a cuisine that usually has it: {note}")
 NOT_CONFIRMED = ("asked_for is what each place shows of the request: treat it as confirmed. Only if the question asks for "
                  "something else no evidence shows (for example Wi-Fi or a facility not listed), say briefly in the "
                  "introduction that you couldn't confirm it.")

@@ -11,7 +11,7 @@ from ..shared.messages import response
 from ..shared.neo4j import execute_cypher
 from ..query_generation.coverage import area_choices, coverage_reply, short_area
 from ..query_generation.cypher_generation import NEAR_KINDS, landmarks, searched_around, whole_city
-from ..query_generation.gazetteer import areas_named, known_area, outside_place, places_called
+from ..query_generation.gazetteer import areas_named, known_area, likely_areas, outside_place
 from .graph_reads import _area_parameters, _query_time
 
 MISSING, AMBIGUOUS, UNCLEAR = "missing", "ambiguous", "unclear"
@@ -144,19 +144,16 @@ def unknown_area(plan: QueryPlan, question: str, conversation_context: str, dead
 
 
 def area_not_found(name: str | None) -> Clarification:
-    city = policy("coverage")["city"]
-    message = response("clarify.unknown_area", place=name, city=city) if name \
+    city, likely = policy("coverage")["city"], closest_areas(name)
+    message = response("clarify.unknown_area_guess", place=name, city=city, guess=likely[0]) if name and likely \
+        else response("clarify.unknown_area", place=name, city=city) if name \
         else response("clarify.unknown_area_unnamed", city=city)
-    options = closest_areas(name) or area_choices()
+    options = likely or area_choices()
     return Clarification(MISSING, "unknown area", message, options, _area_meanings(options))
 
 
-# Areas a name most likely means: a typo of one, or a landmark inside one.
 def closest_areas(name: str | None) -> tuple[str, ...]:
-    if not name:
-        return ()
-    found = [short_area(place.area) for place in places_called(name) if place.inside and place.area]
-    return tuple(dict.fromkeys(found))[:max_choices() - 1]
+    return tuple(dict.fromkeys(short_area(area) for area in likely_areas(name)))[:max_choices() - 1]
 
 
 def already_said(question: str, options: tuple[str, ...] | list[str]) -> bool:

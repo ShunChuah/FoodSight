@@ -16,6 +16,13 @@ MAX_SUGGESTION_LENGTH = 80
 class OutsidePlace:
     name: str
     nearby_areas: tuple[str, ...]   # closest areas; () when its position is not known
+    town: str = ""   # "Subang Jaya"
+    spelling: str = ""   # the map's spelling ("SS 19")
+
+    @classmethod
+    def of(cls, name: str, place=None) -> "OutsidePlace":
+        return cls(" ".join(str(name).split()), place.nearby if place else (), place.town if place else "",
+                   place.name if place else "")
 
 
 @dataclass(frozen=True)
@@ -31,15 +38,33 @@ def area_choices() -> tuple[str, ...]:
     return (largest or tuple(policy("coverage")["popular_areas"]))[:MAX_SUGGESTIONS]
 
 
-def coverage_reply(question: str, place: OutsidePlace, conversation_context: str = "") -> CoverageReply:
-    settings = policy("coverage")
-    place = _as_written(question, place)
-    areas = (place.nearby_areas or area_choices())[:MAX_SUGGESTIONS]
-    message = response("coverage.outside_nearby" if place.nearby_areas else "coverage.outside_far",
-                       city=settings["city"], place=place.name, areas=join_all(areas))
+def asks_food(question: str, conversation_context: str = "") -> bool:
     user_turns = " ".join(re.findall(r"^User:\s*(.+)$", conversation_context or "", flags=re.MULTILINE))
-    food = about_food(question) or about_food(user_turns)
-    return CoverageReply(message, tuple(dict.fromkeys(_suggestion(question, place, area, food) for area in areas)))
+    return about_food(question) or about_food(user_turns)
+
+
+# Names the town and offers nearby areas; a food question keeps its own wording in the buttons.
+def coverage_reply(question: str, place: OutsidePlace, conversation_context: str = "",
+                   food: bool = False) -> CoverageReply:
+    from .gazetteer import meant_area, words
+
+    settings = policy("coverage")
+    typed = _as_written(question, place)
+    # "ss19" reads as the map spells it ("SS 19"); words the user added stay ("KL city centre").
+    shown = place.spelling + typed.name[len(place.name):] \
+        if place.spelling and words(place.spelling) == words(place.name) else typed.name
+    areas = (place.nearby_areas or area_choices())[:MAX_SUGGESTIONS]
+    meant = (meant_area(place.name) or "").partition(" (")[0]
+    lead = response("coverage.outside_town" if place.town else "coverage.outside_lead",
+                    city=settings["city"], place=shown, town=place.town)
+    if meant:
+        message = response("coverage.outside_meant", lead=lead, meant=meant)
+        areas = tuple(dict.fromkeys((meant, *areas)))[:MAX_SUGGESTIONS]
+    else:
+        message = response("coverage.outside_nearby" if place.nearby_areas else "coverage.outside_far",
+                           lead=lead, areas=join_all(areas))
+    food = food or asks_food(question, conversation_context)
+    return CoverageReply(message, tuple(dict.fromkeys(_suggestion(question, typed, area, food) for area in areas)))
 
 
 def _as_written(question: str, place: OutsidePlace) -> OutsidePlace:

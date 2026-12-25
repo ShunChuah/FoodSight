@@ -59,9 +59,12 @@
     "area_instead": "No problem. Which area in Petaling Jaya should I look in? You can also type any area or landmark."
   },
   "coverage": {
-    "outside_nearby": "Sorry, I only know food and drink places in {city} for now, so I can’t look in {place}. The closest areas I cover are {areas}. Tap one below to search there, or tell me another area in PJ.",
-    "outside_far": "Sorry, I only know food and drink places in {city} for now, so I can’t look in {place}. If you’re ever in PJ, {areas} have lots of places to eat. Tap one below to search there, or tell me another area in PJ.",
-    "outside_branch": "Sorry, I only know food and drink places in {city} for now, so I can’t look in {asked}. In PJ, {place} is in {areas}. Tap one below to see it.",
+    "outside_lead": "Sorry, I only know food and drink places in {city} for now, so I can’t look in {place}.",
+    "outside_town": "Sorry, {place} is in {town}, outside {city}, the area I cover.",
+    "outside_nearby": "{lead} The closest areas I cover are {areas}. Tap one below to search there, or tell me another area in Petaling Jaya.",
+    "outside_meant": "{lead} Did you mean {meant} in Petaling Jaya? Tap it below, or pick a nearby area.",
+    "outside_far": "{lead} If you’re ever in Petaling Jaya, {areas} have lots of places to eat. Tap one below to search there, or tell me another area in PJ.",
+    "outside_branch": "Sorry, I only know food and drink places in {city} for now, so I can’t look in {asked}. In Petaling Jaya, {place} is in {areas}. Tap one below to see it.",
     "branch_reply": "{place} in {area}"
   },
   "search_point": {
@@ -93,6 +96,7 @@
     "unknown_place": "I couldn't find {place} in {city}. It may not be in my data, or the name may be spelt differently. Which restaurant do you mean?",
     "did_you_mean": "I couldn't find that exact restaurant. Did you mean one of these?",
     "unknown_area": "I couldn't find an area called “{place}” in {city}, which is the area I cover. Which area should I look in?",
+    "unknown_area_guess": "I couldn't find an area called “{place}” in {city}. Did you mean {guess}? Tap it below, or tell me another area.",
     "unknown_area_unnamed": "I couldn't find that area in {city}, which is the area I cover. Which area should I look in?",
     "which_place": "Which {place} do you mean?",
     "place_in_area": "{place} is part of {area}, so I searched there.",
@@ -247,6 +251,15 @@
     "residents_focus": "residents per restaurant",
     "together_row": "Together",
     "ranked_by_share": "Areas ranked by their share of {group}",
+    "ranked_by_figure": "Areas ranked by the {measure} of their {group}, {order} first",
+    "area_figures": {
+      "lowest_price": {"measure": "average meal price", "order": "lowest", "sized": "areas with {min}+ {kind} with a known price"},
+      "highest_price": {"measure": "average meal price", "order": "highest", "sized": "areas with {min}+ {kind} with a known price"},
+      "highest_rating": {"measure": "average rating", "order": "highest", "sized": "areas with {min}+ {kind} rated from {reviews}+ reviews"}
+    },
+    "pj_figures": "Across PJ, {kind} average {price} a meal and a {rating} rating.",
+    "rough_average": "No area has {min} {kind} with this figure, so the areas with the most are ranked: treat it as a rough guide.",
+    "no_averaged_areas": "No area has enough {kind} with a known {measure} to rank them fairly.",
     "ranked_by_number": "Areas ranked by their number of {group}",
     "group_places": {
       "target_segment": "places for {focus}",
@@ -485,6 +498,7 @@
     },
     "compare_share": "the share of their places matching {focus}",
     "compare_number": "the number of their places matching {focus}",
+    "compare_figure": "Ranked the {sized} by the {measure} of those places, {order} first.",
     "thin_prices": "Only {count} of these {many} have a listed price, too few for a firm price point, so treat it as a rough guide."
   }
 }

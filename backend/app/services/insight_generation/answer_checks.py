@@ -175,8 +175,9 @@ def supported_claims(payload: Any, rows: list[dict[str, Any]], unmet: list[list[
         if key == "restaurants" and isinstance(value, list):
             checked[key] = [_checked_place(item, unmet, unsupported, names) for item in value]
         elif isinstance(value, str):
-            checked[key] = _claims(value, noted if key == "introduction" else nobody, unsupported, names,
-                                   whole=key == "introduction")
+            checked[key] = _claims(value, noted if key == "introduction" else nobody, unsupported, names)
+            if key == "introduction" and checked[key] != value.strip():
+                note_turn(opening_trimmed=value)
         else:
             checked[key] = value
     return checked
@@ -191,7 +192,7 @@ def _checked_place(item: Any, unmet: list[list[str]], unsupported: list[str], na
             else value for key, value in item.items()}
 
 
-def _claims(text: str, unmet: list[str], unsupported: list[str], names: list[str], whole: bool = False) -> str:
+def _claims(text: str, unmet: list[str], unsupported: list[str], names: list[str]) -> str:
     if unsupported:
         sentences = re.split(r"(?<=[.!?])\s+", text)
         pattern = re.compile(rf"\b(?:{'|'.join(unsupported)})\b", re.IGNORECASE)
@@ -200,7 +201,7 @@ def _claims(text: str, unmet: list[str], unsupported: list[str], names: list[str
             note_turn(unsupported_comparisons=[sentence for sentence in sentences if sentence not in kept])
         text = " ".join(kept)
     for words in unmet:
-        text = _without_words(text, words, names, whole)
+        text = _without_words(text, words, names)
     return text.strip()
 
 
@@ -209,8 +210,7 @@ CLAUSE_BREAK = re.compile(r"[,;]\s+|\s+[—–-]\s+")
 DANGLING = re.compile(r"\b(?:a|an|the|this|that|these|those|its|their|our|your)(?:\s+[\w-]+)?\s*$", re.IGNORECASE)
 
 
-# whole: the opening drops the sentence, as the app's note already says which places fit.
-def _without_words(text: str, words: str, names: list[str], whole: bool = False) -> str:
+def _without_words(text: str, words: str, names: list[str]) -> str:
     masked = {f"\x00{index}\x00": name for index, name in enumerate(names) if re.search(words, name, re.I)}
     for token, name in masked.items():
         text = text.replace(name, token)
@@ -227,7 +227,7 @@ def _without_words(text: str, words: str, names: list[str], whole: bool = False)
         while breaks and DANGLING.search(sentence[:breaks[-1].start()]):
             breaks.pop()
         head = sentence[:breaks[-1].start()].rstrip() if breaks else ""
-        if re.search(r"\w", head) and not whole:
+        if re.search(r"\w", head):
             kept.append(head + (sentence[-1] if sentence[-1] in ".!?" else "."))
     text = " ".join(kept)
     text = re.sub(r"\b([Aa])n?\s+(?=[aeiouAEIOU])", r"\1n ", text)

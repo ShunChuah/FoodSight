@@ -12,7 +12,7 @@ from ..insight_generation.answer_writer import generate_answer
 from ..insight_generation.graph_evidence import build_graph_evidence
 from ..insight_generation.graph_query import query_graph, saved_plan
 from ..maps.photos import with_photos
-from ..query_generation.coverage import coverage_reply
+from ..query_generation.coverage import asks_food, coverage_reply
 from ..query_generation.gazetteer import words
 from ..query_generation.location import resolve_location
 from ..query_generation.scope import classify_query_scope
@@ -168,7 +168,8 @@ def assess_query_guardrails(user_query: str, conversation_context: str = NO_CONV
         return GuardrailDecision(status="unsupported", scope=screen.scope, message=screen.reason,
                                  suggestions=screen.suggestions)
     location = resolve_location(user_query)
-    if location.kind == "outside" and location.outside:
+    # Declined before the LLM only when its words show food; else the model reads it first.
+    if location.kind == "outside" and location.outside and asks_food(location.text, conversation_context):
         coverage = coverage_reply(location.text, location.outside, conversation_context)
         return GuardrailDecision(status="outside_coverage", scope=screen.scope, message=coverage.message,
                                  location_kind=location.kind, detected_location=location.name,

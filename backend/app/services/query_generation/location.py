@@ -11,6 +11,7 @@ from .coverage import OutsidePlace
 from .cypher_generation import load_vocabulary, whole_city
 from .gazetteer import is_place, outside_place, words
 from .proximity import explicit_radius_meters, place_phrases
+from .scope import in_restaurant_name
 
 LocationKind = Literal["near_user", "named", "outside", "anywhere"]
 POSITION_MODES = ("radius_search", "nearest_search", "walking_proxy", "distance_measurement")
@@ -92,10 +93,13 @@ def named_place(phrases: list[str]) -> str | None:
     limit = policy("gazetteer")["max_name_words"]
     for guess in (False, True):
         for phrase in phrases:
-            tokens = phrase.split()[:limit]
-            for end in range(len(tokens), 0, -1):
+            tokens = phrase.split()
+            for end in range(min(len(tokens), limit), 0, -1):
                 span = " ".join(tokens[:end]).strip(" '’&/-")
                 if span and (whole_city(span) or is_place(span, guess)):
+                    # "pantai seafood" is the restaurant Pantai Seafood, not a place called Pantai.
+                    if end < len(tokens) and in_restaurant_name(" ".join(tokens[:end + 1])):
+                        break
                     return span
     return None
 
