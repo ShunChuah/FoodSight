@@ -385,10 +385,11 @@ function MapPreview({ mapData, darkMode = false, playRequest = 0, script = null,
           setInfo(null);
           return dispatch({ type: "select_place", id: place.attributes.placeId });
         }
-        // A search centre is named on the map already, so only areas open a card.
+        // The legend names each area, so a card opens only when it has figures to add.
         const shape = await hitAt(view, layers.areas, event, "overlayId");
         const overlay = shape && !shape.attributes.whole && overlays.find((item) => item.id === shape.attributes.overlayId);
-        setInfo(overlay ? { title: overlay.label, facts: overlayFacts(overlay.properties), x: event.x, y: event.y } : null);
+        const facts = overlay ? overlayFacts(overlay.properties) : [];
+        setInfo(facts.length ? { title: overlay.label, facts, x: event.x, y: event.y } : null);
       });
 
       viewRef.current = view;
