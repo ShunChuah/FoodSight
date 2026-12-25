@@ -8,6 +8,7 @@ from time import perf_counter, sleep
 from typing import Any
 
 from .cache import GRAPH_ROWS
+from .config import policy
 from .diagnostics import kg_debug, log_timing
 from .messages import response
 
@@ -61,13 +62,7 @@ def execute_cypher(
         log_timing("neo4j.query", started_at, status="skipped_deadline", row_count=0, timeout_s=0, purpose=purpose)
         return CypherExecutionResult([], "error", response("errors.retrieval"))
     try:
-        from neo4j import READ_ACCESS, Query
-
-        driver = _driver(uri, user, password)
-        # Read-only session: the database itself rejects writes, in addition to the query checks.
-        with driver.session(database=database, default_access_mode=READ_ACCESS) as session:
-            query = Query(cypher, timeout=effective_timeout)
-            rows = [dict(record) for record in session.run(query, parameters or {})]
+        rows = _read(uri, user, password, database, cypher, parameters or {}, effective_timeout, purpose)
     except ImportError:
         logger.warning("Neo4j driver is unavailable")
         execution_status = "skipped_missing_driver"
@@ -93,6 +88,35 @@ def execute_cypher(
     if cache:
         GRAPH_ROWS.set(rows, uri, database, cypher, parameters or {})
     return CypherExecutionResult([dict(row) for row in rows], execution_status)
+
+
+def _read(uri, user, password, database, cypher, parameters, budget, purpose) -> list[dict[str, Any]]:
+    from neo4j import READ_ACCESS, Query
+
+    settings = policy("graph_reads")
+    attempts, floor = settings["attempts"], settings["min_attempt_seconds"]
+    started_at = perf_counter()
+    driver = _driver(uri, user, password)
+    for attempt in range(attempts):
+        left = budget - (perf_counter() - started_at)
+        timeout = min(left, max(floor, left / (attempts - attempt)))
+        try:
+            # Read-only session: the database itself rejects writes, in addition to the query checks.
+            with driver.session(database=database, default_access_mode=READ_ACCESS) as session:
+                return [dict(record) for record in session.run(Query(cypher, timeout=timeout), parameters)]
+        except Exception as exc:
+            left = budget - (perf_counter() - started_at)
+            if attempt + 1 >= attempts or left < floor or not _retryable(exc):
+                raise
+            logger.warning("Neo4j read retried after %s", getattr(exc, "code", None) or type(exc).__name__)
+            log_timing("neo4j.retry", started_at, status="retry", purpose=purpose)
+    return []
+
+
+def _retryable(exc: Exception) -> bool:
+    code = getattr(exc, "code", None) or ""
+    is_retryable = getattr(exc, "is_retryable", None)
+    return "TimedOut" in code or isinstance(exc, TimeoutError) or bool(callable(is_retryable) and is_retryable())
 
 
 WARM_UP_QUERIES = (
