@@ -16,7 +16,7 @@ from .answer_evidence import _restaurant_evidence, asked_day
 from .answer_model import _model_answer
 from .answer_prompts import ANSWER_INSTRUCTIONS, CARD_FORMAT, COMPARE_FORMAT, LIST_FORMAT, NOT_CONFIRMED, NOTE_SHOWN
 from .answer_text import _earlier_chat, _without_markers, lead_with
-from .graph_query import few_area_matches, is_the_named_place, named_places, wish_unmet_in_area
+from .graph_query import is_the_named_place, named_places
 from .mix_answer import mix_answer
 from .opening_hours import weekday_today
 from .restaurant_answer import _brand_branches, _render_model_answer, _restaurant_fallback, brand_view
@@ -118,9 +118,8 @@ def _answer(user_query: str, retrieval: RetrievalResult, conversation_context: s
     # A card or an analysis describes its places in full, so only what the whole search lacks is said up front.
     needs = retrieval.needs if layout in ("list", "compare") else tuple(
         need for need in retrieval.needs if not need.per_place)
-    plan, dish_elsewhere = retrieval.query_plan, retrieval.dish_elsewhere and any(need.kind == "dish" for need in needs)
-    wider = not dish_elsewhere and wish_unmet_in_area(plan, retrieval.records, needs)
-    note = lead_with(retrieval.message, ledger.opening(needs, rows, wider, dish_elsewhere))
+    plan = retrieval.query_plan
+    note = lead_with(retrieval.message, ledger.opening(needs, rows, retrieval.follow_up))
     if layout == "mix":
         return mix_answer(user_query, rows, note, conversation_context, deadline, on_answer,
                           business=retrieval.query_plan.business, places=answer_places(rows, layout))
@@ -141,9 +140,6 @@ def _answer(user_query: str, retrieval: RetrievalResult, conversation_context: s
     if card:
         context += f"Today is {weekday_today().capitalize()}.\n\n"
     compare = layout == "compare"
-    if few_area_matches(plan, rows) and not wider and not dish_elsewhere:
-        context += (f"Only {len(rows)} place{'s' if len(rows) > 1 else ''} in the area the user asked about "
-                    "match. In the conclusion, say so in a few words and offer to look across Petaling Jaya.\n\n")
     context += (NOTE_SHOWN.format(note=note) if note else NOT_CONFIRMED) + "\n\n"
     prompt = context + f"Latest question: {user_query}\n\nEvidence:\n" + "\n".join(
         f"[R{index}] {json.dumps(item, ensure_ascii=False, default=str)}" for index, item in enumerate(evidence, 1))

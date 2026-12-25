@@ -49,6 +49,7 @@ from .graph_reads import (
     _area_parameters,
     BRANCHES,
     COUNT_RETURN,
+    detail_column,
     _dish_places,
     area_centre,
     branches,
@@ -67,13 +68,14 @@ from .graph_reads import (
     with_reviewed_places,
 )
 from .competition_landscape import landscape, suggestions
+from .follow_up import FollowUp, follow_up
 from .market_mix import NOT_KNOWN, analyse, compares_nothing, concept_ids, group_places, type_name, works_on_circles
 from .mix_answer import most_over_represented
 from .market_study import circle_members, settings as market_settings, study
 from .opening_hours import _yesterday, hours_on, hours_then, minutes_away, open_now, time_asked
 from .presentation import distance_label, hours_label, radius_label, time_label
-from .why_empty import (Requirement, anyway_offer, blocked, explained, near_miss_plan, near_note, places_meeting,
-                        requirements, unmet_phrase)
+from .why_empty import (Requirement, anyway_offer, blocked, closest_found, explained, graded, near_miss_plan,
+                        near_note, places_meeting, requirements, unmet_phrase)
 from .ranking import Intent, candidate_pool, rank_for_intent, recommendation_intent, without_soft_filters
 
 
@@ -340,6 +342,9 @@ def query_graph(
     if returns_restaurants(plan.cypher) and not plan.business and RESTAURANT_DETAILS_FIELD not in plan.requested_fields:
         rows, dish_miss = _dish_matches(rows, plan, user_query, deadline, wanted, intent if rank else None)
         rows = ledger.without_meal_misses(rows, needs) if rank else rows
+        meal_note = meal_note if any(row.get("restaurant_type") in policy("meals")["not_meals"] for row in rows) \
+            else None
+        time_note = time_note if not all(row.get("open_at_time_asked", True) for row in rows) else None
     kg_debug("Cypher rows", rows)
     for looser, mark in (_looser_plans(plan, user_query) if not rows and loosened_plan is None else ()):
         note_turn(**mark)
@@ -374,7 +379,7 @@ def query_graph(
                                 named_place=named_place)
             if rerun.records:
                 note_turn(near_miss=block.requirement.key)
-                return _with_note(rerun, near_note(block, len(rerun.records)))
+                return _with_note(rerun, near_note(block, rerun.records))
         return _nothing_found(plan, block, among_shown, generated.options, replies, deadline)
     left: list[str] = []
     for name in [*(search_point.left_out if search_point else ()), *place_resolution.left_out_named(named_place),
@@ -391,8 +396,8 @@ def query_graph(
         notes.append(meal_note)
     if time_note:
         notes.append(time_note)
-    if dish_miss is not None and _dish_places_missing(dish_miss):
-        notes.append(_dish_places_missing(dish_miss))
+    if dish_miss is not None and (dish_note := _dish_places_missing(dish_miss)):
+        notes.append(dish_note)
     if counted_note:
         notes.append(counted_note)
     rows = _with_named_places(plan, rows, deadline)
@@ -403,9 +408,13 @@ def query_graph(
     if missing:
         notes.append(response("clarify.left_out_one" if len(missing) == 1 else "clarify.left_out_many",
                               places=_join(missing)))
-    dish_elsewhere = bool(dish_miss and dish_miss.elsewhere)
-    if few_area_matches(plan, rows) or wish_unmet_in_area(plan, rows, needs) or dish_elsewhere:
-        replies["quick_replies"] = [SEARCH_ALL_PJ]
+    offer = FollowUp(response("wishes.wider", wish=dish_miss.dish), SEARCH_ALL_PJ) \
+        if dish_miss is not None and dish_miss.elsewhere else \
+        follow_up(plan, rows, needs, meal=bool(meal), meal_missed=bool(meal_note),
+                  few=loosened_plan is None and few_area_matches(plan, rows),
+                  area_search=_area_search(plan), deadline=deadline) if _place_search(plan) else None
+    if offer:
+        replies["quick_replies"] = [offer.reply]
     elif generated.options:
         # An unclear question answered by its likeliest reading: the other readings are one tap away.
         replies["quick_replies"] = list(generated.options)
@@ -418,8 +427,8 @@ def query_graph(
         map_result=answer_map(plan, map_rows, area_filter=filters_on_area(plan.cypher),
                               timeout_seconds=_query_time(deadline)),
         message=" ".join(notes) or None,
-        dish_elsewhere=dish_elsewhere,
         needs=needs,
+        follow_up=offer.question if offer else None,
     )
 
 
@@ -589,6 +598,9 @@ class DishMiss:
     elsewhere: bool
     shown: int = 0
     unmet: str | None = None
+    closest: int = 0
+    # The places counted are across the city: none where the user looked shows the dish.
+    citywide: bool = False
 
 
 # A named dish outranks soft filters such as price: when no result clearly offers it, search for the dish itself.
@@ -611,13 +623,22 @@ def _dish_matches(rows: list[dict[str, Any]], plan: QueryPlan, user_query: str, 
     found = _dish_places(dish, cuisine, area, budget, ALL_MATCHES if rest else limit, deadline, circle,
                          nearest=bool(circle) and plan.intent.get("ranking") == "distance")
 
-    def miss(places: list[dict[str, Any]], unmet: Callable[[list], str | None]) -> DishMiss:
+    def miss(places: list[dict[str, Any]], unmet: Callable[[list], str | None], closest: int = 0) -> DishMiss:
         shown = [row for row in places if serves_dish(row, dish)]
         across, elsewhere = _dish_across_pj(dish, cuisine, budget, rest, deadline) if area or circle else ([], False)
+        where, near = _searched_name(plan) if area else None, bool(circle) and not area
         if not shown and across and not elsewhere:
-            return DishMiss(dish, None, False, False, len(across), _unmet(across, rest, deadline))
-        return DishMiss(dish, _searched_name(plan) if area else None, bool(circle) and not area, elsewhere,
-                        len(shown), unmet(shown) if shown else None)
+            return DishMiss(dish, where, near, False, len(across), _unmet(across, rest, deadline), citywide=True)
+        return DishMiss(dish, where, near, elsewhere, len(shown), unmet(shown) if shown else None, closest)
+
+    # Dish places missing only limits the near-miss policy grades (never a need like halal) are shown anyway.
+    def graded_misses(places: list[dict[str, Any]]):
+        serving = [row for row in places if serves_dish(row, dish)]
+        missed = _missed(serving, rest, deadline) if serving else []
+        if not missed or not all(graded(requirement) for requirement in missed):
+            return None
+        top = _closest_first(_with_restaurant_details(serving, deadline), missed[0])[:plan.result_limit]
+        return top, miss(places, lambda shown: _unmet(shown, rest, deadline, top, missed), len(top))
 
     if not found and not rows:
         return [], miss([], lambda shown: None)
@@ -627,17 +648,21 @@ def _dish_matches(rows: list[dict[str, Any]], plan: QueryPlan, user_query: str, 
         dropped = [] if kept is None else [row for row in found if row["restaurant_id"] not in kept]
         found = (found if kept is None else [row for row in found if row["restaurant_id"] in kept])[:limit]
         if not found and not rows:
-            return [], miss(dropped, lambda shown: _unmet(shown, rest, deadline))
+            return graded_misses(dropped) or ([], miss(dropped, lambda shown: _unmet(shown, rest, deadline)))
     found = _with_restaurant_details(found, deadline) if found else []
     if wanted:
         opened = _open_at(found, wanted)
         if found and not opened and not rows:
-            return [], miss(found, lambda shown: response("dish.not_open", count=len(shown)))
+            top = found[:plan.result_limit]
+            return top, miss(found, lambda shown: response("dish.not_open", count=len(shown)), len(top))
         found = opened
     # Places that clearly serve the dish come first; close matches fill the rest.
     ids = set()
     confirmed = [row for row in [*rows, *found] if serves_dish(row, dish)
                  and not (row.get("restaurant_id") in ids or ids.add(row.get("restaurant_id")))]
+    anyway = graded_misses(dropped) if not confirmed and dropped else None
+    if anyway:
+        return anyway
     if not confirmed:
         closest = rows if rows else found[:plan.result_limit]
         return closest, miss(dropped, lambda shown: _unmet(shown, rest, deadline)) \
@@ -651,13 +676,25 @@ def _dish_matches(rows: list[dict[str, Any]], plan: QueryPlan, user_query: str, 
     return found, None
 
 
-def _unmet(places: list[dict[str, Any]], rest: list[Requirement], deadline: float | None) -> str:
+def _missed(places: list[dict[str, Any]], rest: list[Requirement], deadline: float | None) -> list[Requirement]:
     ids = [row["restaurant_id"] for row in places]
-    for requirement in rest:
-        kept = places_meeting(ids, [requirement], _query_time(deadline)) if len(rest) > 1 else set()
-        if kept is not None and not kept:
-            return unmet_phrase(requirement, len(places))
-    return response("dish.rest_unmet", count=len(places))
+    return [requirement for requirement in rest
+            if len(rest) == 1 or places_meeting(ids, [requirement], _query_time(deadline)) == set()]
+
+
+def _closest_first(rows: list[dict[str, Any]], requirement: Requirement) -> list[dict[str, Any]]:
+    column, below = detail_column(requirement.label, requirement.prop), requirement.operator in ("<", "<=")
+    numbers = [row for row in rows if isinstance(row.get(column), (int, float))]
+    return sorted(numbers, key=lambda row: row[column], reverse=not below) + [row for row in rows if row not in numbers]
+
+
+# Every requirement none of the places meets, with the closest value among the places shown.
+def _unmet(places: list[dict[str, Any]], rest: list[Requirement], deadline: float | None,
+           shown: list[dict[str, Any]] = (), missed: list[Requirement] | None = None) -> str:
+    total = len(places)
+    missed = _missed(places, rest, deadline) if missed is None else missed
+    phrases = [unmet_phrase(requirement, total) + closest_found(requirement, total, shown) for requirement in missed]
+    return (" and " if total == 1 else " or ").join(phrases) or response("dish.rest_unmet", count=total)
 
 
 def _dish_across_pj(dish: str, cuisine: str | None, budget: bool, rest: list[Requirement],
@@ -672,12 +709,12 @@ def _dish_across_pj(dish: str, cuisine: str | None, budget: bool, rest: list[Req
 
 def _no_dish_place(plan: QueryPlan, miss: DishMiss, replies: dict) -> RetrievalResult:
     city = policy("coverage")["city"]
-    if _dish_places_missing(miss):
-        message = _dish_places_missing(miss)
-    elif miss.elsewhere and miss.near:
-        message = response("dish.none_near", dish=miss.dish)
+    here = response("dish.none_near", dish=miss.dish) if miss.near else \
+        response("dish.none_in", dish=miss.dish, where=miss.area or city)
+    if note := _dish_places_missing(miss):
+        message = f"{here} {note}" if miss.citywide else note
     else:
-        message = response("dish.none_in", dish=miss.dish, where=miss.area if miss.elsewhere and miss.area else city)
+        message = here if miss.elsewhere else response("dish.none_in", dish=miss.dish, where=city)
     if miss.elsewhere and (miss.area or miss.near):
         replies["quick_replies"] = [SEARCH_ALL_PJ]
         message = f"{message} {response('why_empty.wider')}"
@@ -688,8 +725,12 @@ def _no_dish_place(plan: QueryPlan, miss: DishMiss, replies: dict) -> RetrievalR
 def _dish_places_missing(miss: DishMiss) -> str | None:
     if not (miss.shown and miss.unmet):
         return None
-    return response("dish.none_meeting_near" if miss.near else "dish.none_meeting", count=miss.shown, dish=miss.dish,
-                    where=miss.area or policy("coverage")["city"], requirement=miss.unmet)
+    city = policy("coverage")["city"]
+    near = miss.near and not miss.citywide
+    note = response("dish.none_meeting_near" if near else "dish.none_meeting", count=miss.shown, dish=miss.dish,
+                    where=city if miss.citywide else miss.area or city, requirement=miss.unmet,
+                    closest=response("dish.closest", count=miss.closest) if miss.closest else "")
+    return f"{response('why_empty.no_exact')} {note}" if miss.closest else note
 
 
 # A budget only orders dish places; it never filters them.
@@ -731,8 +772,7 @@ def _search_circle(plan: QueryPlan, rows: list[dict[str, Any]] | None = None, qu
     return (found["latitude"], found["longitude"], radius) if radius else None
 
 
-NO_STUDY_AREAS = ("I couldn't find enough restaurants in those areas to compare. Try another area, or ask about all "
-                  "of Petaling Jaya.")
+NO_STUDY_AREAS = response("analyst.no_study_areas")
 
 
 AREA_LEFT_OUT = "The user means {areas}, but the query has no area filter. Keep it to that area."
@@ -905,11 +945,11 @@ def _market_mix(plan: QueryPlan, analysis: str, deadline: float | None, replies:
     where = f" in {area_label(area)}" if area else " in PJ"
     if analysis == "what_to_open":
         top = next((row["group"] for row in rows if row.get("role") == "Top opportunity"), None)
-        replies["quick_replies"] = [f"Which area in PJ suits a new {top} outlet?"] if top else []
+        replies["quick_replies"] = [response("analyst.where_next", group=top)] if top else []
     elif analysis in ("pricing", "compare_areas"):
         replies["quick_replies"] = []
     else:
-        replies["quick_replies"] = [f"What kind of restaurant should I open{where}?"]
+        replies["quick_replies"] = [response("analyst.what_next", where=where)]
     compared = analysis == "compare_areas"
     shaded = compared and rows[0].get("mix_by") == "residents"
     marked = {row["group"]: {"rank": row["rank"], **({"named": True} if row.get("named") else {}),
@@ -1006,10 +1046,8 @@ def _with_concept_gaps(area: dict[str, Any], category: str | None, deadline: flo
 
 
 RESIDENT_FIGURES = ("restaurants", "residents", "residents_per_restaurant")
-NO_COMPARE_GROUP = ("I couldn't tell what to compare the areas on. Try, for example, \"Which areas have the most "
-                    "places for students?\" or \"Which areas have the most offices nearby?\"")
-NO_PRICING_CONCEPT = ("I couldn't tell which kind of place to price. Tell me the concept, for example \"How should I "
-                      "price a Japanese restaurant in SS 2?\"")
+NO_COMPARE_GROUP = response("analyst.no_compare_group")
+NO_PRICING_CONCEPT = response("analyst.no_pricing_concept")
 # A place in no food cluster has no recorded competitors: the nearest places that share a cuisine with it.
 NEARBY_RIVALS = """
 MATCH (t:Restaurant)
@@ -1028,8 +1066,6 @@ RETURN r.restaurant_id AS restaurant_id, t.restaurant_id AS anchor_id, t.name AS
 ORDER BY distance_m
 LIMIT 5
 """.strip()
-NEARBY_RIVALS_NOTE = ("It has no competitors recorded in its food cluster, so these are the nearest places within "
-                      "{radius} that serve the same cuisine.")
 
 
 def _nearby_rivals(plan: QueryPlan, deadline: float | None) -> RetrievalResult | None:
@@ -1044,7 +1080,7 @@ def _nearby_rivals(plan: QueryPlan, deadline: float | None) -> RetrievalResult |
     rows = _with_restaurant_details([{key: _plain(value) for key, value in row.items()} for row in execution.records],
                                     deadline)
     return RetrievalResult(status="success", query_plan=plan, records=rows,
-                           message=NEARBY_RIVALS_NOTE.format(radius=distance_label(radius)),
+                           message=response("analyst.nearby_rivals", radius=distance_label(radius)),
                            map_result=answer_map(plan, rows, area_filter=False, timeout_seconds=_query_time(deadline)))
 
 
@@ -1463,31 +1499,27 @@ def few_area_matches(plan: QueryPlan, rows: list[dict[str, Any]]) -> bool:
     return 0 < len(rows) < min(FEW_RESULTS, plan.result_limit) and _area_search(plan)
 
 
-# A wish no place found in the area shows is worth looking for across PJ.
-def wish_unmet_in_area(plan: QueryPlan, rows: list[dict[str, Any]], needs: tuple) -> bool:
-    return not plan.business and _area_search(plan) and bool(ledger.unmet_by_all(rows, needs))
-
-
-def _area_search(plan: QueryPlan) -> bool:
-    return (returns_restaurants(plan.cypher) and filters_on_area(plan.cypher)
+# A diner's search for places, which a follow-up can widen.
+def _place_search(plan: QueryPlan) -> bool:
+    return (not plan.business and returns_restaurants(plan.cypher)
             and RESTAURANT_DETAILS_FIELD not in plan.requested_fields and not named_places(plan)
             # A named restaurant's branches are the whole answer, not a short list to widen.
             and not (plan.intent or {}).get("places"))
+
+
+def _area_search(plan: QueryPlan) -> bool:
+    return _place_search(plan) and filters_on_area(plan.cypher)
 
 
 def _widened_note(radius: int) -> str:
     return response("loosened.radius", distance=radius_label(radius))
 
 
-SEARCH_ALL_PJ = "Search all of Petaling Jaya"
-NO_RESULTS_IN_AREA = ("Sorry, I couldn't find anything that matches in that area. Would you like me to look across "
-                      "Petaling Jaya instead?")
-NO_MATCHES_IN_AREA = ("The available records show no matching places in that area, so a new outlet there would have "
-                      "no direct competitors yet. Would you like me to look across Petaling Jaya instead?")
-NO_COMPETITORS = ("I couldn't find any direct competitors recorded for that place yet. Ask me about places of the "
-                  "same cuisine or price in its area instead.")
-NO_RESULTS = ("Sorry, I couldn't find anything that matches. You could try a different cuisine, a wider budget "
-              "or another area.")
+SEARCH_ALL_PJ = response("follow_up.city_reply")
+NO_RESULTS_IN_AREA = response("why_empty.none_in_area")
+NO_MATCHES_IN_AREA = response("analyst.none_in_area")
+NO_COMPETITORS = response("analyst.no_competitors")
+NO_RESULTS = response("errors.no_results_hint")
 
 
 # An area the user means ("there" after a study of PJU 5) that the query left out.
@@ -1664,8 +1696,7 @@ SYSTEM_PHRASES = ((re.compile(r"\s+(?:in|from) (?:the|this|my|our) (?:database|d
                   (re.compile(r"\b(?:the|this|my|our) (?:database|dataset|data)\b", re.IGNORECASE), "my information"),
                   (re.compile(r"\bqueries\b", re.IGNORECASE), "searches"),
                   (re.compile(r"\bquery\b", re.IGNORECASE), "search"))
-UNSUPPORTED_REQUEST = ("Sorry, I don't have that information yet, so I can't search by it. I can help with cuisines, "
-                       "prices, ratings, opening hours, halal status, and services like delivery or reservations.")
+UNSUPPORTED_REQUEST = response("errors.unsupported_request")
 
 
 def _friendly_reason(reason: str | None) -> str:

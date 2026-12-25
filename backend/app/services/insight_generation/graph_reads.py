@@ -46,6 +46,14 @@ RETURN position, r.restaurant_id AS restaurant_id, r.name AS restaurant_name, r.
 ORDER BY position
 """.strip()
 
+
+# The detail column holding a node property ("PriceRange", "avg_meal_price" -> "average_price"), read from the query.
+def detail_column(label: str, prop: str) -> str | None:
+    node = re.search(rf"\((\w+):{label}\)", RESTAURANT_DETAILS)
+    column = re.search(rf"\b{node[1]}\.{prop} AS (\w+)", RESTAURANT_DETAILS) if node else None
+    return column[1] if column else None
+
+
 OPENING_HOURS = ("MATCH (r:Restaurant)-[:HAS_HOURS]->(h:OperatingHours) WHERE r.restaurant_id IN $ids "
                  "RETURN r.restaurant_id AS restaurant_id, "
                  "h {.monday, .tuesday, .wednesday, .thursday, .friday, .saturday, .sunday, .is_24_7} AS hours")

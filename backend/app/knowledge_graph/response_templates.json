@@ -37,6 +37,8 @@
     "unknown": "Sorry, I didn’t quite get that. Could you try rephrasing it?",
     "answer": "Sorry, something went wrong while I was putting your answer together. Please try again.",
     "no_results": "Sorry, I couldn’t find anything that matches.",
+    "no_results_hint": "Sorry, I couldn’t find anything that matches. You could try a different cuisine, a wider budget or another area.",
+    "unsupported_request": "Sorry, I don’t have that information yet, so I can’t search by it. I can help with cuisines, prices, ratings, opening hours, halal status, and services like delivery or reservations.",
     "unavailable": "Sorry, I can’t look up restaurants right now. Please try again in a moment.",
     "retrieval": "Sorry, I couldn’t get that information just now. Please try again.",
     "validation": "Sorry, I couldn’t run that search. Could you try asking in a different way?",
@@ -106,7 +108,15 @@
     "branches_elsewhere": "I couldn't find {place} in {asked}. {place} has {count} branches in {city}; the closest are in {areas}."
   },
   "follow_up": {
-    "none_of_shown": "None of the places I just showed match that. Ask me to search the whole area for it instead."
+    "none_of_shown": "None of the places I just showed match that. Ask me to search the whole area for it instead.",
+    "limit": "Would you like to see {places}{fit}?",
+    "radius": "Would you like me to look further out, within {distance}{fit}?",
+    "city": "Would you like me to look across Petaling Jaya{fit}?",
+    "city_reply": "Search all of Petaling Jaya",
+    "fit_wish": ", where {count:one place offers|some places offer} {wish}",
+    "fit_meal": ", where {count:one place serves|some places serve} full meals",
+    "fit_more": " for more choices",
+    "only_these": "{count:This is the only match|These are the only matches} in the area you asked about."
   },
   "why_empty": {
     "many": "I found {count} places that match the rest of your search, but none {requirement}{found}.",
@@ -114,6 +124,8 @@
     "shown_many": "None of the {count} places I just showed {requirement}{found}.",
     "shown_one": "The place I just showed {requirement}{found}.",
     "wider": "Would you like me to look across Petaling Jaya for it?",
+    "none_in_area": "Sorry, I couldn’t find anything that matches in that area. Would you like me to look across Petaling Jaya instead?",
+    "no_exact": "I couldn't find an exact match.",
     "near_many": "None of the {count} places that match the rest of your search {requirement}, so {shown:this is the one|these are the ones} closest to it{found}.",
     "near_one": "The only place that matches the rest of your search {requirement}{found}, but it comes closest.",
     "anyway_question": "Would you like to see {places} instead?",
@@ -159,8 +171,9 @@
     "some_confirmed": "Only {names} clearly offer {dish}, going by their names or reviews; the {others:other is a close match|others are close matches}.",
     "none_in": "I couldn't find a place in {where} that serves {dish}: my data has no menus, and no place's name or reviews there mention it.",
     "none_near": "I couldn't find a place close by that serves {dish}: my data has no menus, and no place's name or reviews nearby mention it.",
-    "none_meeting": "{count:The only place|None of the {count} places} in {where} whose name or reviews mention {dish} {requirement}.",
-    "none_meeting_near": "{count:The only place|None of the {count} places} close by whose name or reviews mention {dish} {requirement}.",
+    "none_meeting": "{count:The only place|None of the {count} places} in {where} whose name or reviews mention {dish} {requirement}{closest}.",
+    "none_meeting_near": "{count:The only place|None of the {count} places} close by whose name or reviews mention {dish} {requirement}{closest}.",
+    "closest": ", so {count:here it is as the closest match|these are the closest matches}",
     "not_open": "{count:is not|is} open at that time",
     "rest_unmet": "{count:does not match|matches} the rest of your search",
     "evidence_named": "{dish}: in its name or description",
@@ -245,6 +258,8 @@
     "decline": "Sorry, I don't recommend pubs, bars or places for drinking alcohol, as drinking isn't good for your health. How about a cafe, a dessert place or a supper spot instead?"
   },
   "analyst": {
+    "where_next": "Which area in PJ suits a new {group} outlet?",
+    "what_next": "What kind of restaurant should I open{where}?",
     "circle": "the {radius} around {place}",
     "circle_empty": "I found no open places within {radius} of {places}. Try a wider distance.",
     "at_a_glance": "Key facts",
@@ -332,6 +347,12 @@
     "landscape_stands": "**Verdict for {where}:** {group}, {meaning}.",
     "landscape_between": "**Verdict for {where}:** no clear call, as competition is {compared} and demand is {meaning}.",
     "nearest_outside": "No direct competitor is recorded in {where}, so these are the nearest ones outside it, measured from its centre.",
+    "none_in_area": "The available records show no matching places in that area, so a new outlet there would have no direct competitors yet. Would you like me to look across Petaling Jaya instead?",
+    "no_competitors": "I couldn’t find any direct competitors recorded for that place yet. Ask me about places of the same cuisine or price in its area instead.",
+    "nearby_rivals": "It has no competitors recorded in its food cluster, so these are the nearest places within {radius} that serve the same cuisine.",
+    "no_study_areas": "I couldn’t find enough restaurants in those areas to compare. Try another area, or ask about all of Petaling Jaya.",
+    "no_compare_group": "I couldn’t tell what to compare the areas on. Try, for example, “Which areas have the most places for students?” or “Which areas have the most offices nearby?”",
+    "no_pricing_concept": "I couldn’t tell which kind of place to price. Tell me the concept, for example “How should I price a Japanese restaurant in SS 2?”",
     "not_meal_competitors": "I counted restaurants only, leaving out {names}.",
     "unrated": "No rating yet: {names}.",
     "themes": "What reviewers mention",
