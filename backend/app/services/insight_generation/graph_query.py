@@ -9,9 +9,11 @@ from . import opening_hours
 from ...contracts import EvidenceScope, QueryPlan, RetrievalResult
 from ..maps.answer_map import answer_map, site_map_result
 from ..query_generation.coverage import MAX_SUGGESTIONS, coverage_reply, join_all, short_area
+from ..query_generation.location import resolve_location
 from ..query_generation.gazetteer import _metres, Place, known_area, places_called, words
 from ..query_generation.proximity import coordinates_from_context, default_radius
 from ..query_generation.cypher_generation import (
+    AREA_FIGURES,
     CUISINE_NAMES,
     DEFAULT_MIN_REVIEWS,
     DEFAULT_RADIUS,
@@ -153,9 +155,11 @@ def query_graph(
         if branch_reply:
             return branch_reply
         named_areas = (*generated.areas, *([named[0]] if named else []))
-        outside = next(filter(None, (place_resolution.declined_place(area, deadline) for area in named_areas)), None)
+        # A food question the model declined without naming its place.
+        outside = next(filter(None, (place_resolution.declined_place(area, deadline) for area in named_areas)), None) \
+            or (resolve_location(user_query).outside if generated.food else None)
         if outside:
-            coverage = coverage_reply(user_query, outside, conversation_context)
+            coverage = coverage_reply(user_query, outside, conversation_context, food=generated.food)
             replies["quick_replies"] = list(coverage.suggestions)
             return RetrievalResult(status="unsupported", query_plan=QueryPlan(), message=coverage.message)
         reason = _friendly_reason(generated.reply)
@@ -177,7 +181,7 @@ def query_graph(
         if isinstance(around, Clarification):
             return _ask(replies, around, plan)
         if isinstance(around, Outside):
-            return place_resolution.outside_reply(user_query, around.place, conversation_context, replies)
+            return place_resolution.outside_reply(user_query, around.place, conversation_context, replies, plan.food)
         search_point = around
         # An analysis counts the places around them itself; only a search measures from them.
         if not search_point or plan.intent.get("analysis", "none") == "none":
@@ -840,8 +844,9 @@ def _market_mix(plan: QueryPlan, analysis: str, deadline: float | None, replies:
                 radius: int | None = None) -> RetrievalResult:
     competitors = None
     intent = plan.intent
-    if analysis == "compare_areas" and compares_nothing(intent.get("mix_by") or "type", intent.get("focus"),
-                                                        intent.get("category"), intent.get("cuisines")):
+    ranked_by = intent.get("areas_by") or "share"
+    if analysis == "compare_areas" and ranked_by not in AREA_FIGURES and compares_nothing(
+            intent.get("mix_by") or "type", intent.get("focus"), intent.get("category"), intent.get("cuisines")):
         analysis, circles = "density", []
         plan = replace(plan, intent={**plan.intent, "analysis": analysis})
         note_turn(compare_without_group="density")
@@ -877,7 +882,7 @@ def _market_mix(plan: QueryPlan, analysis: str, deadline: float | None, replies:
         analysis, plan.intent.get("areas") or [], timeout_seconds=_query_time(deadline),
         mix_by=plan.intent.get("mix_by") or "type", category=plan.intent.get("category"), competitor_ids=competitors,
         focus=plan.intent.get("focus") or [], cuisines=plan.intent.get("cuisines") or [],
-        by_number=plan.intent.get("areas_by") == "number", members=members, radius_m=radius)
+        ranked_by=ranked_by, members=members, radius_m=radius)
     note_turn(analysis=analysis, rows=len(found[0]) if found else None)
     if found is None:
         return RetrievalResult(status="execution_error", query_plan=plan, message=response("errors.retrieval"),
@@ -886,7 +891,12 @@ def _market_mix(plan: QueryPlan, analysis: str, deadline: float | None, replies:
     if not rows and circles and analysis != "compare_areas":
         return RetrievalResult(status="no_results", query_plan=plan, message=_no_places_around(circles, radius))
     if not rows and analysis == "compare_areas":
-        return RetrievalResult(status="no_results", query_plan=plan, message=NO_COMPARE_GROUP)
+        figure = wording("analyst")["area_figures"].get(ranked_by)
+        category = plan.intent.get("category")
+        kind = " ".join([*(plan.intent.get("cuisines") or []), *([category] if category not in (None, "none") else []),
+                         "places"])
+        return RetrievalResult(status="no_results", query_plan=plan, message=response(
+            "analyst.no_averaged_areas", kind=kind, measure=figure["measure"]) if figure else NO_COMPARE_GROUP)
     if not rows:
         return _ask(replies, clarification.area_not_found(next(iter(plan.intent.get("areas") or []), None)))
     plan = replace(plan, business=plan.business or analysis in ("what_to_open", "pricing"))

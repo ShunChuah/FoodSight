@@ -594,7 +594,18 @@ def _focus_text(rows: list[dict[str, Any]]) -> str:
         return response("analyst.residents_focus")
     if first["mix_by"] == "nearby":
         return " and ".join(NEARBY_NAMES.get(kind, kind).lower() for kind in first["focus"]) + " nearby"
+    if not first["focus"]:
+        return _kind_plural(rows)
     return _group_places(first) + _among(rows)
+
+
+def _area_figure(rows: list[dict[str, Any]]) -> dict[str, str] | None:
+    return wording("analyst")["area_figures"].get(rows[0].get("ranked_by"))
+
+
+def area_figure_sized(rows: list[dict[str, Any]]) -> str:
+    return _area_figure(rows)["sized"].format(min=rows[0]["min_averaged"], kind=sized_kind(rows),
+                                              reviews=policy("market_mix")["rated_minimum_reviews"])
 
 
 def _group_places(first: dict[str, Any]) -> str:
@@ -605,6 +616,10 @@ def _group_places(first: dict[str, Any]) -> str:
 def _compare_title(rows: list[dict[str, Any]]) -> str:
     if rows[0]["mix_by"] in ("nearby", "residents"):
         return f"Areas ranked by {_focus_text(rows)}"
+    figure = _area_figure(rows)
+    if figure:
+        return response("analyst.ranked_by_figure", measure=figure["measure"], order=figure["order"],
+                        group=_focus_text(rows))
     return response("analyst.ranked_by_number" if rows[0].get("by_number") else "analyst.ranked_by_share",
                     group=_focus_text(rows))
 
@@ -629,6 +644,13 @@ def _compare_table(rows: list[dict[str, Any]]) -> list[str]:
             return area_title(row["group"])
         return f"**{area_title(row['group'])}**" + (f" (ranked {row['rank']})" if row["rank"] != position else "")
 
+    if _area_figure(rows):
+        focused = bool(rows[0]["focus"])
+        return _table(["Area", "Restaurants", *([matched] if focused else []), "Average meal price", "Average rating"],
+                      [False, True, *([True] if focused else []), True, True],
+                      [[name(row, position), str(row["restaurants"]), *([str(row["places"])] if focused else []),
+                        _money(row.get("average_price")) or "–", _rating(row.get("average_rating"))]
+                       for position, row in enumerate(rows, 1)])
     return _table(["Area", "Restaurants", matched, "Share", "Average rating"], [False, True, True, True, True],
                   [[name(row, position), str(row["restaurants"]), str(row["places"]), _pct(row["share_pct"]),
                     _rating(row.get("average_rating"))] for position, row in enumerate(rows, 1)])
@@ -643,6 +665,12 @@ def compare_highlights(rows: list[dict[str, Any]]) -> list[str]:
         return [response("analyst.residents_pj", count=f"{count:,}")] if count else lines
     if first["mix_by"] == "nearby":
         return lines
+    if _area_figure(rows) and first.get("rough_average"):
+        lines.append(response("analyst.rough_average", min=policy("market_mix")["min_averaged_places"],
+                              kind=_focus_text(rows)))
+    if _area_figure(rows) and first.get("pj_average_price") is not None:
+        lines.append(response("analyst.pj_figures", kind=_focus_text(rows), price=_money(first["pj_average_price"]),
+                              rating=_rating(first.get("pj_average_rating"))))
     if first.get("pj_share_pct") is not None:
         lines.append(response("analyst.pj_share", share=_pct(first["pj_share_pct"]), kind=_kind_plural(rows),
                               matching=_group_places(first)))
@@ -663,7 +691,8 @@ def _focused(rows: list[dict[str, Any]]) -> bool:
 def _default_answer(rows: list[dict[str, Any]]) -> str:
     where, kind = _where(rows), rows[0]["analysis"]
     if kind == "compare_areas":
-        return f"Here is how the areas compare on {_focus_text(rows)}."
+        figure = _area_figure(rows)
+        return f"Here is how the areas compare on {figure['measure'] if figure else _focus_text(rows)}."
     if kind == "pricing":
         return response("analyst.price_default", where=where, **pool_words(rows))
     if kind == "density":
@@ -737,6 +766,7 @@ def render_mix(rows: list[dict[str, Any]], payload: dict | None = None, business
     elif kind == "compare_areas":
         # Named places are all compared, whatever their size.
         sized = "" if rows[0].get("by_number") or rows[0].get("around_m") else \
+            f" ({area_figure_sized(rows)})" if _area_figure(rows) else \
             f" (areas with {rows[0]['min_restaurants']}+ open {sized_kind(rows)})"
         lines += ["", f"**{_compare_title(rows)}**{sized}", "", *_compare_table(rows)]
         highlights = compare_highlights(rows)
@@ -792,6 +822,7 @@ def _for_reader(rows: list[dict[str, Any]], business: bool) -> list[dict[str, An
 def _evidence(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     hidden = {"analysis", "area_name", "area_names", "areas_left_out", "area_restaurants", "pj_restaurants", "score",
               "all_median_reviews", "mix_by", "category", "cuisines", "focus", "most_places", "min_restaurants", "by_number",
+              "ranked_by", "min_averaged", "rough_average",
               "around_m",
               "compared", "denser_area", "next_area", "density_verdict", "denser_by_pct", "pj_middle_per_km2",
               "demand_basis", "small_sample", "existing_ids", "together_places", "together_share_pct",
@@ -813,7 +844,8 @@ def _evidence(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
              "demand": "how busy they are against the same kind across PJ",
              "demand_reviews": "Google reviews of a typical one, for demand",
              "demand_against": "Google reviews of the typical one it is compared with",
-             "reviewed_places": "places here with a review count",
+             "reviewed_places": "places here with a review count", "priced_places": "places here with a known price",
+             "rated_places": f"places here rated from {policy('market_mix')['rated_minimum_reviews']}+ reviews",
              "residents": "estimated residents", "residents_per_restaurant": "estimated residents per restaurant",
              "all_median_reviews": "Google reviews of a typical place of any kind",
              "restaurants": f"{_narrowed(rows) or 'restaurants'} in this area"}

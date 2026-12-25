@@ -38,6 +38,7 @@ class Place:
     source: str = "map"
     brand: str = ""
     id: str | None = None   # a restaurant's restaurant_id
+    town: str = ""   # outside the city: "Subang Jaya"
 
 
 def _settings() -> dict:
@@ -85,13 +86,46 @@ def _centre(rings: list) -> tuple[float, float]:
 
 
 @lru_cache(maxsize=1)
+def _osm_file() -> dict:
+    return json.loads(OSM_PATH.read_text(encoding="utf-8")) if OSM_PATH.exists() else {}
+
+
+@lru_cache(maxsize=1)
 def _file_rows() -> tuple[dict, ...]:
-    if not OSM_PATH.exists():
-        return ()
     return tuple({"name": name, "type": place["type"], "lat": place["lat"], "lon": place["lon"],
                   "source": "map", "brand": place.get("brand", "")}
-                 for place in json.loads(OSM_PATH.read_text(encoding="utf-8"))["places"]
+                 for place in _osm_file().get("places", [])
                  for name in [place["name"], *place.get("alt", [])])
+
+
+def _file_towns() -> list[dict]:
+    return _osm_file().get("towns", [])
+
+
+_TOWNS: dict = {}
+
+
+# Town outlines, smallest first, except those holding most of the city (Selangor).
+def _towns(bounds: dict) -> list[tuple[str, bool, list]]:
+    files = _file_rows()
+    if _TOWNS.get("areas") is not bounds["areas"] or _TOWNS.get("files") is not files:
+        centres = [_centre(rings) for _, rings in bounds["areas"]]
+        kinds = _settings()["town_kinds"]
+        _TOWNS.update(areas=bounds["areas"], files=files,
+                      names={words(row["name"]) for row in files if row["type"] in kinds},
+                      towns=[(town["name"], bool(town.get("named_after_town")), town["rings"]) for town in _file_towns()
+                             if sum(_inside(lon, lat, town["rings"]) for lat, lon in centres) * 2 <= len(centres)])
+    return _TOWNS["towns"]
+
+
+# "SS 17": Subang Jaya; "" for a town itself ("Puchong", "Rawang" station) or a name that says its town.
+def _town(place: "Place", bounds: dict) -> str:
+    towns = _towns(bounds)
+    if place.kind in _settings()["town_kinds"] or words(place.name) in _TOWNS["names"]:
+        return ""
+    holding = [(name, named) for name, named, rings in towns if _inside(place.longitude, place.latitude, rings)]
+    name = next((name for name, named in holding if named), holding[0][0] if holding else "")
+    return "" if not name or _within(words(place.name), words(name)) else name
 
 
 _GRAPH_ROWS: list = []
@@ -120,7 +154,8 @@ def _entries() -> tuple[tuple[tuple[str, ...], dict], ...]:
     if _KEYED.get("graph") is not graph or _KEYED.get("size") != len(graph) or _KEYED.get("files") is not files:
         entries = tuple((words(row["name"]), row) for row in (*graph, *files))
         _KEYED.update(graph=graph, size=len(graph), files=files, entries=entries,
-                      words={word for key, _ in entries for word in key})
+                      words={word for key, _ in entries for word in key},
+                      areas={key for key, row in entries if row.get("source") == "area"})
     return _KEYED["entries"]
 
 
@@ -243,7 +278,7 @@ def _placed(row: dict) -> Place:
     closest = sorted((item for item in bounds["areas"] if not stocked or item[0] in stocked),
                      key=lambda item: _km(lon, lat, item[1]))
     nearby = tuple(dict.fromkeys(short_area(name) for name, _ in closest))[:_settings()["nearby_areas"]]
-    return replace(place, inside=False, nearby=nearby)
+    return replace(place, inside=False, nearby=nearby, town=_town(place, bounds))
 
 
 def _metres(first: Place, second: Place) -> float:
@@ -387,11 +422,38 @@ def areas_named(name: str) -> list[str]:
     return list(dict.fromkeys(row["area"] for row in _graph_rows() if row.get("area") and words(row["name"]) == wanted))
 
 
+# The user's words if a source knows them, else the model's full name ("KD": Kota Damansara) if known.
+def written_out(said: str, full: str) -> str:
+    if not words(full) or words(full) == words(said) or areas_named(said) \
+            or places_called(said, exact_only=True, guess=False):
+        return said
+    return full if areas_named(full) or places_called(full, guess=False) else said
+
+
 # The graph areas a text names by any of their names ("SS2", "SEA Park"); the city's own name is no area.
 def areas_in(text: str) -> list[str]:
     said, city = words(text), words(policy("coverage")["city"])
     return list(dict.fromkeys(row["area"] for row in _graph_rows() if row.get("area") and words(row["name"])
                               and words(row["name"]) != city and _within(said, words(row["name"]))))
+
+
+# A code the city has no area for ("SS 17") may mean its area of the same number under the other code (Seksyen 17).
+def meant_area(name: str) -> str | None:
+    wanted = words(name)
+    other = _settings()["code_may_mean"].get(wanted[0]) if len(wanted) >= 2 and wanted[1].isdigit() else None
+    entries = _entries()
+    if not other or wanted in _KEYED["areas"]:
+        return None
+    meant = (*words(other), *wanted[1:])
+    return next((row["area"] for key, row in entries if key == meant and row.get("source") == "area"), None)
+
+
+# Areas a name likely means, surest first: meant_area, then areas of places with that name.
+def likely_areas(name: str | None) -> list[str]:
+    if not name:
+        return []
+    found = [meant_area(name), *(place.area for place in places_called(name) if place.inside and place.area)]
+    return list(dict.fromkeys(area for area in found if area))[:_settings()["max_candidates"]]
 
 
 def known_area(name: str, timeout_seconds: float | None = None) -> bool | None:
@@ -408,7 +470,7 @@ def outside_place(name: str, timeout_seconds: float | None = None) -> OutsidePla
     places = places_called(name, exact_only=True)
     if not places or not all(place.inside is False for place in places):
         return None
-    return OutsidePlace(" ".join(str(name).split()), places[0].nearby)
+    return OutsidePlace.of(name, places[0])
 
 
 # A neighbourhood across several areas is listed once.
@@ -427,7 +489,9 @@ def describe(places: list[Place]) -> str:
                     ", one neighbourhood across the areas " + ", ".join(f"\"{name}\"" for name in areas)) if areas else ""
             lines.append(f"- {where}: inside {policy('coverage')['city']}{area}")
         elif place.inside is False:
-            lines.append(f"- {where}: outside {policy('coverage')['city']}; closest areas: {', '.join(place.nearby)}")
+            town = f", in {place.town}" if place.town else ""
+            lines.append(f"- {where}: outside {policy('coverage')['city']}{town}; "
+                         f"closest areas: {', '.join(place.nearby)}")
         else:
             lines.append(f"- {where}")
     return "\n".join(lines)

@@ -99,7 +99,7 @@ def from_model_area(plan: QueryPlan, generate: Callable, question: str, conversa
     exact = places_called(name, exact_only=True)
     if exact and all(place.inside is False for place in exact):
         note_turn(gazetteer={"name": name, "places": [place.name for place in exact], "decision": "outside"})
-        return outside_reply(question, OutsidePlace(name, exact[0].nearby), conversation_context, replies)
+        return outside_reply(question, OutsidePlace.of(name, exact[0]), conversation_context, replies, plan.food)
     # ... or the name is the city's own area spelt another way ("Section 14"), and the filter takes its real name.
     respelt = _respelt_area(plan, name, places, deadline)
     if respelt:
@@ -117,16 +117,17 @@ def from_model_area(plan: QueryPlan, generate: Callable, question: str, conversa
         outside = [place for place in places if place.inside is False]
         if places and not outside:
             return None
-        return outside_reply(question, OutsidePlace(name, outside[0].nearby if outside else ()), conversation_context,
-                             replies)
+        return outside_reply(question, OutsidePlace.of(name, outside[0] if outside else None), conversation_context,
+                             replies, decided.food)
     if decided.status == "success" and decided.plan:
         return searched_place(replace(decided.plan, business=plan.business or decided.plan.business), name, places,
                               deadline)
     return None
 
 
-def outside_reply(question: str, place: OutsidePlace, conversation_context: str, replies: dict) -> RetrievalResult:
-    reply = coverage_reply(question, place, conversation_context)
+def outside_reply(question: str, place: OutsidePlace, conversation_context: str, replies: dict,
+                  food: bool = False) -> RetrievalResult:
+    reply = coverage_reply(question, place, conversation_context, food=food)
     replies["quick_replies"] = list(reply.suggestions)
     return RetrievalResult(status="unsupported", query_plan=QueryPlan(), message=reply.message)
 
@@ -320,7 +321,7 @@ def declined_place(name: str, deadline: float | None) -> OutsidePlace | None:
         return None
     places = places_called(name)
     if places and all(place.inside is False for place in places):
-        return OutsidePlace(" ".join(name.split()), places[0].nearby)
+        return OutsidePlace.of(name, places[0])
     return None
 
 

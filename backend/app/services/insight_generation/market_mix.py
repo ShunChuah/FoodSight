@@ -7,7 +7,7 @@ from functools import lru_cache
 from statistics import mean, median, quantiles
 from typing import Any
 
-from ..query_generation.cypher_generation import MIX_COLUMNS, RECOMMENDATION, load_vocabulary
+from ..query_generation.cypher_generation import AREA_FIGURES, MIX_COLUMNS, RECOMMENDATION, load_vocabulary
 from ..shared.config import policy
 from ..shared.graph_facts import area_density, area_sizes, rating_range
 from ..shared.messages import response, wording
@@ -158,7 +158,15 @@ def _figures(places: list[dict[str, Any]]) -> dict[str, Any]:
     prices = [place["average_price"] for place in places if _number(place.get("average_price")) is not None]
     return {"average_rating": round(sum(rated) / len(rated), 1) if rated else None, "rated_places": len(rated),
             "median_reviews": _median_reviews(places),
-            "average_price": round(sum(prices) / len(prices), 1) if prices else None}
+            "average_price": round(sum(prices) / len(prices), 1) if prices else None, "priced_places": len(prices)}
+
+
+def _exact_figure(places: list[dict[str, Any]], ranked_by: str) -> tuple[float, int]:
+    minimum = settings()["rated_minimum_reviews"]
+    values = [_number(place.get("average_price")) for place in places] if ranked_by != "highest_rating" else \
+        [_number(place.get("average_rating")) for place in places if (place.get("review_count") or 0) >= minimum]
+    known = [value for value in values if value is not None]
+    return (sum(known) / len(known), len(known)) if known else (0.0, 0)
 
 
 # Most to least common.
@@ -348,7 +356,7 @@ def _codes(codes: list[str]) -> str:
 # None when the graph could not be read; ([], []) when a named area is unknown.
 def analyse(analysis: str, areas: list[str], timeout_seconds: float | None = None, *, mix_by: str = "type",
             category: str | None = None, competitor_ids: list[Any] | None = None, focus: list[str] | None = None,
-            cuisines: list[str] | None = None, by_number: bool = False, members: dict[str, set[Any]] | None = None,
+            cuisines: list[str] | None = None, ranked_by: str = "share", members: dict[str, set[Any]] | None = None,
             radius_m: float | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]] | None:
     found = execute_cypher(PLACES, {}, timeout_seconds=timeout_seconds, purpose="market mix")
     if found.status != "success":
@@ -366,7 +374,7 @@ def analyse(analysis: str, areas: list[str], timeout_seconds: float | None = Non
                   for name, ids in members.items()} if members is not None else None
         sizes = {name: len(ids) for name, ids in members.items()} if members is not None else \
             Counter(place["area_name"] for place in found.records)
-        found_areas = compare_areas(pool, mix_by, focus or [], category, timeout_seconds, areas, sizes, by_number,
+        found_areas = compare_areas(pool, mix_by, focus or [], category, timeout_seconds, areas, sizes, ranked_by,
                                     groups=groups)
         if found_areas is None:
             return None
@@ -803,10 +811,11 @@ def works_on_circles(analysis: str, mix_by: str) -> bool:
 # groups: the places around each named place, compared in place of the areas.
 def compare_areas(everyone: list[dict[str, Any]], mix_by: str, focus: list[str], category: str | None,
                   timeout_seconds: float | None = None, areas: list[str] | None = None,
-                  sizes: dict[str, int] | None = None, by_number: bool = False,
+                  sizes: dict[str, int] | None = None, ranked_by: str = "share",
                   groups: dict[str, list[dict[str, Any]]] | None = None
                   ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]] | None:
     minimum, limit = study_settings()["min_restaurants"], settings()["areas_compared"]
+    by_number, figure = ranked_by == "number", ranked_by in AREA_FIGURES
     by_area: dict[str, list[dict[str, Any]]] = dict(groups or {})
     for place in everyone if groups is None else []:
         by_area.setdefault(place["area_name"], []).append(place)
@@ -814,11 +823,11 @@ def compare_areas(everyone: list[dict[str, Any]], mix_by: str, focus: list[str],
     named = list(by_area) if groups is not None else named_areas(areas or [], list(sizes))
     # A count is fair to every area; a share needs enough places to mean something.
     eligible = {area: places for area, places in by_area.items()
-                if by_number or len(places) >= minimum or area in named}
+                if by_number or figure or len(places) >= minimum or area in named}
     totals = {"analysis": "compare_areas", "area_name": None, "mix_by": mix_by, "focus": focus,
               "category": category if category in RECOMMENDATION["categories"] else None,
               "pj_restaurants": len(everyone), "area_restaurants": len(everyone), "areas_left_out": [],
-              "min_restaurants": minimum, "by_number": by_number}
+              "min_restaurants": minimum, "by_number": by_number, "ranked_by": ranked_by}
     if mix_by == "nearby":
         kinds = [value.strip().lower() for value in focus]
         found = execute_cypher(NEARBY_BY_AREA, {"kinds": kinds}, timeout_seconds=timeout_seconds,
@@ -852,23 +861,41 @@ def compare_areas(everyone: list[dict[str, Any]], mix_by: str, focus: list[str],
         totals["focus"] = ["residents"]
     else:
         wanted = _focus_labels(mix_by, focus)
-        if not wanted:
+        if not wanted and not figure:
             return [], []
-        matching = lambda place: any(_same(value) in wanted for value in _values(place, mix_by))  # noqa: E731
+        matching = (lambda place: any(_same(value) in wanted for value in _values(place, mix_by))) if wanted \
+            else (lambda place: True)  # noqa: E731
         pj_matching = [place for place in everyone if matching(place)]
         if not pj_matching:
             return [], []
-        totals["pj_share_pct"] = _share(len(pj_matching), len(everyone))
+        if wanted and not figure:
+            totals["pj_share_pct"] = _share(len(pj_matching), len(everyone))
         rows = []
         for area, places in eligible.items():
             chosen = [place for place in places if matching(place)]
             rows.append({"group": area, "restaurants": len(places), "places": len(chosen),
-                         "share_pct": _share(len(chosen), len(places)), **_figures(chosen)})
-        rows.sort(key=lambda row: (-row["places"], -row["share_pct"], row["group"]) if by_number
-                  else (-row["share_pct"], -row["places"], row["group"]))
+                         "share_pct": _share(len(chosen), len(places)), **_figures(chosen),
+                         **({"_exact": _exact_figure(chosen, ranked_by)} if figure else {})})
+        if figure:
+            pj = _figures(pj_matching)
+            totals.update(pj_average_price=pj["average_price"], pj_average_rating=pj["average_rating"])
+            # No area at the minimum: small samples are ranked as a rough guide.
+            for averaged in (settings()["min_averaged_places"], settings()["small_sample_places"]):
+                kept = [row for row in rows if row["_exact"][1] >= averaged or (row["group"] in named and row["_exact"][1])]
+                if kept:
+                    break
+            rows = kept
+            totals.update(min_averaged=averaged, rough_average=averaged < settings()["min_averaged_places"])
+            sign = 1 if ranked_by == "lowest_price" else -1
+            rows.sort(key=lambda row: (sign * row["_exact"][0], -row["_exact"][1], row["group"]))
+        else:
+            rows.sort(key=lambda row: (-row["places"], -row["share_pct"], row["group"]) if by_number
+                      else (-row["share_pct"], -row["places"], row["group"]))
+        for row in rows:
+            row.pop("_exact", None)
         for rank, row in enumerate(rows, 1):
             row.update(rank=rank, named=row["group"] in named)
-        most = max((row["places"] for row in rows), default=0)
+        most = 0 if figure else max((row["places"] for row in rows), default=0)
         totals["most_places"] = [row["group"] for row in rows if most and row["places"] == most]
         rows = rows[:limit] + [row for row in rows[limit:] if row["named"] or row["group"] in totals["most_places"]]
         # Only cuisines are proper names.
