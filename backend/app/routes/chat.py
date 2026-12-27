@@ -413,6 +413,9 @@ def stream_message(
                         return
                     continue
                 if event is None:
+                    # A stop that came as the answer finished: the answer was dropped, so the stop is saved.
+                    if turn.stopped.is_set() and turn.claim("stopped"):
+                        yield json.dumps(await asyncio.to_thread(save_stopped), ensure_ascii=False, default=str) + "\n"
                     return
                 yield json.dumps(event, ensure_ascii=False, default=str) + "\n"
         finally:
