@@ -11,7 +11,7 @@ from pathlib import Path
 
 from ..shared.config import policy
 from ..shared.neo4j import execute_cypher
-from .coverage import OutsidePlace, short_area
+from .coverage import OutsidePlace, area_parts, short_area
 
 KNOWLEDGE = Path(__file__).resolve().parents[2] / "knowledge_graph"
 OSM_PATH = KNOWLEDGE / "osm_places.json"
@@ -74,8 +74,8 @@ def _boundaries() -> dict:
 
 
 def _area_names(name: str) -> list[str]:
-    code, _, rest = str(name).partition(" (")
-    return list(dict.fromkeys([name, code, *(part.strip() for part in rest.rstrip(")").split(",") if part.strip())]))
+    code, parts = area_parts(name)
+    return list(dict.fromkeys([name, code, *parts]))
 
 
 def _centre(rings: list) -> tuple[float, float]:

@@ -14,6 +14,7 @@ from .answer_checks import _checked_payload, _numbers
 from .answer_model import _model_answer
 from .analysis_method import market_method
 from .answer_prompts import ANALYST_INSTRUCTIONS, MIX_FORMAT
+from ..query_generation.coverage import area_parts
 from ..query_generation.cypher_generation import RECOMMENDATION
 from .market_mix import COMPARED, MANY_VALUES, NOT_KNOWN
 from .answer_text import _earlier_chat, _sentence, _text_of, _without_markers, advice_lines, area_label, area_title, clean_opening, lead_with
@@ -731,8 +732,8 @@ def _restates(sentence: str, rows: list[dict[str, Any]]) -> bool:
     compared = [row for row in rows if row.get("compared")]
 
     def names(row: dict[str, Any]) -> set[str]:
-        code, _, rest = _density_name(row).partition(" (")
-        return {code.casefold(), *(part.strip().casefold() for part in rest.rstrip(")").split(",") if part.strip())}
+        code, parts = area_parts(_density_name(row))
+        return {code.casefold(), *(part.casefold() for part in parts)}
 
     return bool(compared) and all(any(re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text) for name in names(row))
                                   for row in compared)

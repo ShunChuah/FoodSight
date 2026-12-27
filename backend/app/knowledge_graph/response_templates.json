@@ -94,6 +94,8 @@
   },
   "clarify": {
     "conflict": "One place can't be all of that. Which matters most to you?",
+    "price_choice": {"budget": "Cheap eats", "mid": "Mid-range", "premium": "Fancy places"},
+    "one_of_each": "One of each",
     "several_branches": "I found a few places with that name. Which one do you mean?",
     "vague_place": "Which {kind} do you mean?",
     "broad_area": "{place} covers a few neighbourhoods. Which one do you mean?",
@@ -193,6 +195,7 @@
       "chill": "a relaxed place to hang out",
       "aesthetic": "aesthetic decor",
       "quiet": "a quiet setting",
+      "lively": "a lively atmosphere",
       "nature": "greenery or a view",
       "study": "a good setting for work or study",
       "family": "a family-friendly setting",

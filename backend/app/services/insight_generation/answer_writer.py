@@ -15,7 +15,7 @@ from .answer_checks import _checked_payload, _numbers, supported_claims
 from .answer_evidence import _restaurant_evidence, asked_day
 from .answer_model import _model_answer
 from .answer_prompts import ANSWER_INSTRUCTIONS, CARD_FORMAT, COMPARE_FORMAT, LIST_FORMAT, NOT_CONFIRMED, NOTE_SHOWN
-from .answer_text import _earlier_chat, _without_markers, lead_with
+from .answer_text import _earlier_chat, _without_markers, area_label, lead_with
 from .graph_query import is_the_named_place, named_places
 from .mix_answer import mix_answer
 from .opening_hours import weekday_today
@@ -110,7 +110,9 @@ def _answer(user_query: str, retrieval: RetrievalResult, conversation_context: s
         status = "unsupported" if retrieval.status == "unsupported" else "fallback"
         return AnswerResult(status=status, text=retrieval.message or response("errors.retrieval"))
 
-    rows = [brand_view(row) for row in retrieval.records]
+    named = tuple(str(name) for name in retrieval.query_plan.intent.get("areas") or ())
+    rows = [{**row, "area_label": area_label(row["area"], named)} if row.get("area") else row
+            for row in map(brand_view, retrieval.records)]
     layout = answer_layout(retrieval)
     note_turn(layout=layout)
     if layout == "compare":

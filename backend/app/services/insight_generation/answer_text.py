@@ -1,6 +1,8 @@
 import re
 from typing import Any
 
+from ..query_generation.coverage import area_parts
+
 TIER_WORDS = {"budget": "budget", "mid": "mid-range", "upscale": "upscale", "luxury": "luxury"}
 
 
@@ -66,13 +68,18 @@ def _text_of(value: Any) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
-def area_label(area: Any) -> Any:
-    match = re.fullmatch(r"(.+?)\s*\((.+)\)", area) if isinstance(area, str) else None
-    if not match:
+# Shows the neighbourhood the user named, else the first.
+def area_label(area: Any, named: tuple[str, ...] = ()) -> Any:
+    if not isinstance(area, str) or " (" not in area:
         return area
-    code, first = match[1], match[2].split(",")[0].strip()
-    # A neighbourhood that only repeats the code ("Seksyen 16 (Seksyen 16 (Petaling Jaya))") adds nothing.
-    return code if first.casefold().startswith(code.casefold()) else f"{code} ({first})"
+    code, parts = area_parts(area)
+    wanted = {" ".join(name.split()).casefold() for name in named}
+    first = next((part for part in parts if part.casefold() in wanted), parts[0] if parts else None)
+    return f"{code} ({first})" if first else code
+
+
+def place_area(row: dict[str, Any]) -> Any:
+    return row.get("area_label") or area_label(row.get("area"))
 
 
 # At the start of a heading or table cell ("The 1 km around The Curve").

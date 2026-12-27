@@ -6,6 +6,7 @@ from collections import Counter
 from functools import lru_cache
 from typing import Any
 
+from ..query_generation.coverage import area_parts
 from ..query_generation.cypher_generation import load_vocabulary
 from ..query_generation.gazetteer import words
 from ..shared.config import policy
@@ -308,8 +309,8 @@ def named_areas(names: list[str], area_names: list[str]) -> list[str]:
     for name in names or []:
         wanted = _compact(str(name))
         matched = [area for area in area_names if wanted and (
-            wanted in (_compact(area.partition(" (")[0]), _compact(area))
-            or any(wanted == _compact(place) for place in area.partition(" (")[2].rstrip(")").split(",")))]
+            wanted in (_compact(area_parts(area)[0]), _compact(area))
+            or any(wanted == _compact(place) for place in area_parts(area)[1]))]
         found += matched or _by_words(str(name), area_names)
     return list(dict.fromkeys(found))
 
@@ -320,7 +321,7 @@ def _by_words(name: str, area_names: list[str]) -> list[str]:
     if not words:
         return []
     return [area for area in area_names if any(words <= set(re.findall(r"[a-z0-9]+", place.lower()))
-                                                for place in area.partition(" (")[2].rstrip(")").split(","))]
+                                                for place in area_parts(area)[1])]
 
 
 def _roles(order: list[dict[str, Any]], objective: str, named: bool,

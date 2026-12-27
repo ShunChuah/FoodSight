@@ -7,6 +7,7 @@ from functools import lru_cache
 from statistics import mean, median, quantiles
 from typing import Any
 
+from ..query_generation.coverage import area_parts
 from ..query_generation.cypher_generation import AREA_FIGURES, MIX_COLUMNS, RECOMMENDATION, load_vocabulary
 from ..shared.config import policy
 from ..shared.graph_facts import area_density, area_sizes, rating_range
@@ -560,7 +561,7 @@ def _combined(name: str, sections: list[dict[str, Any]], minimum: int) -> dict[s
 
 def _neighbourhood(name: str, sections: list[dict[str, Any]]) -> str:
     wanted = re.sub(r"[^a-z0-9]", "", name.lower())
-    places = [place.strip() for row in sections for place in row["group"].partition(" (")[2].rstrip(")").split(",")]
+    places = [place for row in sections for place in area_parts(row["group"])[1]]
     return next((place for place in places if re.sub(r"[^a-z0-9]", "", place.lower()) == wanted), name.title())
 
 

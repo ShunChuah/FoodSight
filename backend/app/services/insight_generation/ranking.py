@@ -171,6 +171,38 @@ def recommendation_intent(question: str, named: dict | None = None, cypher: str 
         own_review_floor=any(found[1] != DEFAULT_MIN_REVIEWS for found in REVIEW_FLOOR.finditer(cypher)))
 
 
+# Two wishes no one place can meet ("cheap and expensive", "quiet and lively"), as (kind, first, second).
+def clashing_wishes(named: dict | None) -> tuple[str, str, str] | None:
+    named = named if isinstance(named, dict) else {}
+    return _clashing_prices(named) or _clashing_moods(named)
+
+
+def _clashing_prices(named: dict) -> tuple[str, str, str] | None:
+    settings = _policy()
+    levels = [level for level in dict.fromkeys(("budget" if named.get("budget") is True else None,
+                                                named.get("price_position")))
+              if level in settings["price_positions"]]
+    if len(levels) < 2:
+        return None
+    bands = list(price_tiers())
+    first, second = ([bands.index(tier) for tier in settings["price_positions"][level]] for level in levels)
+    # This far apart, a place at one level has no fit for the other.
+    apart = min(abs(one - other) for one in first for other in second)
+    return ("price", levels[0], levels[1]) if apart >= settings["price_tier_steps"] else None
+
+
+def _clashing_moods(named: dict) -> tuple[str, str, str] | None:
+    wishes = _policy()["preferences"]
+    asked = [name for name in dict.fromkeys(named.get("preferences") or []) if name in wishes]
+    core = {name: {tag for tag, weight in wishes[name]["ambiance"].items() if weight >= 1} for name in asked}
+    against = {name: set(wishes[name].get("conflicts", {}).get("ambiance", [])) for name in asked}
+    for index, first in enumerate(asked):
+        for second in asked[index + 1:]:
+            if against[first] & core[second] and against[second] & core[first]:
+                return "mood", first, second
+    return None
+
+
 REQUIRED = re.compile(r"\b(?:only|must|need|needs|has to|have to)\b", re.IGNORECASE)
 
 

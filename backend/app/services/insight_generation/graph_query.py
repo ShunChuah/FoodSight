@@ -98,13 +98,14 @@ def query_graph(
     query_calls: list[int] | None = None,
     search_point: Where | None = None,
     saved_plan: QueryPlan | None = None,
+    answering: str = "",
 ) -> RetrievalResult:
     replies = replies if replies is not None else {}
     query_calls = query_calls if query_calls is not None else [0]
     named = place_resolution.named_place(named_place, deadline) if loosened_plan is None else None
     generate = _limited(partial(generate_cypher, user_query, conversation_context,
                                 search_point.context() if search_point else location_context, deadline=deadline,
-                                chat_state=chat_state,
+                                chat_state=chat_state, answering=answering,
                                 place_facts=place_resolution.question_facts(named_place, named)
                                 if loosened_plan is None else ""),
                        query_calls)
@@ -145,7 +146,8 @@ def query_graph(
                 generated = retry
     note_turn(outcome=OUTCOMES.get(generated.status, generated.status))
     if generated.status == "clarify":
-        return _ask(replies, clarification.from_model(generated.reply or "", generated.options))
+        return _ask(replies, clarification.from_model(generated.reply or "", generated.options, generated.intent,
+                                                      generated.business))
     if generated.status == "explain":
         # An explanation is for food and drink: one the model marks as about neither ("Who is Obama?") is out of scope.
         # The model's judgement alone is not enough: an explanation full of food words is kept.

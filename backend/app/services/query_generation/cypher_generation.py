@@ -4,7 +4,7 @@
 import json
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from time import perf_counter
@@ -343,6 +343,9 @@ class CypherResult:
     areas: tuple[str, ...] = ()
     places: tuple[tuple[str, ...], ...] = ()
     near: tuple[str, ...] = ()
+    business: bool = False
+    # The model's wishes behind a clarifying question, so the app can word a clash itself.
+    intent: dict = field(default_factory=dict)
 
 
 # Prompt files are read once per process: restart the backend after editing them.
@@ -689,6 +692,7 @@ def question_prompt(
     may_clarify: bool = True,
     chat_state: str = "",
     place_facts: str = "",
+    answering: str = "",
 ) -> str:
     parts = []
     if conversation_context and conversation_context != "No previous conversation.":
@@ -719,7 +723,12 @@ def question_prompt(
     if place_facts:
         parts.append(place_facts)
     parts.append(f"Today is {WEEKDAY_NAMES[opening_hours.now_local().weekday()].capitalize()}.")
-    parts.append(f"Latest question (answer this one; whatever it says replaces anything earlier): {question}")
+    if answering:
+        # A reply to our question refines the request, not replaces it.
+        parts.append(f"Latest question: {answering}\nThe user's reply to your question about it (apply it to that "
+                     f"question and keep everything else it asks, unless the reply asks something new): {question}")
+    else:
+        parts.append(f"Latest question (answer this one; whatever it says replaces anything earlier): {question}")
     if not may_clarify:
         parts.append(NO_SECOND_QUESTION)
     parts.append(TITLE_RULE if want_title else NO_TITLE_RULE)
@@ -741,10 +750,11 @@ def generate_cypher(
     may_clarify: bool = True,
     chat_state: str = "",
     place_facts: str = "",
+    answering: str = "",
 ) -> CypherResult:
     started_at = perf_counter()
     result = _generate(question, conversation_context, location_context, deadline, previous, want_title, may_clarify,
-                       chat_state, place_facts)
+                       chat_state, place_facts, answering)
     log_timing("cypher.generation", started_at, status=result.status, retry=bool(previous))
     return result
 
@@ -753,9 +763,9 @@ CACHED_STATUSES = ("success", "clarify", "explain", "cannot_answer")
 
 
 def _generate(question, conversation_context, location_context, deadline, previous, want_title,
-              may_clarify=True, chat_state="", place_facts="") -> CypherResult:
+              may_clarify=True, chat_state="", place_facts="", answering="") -> CypherResult:
     prompt = question_prompt(question, conversation_context, location_context, previous, want_title, may_clarify,
-                             chat_state, place_facts)
+                             chat_state, place_facts, answering)
     # Only first attempts are cached: a retry's prompt carries the rejected query.
     raw = QUERY_REPLIES.get(prompt, want_title) if not previous else None
     if raw is None:
@@ -815,7 +825,9 @@ def _read_reply(raw, question, conversation_context, location_context, want_titl
         action = "query"
     food = payload.get("food_or_drink") is not False
     if action == "clarify" and reply and len(options) >= 2:
-        return CypherResult("clarify", reply=reply, options=options, chat_title=title)
+        wishes = normalised_intent(payload["intent"]) if isinstance(payload.get("intent"), dict) else {}
+        return CypherResult("clarify", reply=reply, options=options, chat_title=title,
+                            business=payload.get("business") is True, intent=wishes)
     if action == "explain" and reply:
         return CypherResult("explain", reply=reply, chat_title=title, food=food)
     if action != "query" or not payload["cypher"].strip():

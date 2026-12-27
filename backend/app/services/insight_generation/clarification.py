@@ -7,9 +7,10 @@ from typing import Any
 
 from ...contracts import QueryPlan
 from ..shared.config import policy
-from ..shared.messages import response
+from ..shared.messages import response, wording
 from ..shared.neo4j import execute_cypher
-from ..query_generation.coverage import area_choices, coverage_reply, position_lead, short_area
+from . import ranking
+from ..query_generation.coverage import area_choices, area_parts, coverage_reply, position_lead, short_area
 from ..query_generation.cypher_generation import NEAR_KINDS, landmarks, searched_around, whole_city
 from ..query_generation.gazetteer import areas_named, known_area, likely_areas, outside_place
 from .graph_reads import _area_parameters, _query_time
@@ -59,8 +60,21 @@ def picked(pending: dict | None, reply: str) -> dict | None:
 # The checks that need no search results, cheapest and most certain first.
 def before_search(plan: QueryPlan, has_position: bool, deadline: float | None,
                   question: str = "") -> Clarification | None:
-    return unnamed_landmark(plan, has_position, deadline, question) or shortened_name(plan, deadline) \
-        or broad_area(plan, has_position, deadline)
+    return clashing_wishes(plan.intent, plan.business) or unnamed_landmark(plan, has_position, deadline, question) \
+        or shortened_name(plan, deadline) or broad_area(plan, has_position, deadline)
+
+
+def clashing_wishes(intent: dict, business: bool = False) -> Clarification | None:
+    if business or intent.get("analysis", "none") != "none":
+        return None
+    clash = ranking.clashing_wishes(intent)
+    if not clash:
+        return None
+    kind, *wishes = clash
+    labels = wording("clarify")["price_choice"] if kind == "price" else wording("wishes")["labels"]
+    options = tuple(labels[wish][:1].upper() + labels[wish][1:] for wish in wishes)
+    return Clarification(AMBIGUOUS, f"{kind} clash", response("clarify.conflict"),
+                         (*options, response("clarify.one_of_each")))
 
 
 def after_search(rows: list[dict[str, Any]], deadline: float | None) -> Clarification | None:
@@ -74,8 +88,10 @@ def after_empty(plan: QueryPlan, question: str, conversation_context: str,
         or missing_place(plan, False, deadline) or unknown_area(plan, question, conversation_context, deadline)
 
 
-def from_model(question: str, options: tuple[str, ...]) -> Clarification:
-    return Clarification(UNCLEAR, "query model", question, tuple(options))
+# A clash the app can see is asked in its own words, whoever spotted it.
+def from_model(question: str, options: tuple[str, ...], intent: dict | None = None,
+               business: bool = False) -> Clarification:
+    return clashing_wishes(intent or {}, business) or Clarification(UNCLEAR, "query model", question, tuple(options))
 
 
 def area_instead_of_position() -> Clarification:
@@ -193,7 +209,7 @@ RETURN count(*) AS places
 
 
 def _compact(word: str) -> str:
-    return word.lower().replace("'", "").replace("’", "").replace(" ", "")
+    return _compact_words(word).replace(" ", "")
 
 
 def _places_called(words: list[str], deadline: float | None) -> int | None:
@@ -358,11 +374,11 @@ def broad_area(plan: QueryPlan, has_position: bool, deadline: float | None) -> C
         areas: dict[str, set[str]] = {}
         for row in rows:
             area = str(row.get("area") or "")
-            code, _, inside = area.partition(" (")
+            code, parts = area_parts(area)
             if asked <= set(_words(code)):
                 places = {}
                 break
-            for name in (part.strip() for part in inside.rstrip(")").split(",")):
+            for name in parts:
                 if asked and asked <= set(_words(name)):
                     places[name] = places.get(name, 0) + (row.get("restaurants") or 0)
                     areas.setdefault(name, set()).add(area)
