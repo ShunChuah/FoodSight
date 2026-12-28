@@ -27,6 +27,7 @@ import {
 import { fetchThemePreference, saveThemePreference } from "../api/preferencesApi";
 import { useTheme } from "../context/ThemeContext.jsx";
 import { nextStage } from "../services/processingSteps";
+import { failureFor, sendFailure } from "../services/submitChatQuery";
 import Notice from "../components/Notice";
 import "../styles/dashboard.css";
 
@@ -73,6 +74,7 @@ function DashboardPage() {
   const [processingStage, setProcessingStage] = useState(null);
   const [retryingMessageId, setRetryingMessageId] = useState(null);
   const [isStopping, setIsStopping] = useState(false);
+  const [failedSend, setFailedSend] = useState(null);
   const [chatLoadFailed, setChatLoadFailed] = useState(false);
   const [chatLoadAttempt, setChatLoadAttempt] = useState(0);
   const [notice, setNotice] = useState("");
@@ -255,17 +257,16 @@ function DashboardPage() {
       replaceChat(savedChat);
       setSelectedChatId(savedChat.id);
     } catch (error) {
-      // Stopped by the user: the server saves nothing, so the chat stays as it was.
-      if (controller.signal.aborted) {
-        // A new chat made just for this question would be left empty, so it goes too.
-        if (chatId !== null && chatId === draftChatIdRef.current) {
-          setChats((prevChats) => prevChats.filter((chat) => chat.id !== chatId));
-          setSelectedChatId(null);
-          deleteChatHistory(chatId).catch((deleteError) => console.error("Failed to remove the empty chat", deleteError));
-        }
-        return;
+      // A new chat made just for this question would be left empty, so it goes too.
+      const started = Boolean(stopRef.current?.turnId);
+      if (!started && chatId !== null && chatId === draftChatIdRef.current) {
+        setChats((prevChats) => prevChats.filter((chat) => chat.id !== chatId));
+        setSelectedChatId(null);
+        deleteChatHistory(chatId).catch((deleteError) => console.error("Failed to remove the empty chat", deleteError));
       }
+      if (controller.signal.aborted) return;
       console.error("Failed to save chat message", error);
+      setFailedSend(sendFailure(query, error, chatId, started ? null : draftChatIdRef.current));
       throw error;
     } finally {
       stopRef.current = null;
@@ -346,12 +347,14 @@ function DashboardPage() {
   };
 
   const handleNewChat = () => {
+    setFailedSend(null);
     setSelectedChatId(null);
     setMainView("chat");
   };
 
   const handleSelectChat = (chatId) => {
     setOpenFailedId(null);
+    setFailedSend(null);
     setSelectedChatId(chatId);
     setMainView("chat");
   };
@@ -486,6 +489,8 @@ function DashboardPage() {
           selectedChat={selectedChat}
           onPrepareQuery={handlePrepareQuery}
           onSendQuery={handleSendQuery}
+          failedSend={failureFor(failedSend, selectedChatId)}
+          onClearFailedSend={() => setFailedSend(null)}
           isSending={isSending}
           darkMode={darkMode}
           showGraphEvidence={showGraphEvidence}
