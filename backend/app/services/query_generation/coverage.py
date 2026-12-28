@@ -97,9 +97,16 @@ def join_all(names: tuple[str, ...]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
+# "PJU 5 (Kota Damansara, Sierra Damansara)" -> ("PJU 5", ["Kota Damansara", "Sierra Damansara"]).
+# A neighbourhood that only repeats the code ("Seksyen 16 (Seksyen 16 (Petaling Jaya))") is left out.
+def area_parts(area: str) -> tuple[str, list[str]]:
+    code, _, inside = str(area).partition(" (")
+    inside = inside[:-1] if inside.endswith(")") else inside
+    parts = [part.strip() for part in inside.split(",") if part.strip()]
+    return code, [part for part in parts if not part.casefold().startswith(code.casefold())]
+
+
 # "PJU 5 (Kota Damansara, Sierra Damansara)" reads as "Kota Damansara"; a bare code such as "SS 2" stays.
 def short_area(area: str) -> str:
-    code, _, places = area.partition(" (")
-    first = (places[:-1] if places.endswith(")") else places).split(",")[0].strip()
-    # A neighbourhood that only repeats the code ("Seksyen 16 (Seksyen 16 (Petaling Jaya))") is the code itself.
-    return first if first and not first.casefold().startswith(code.casefold()) else code
+    code, parts = area_parts(area)
+    return parts[0] if parts else code

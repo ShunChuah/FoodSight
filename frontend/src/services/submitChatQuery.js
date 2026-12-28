@@ -106,3 +106,11 @@ export function sendErrorText(error) {
   const detail = error?.response?.data?.detail;
   return error?.response?.status === 429 && typeof detail === "string" ? detail : SEND_FAILED;
 }
+
+export function sendFailure(query, error, chatId, draftChatId) {
+  return { chatId: chatId === draftChatId ? null : chatId, query, message: sendErrorText(error) };
+}
+
+export function failureFor(failedSend, chatId) {
+  return failedSend?.chatId === (chatId ?? null) ? failedSend : null;
+}

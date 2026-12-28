@@ -80,6 +80,14 @@ def generate_assistant_response(
     return turn
 
 
+# The request our last question was about, if this message answers it.
+def _question_answered(messages: list[dict[str, str]], pending: dict | None) -> str:
+    if not (pending and pending.get("options")) or len(messages) < 3:
+        return ""
+    asked, before = messages[-2], messages[-3]
+    return before["content"] if asked["role"] == "assistant" and before["role"] == "user" else ""
+
+
 def _respond(user_query, messages, location_context, location_permission_denied, preflight_decision, deadline,
              title_needed, chat_state, on_answer, pending_question=NOT_RECORDED) -> AssistantTurn:
     started_at = perf_counter()
@@ -127,6 +135,7 @@ def _respond(user_query, messages, location_context, location_permission_denied,
         saved = None if point.kept else saved_plan(pending)
     replies: dict = {}
     result = query_graph(user_query, conversation_context, location_context, deadline=deadline,
+                         answering=_question_answered(messages, pending),
                          replies=replies, want_title=title_needed, may_clarify=may_clarify, picked=picked,
                          chat_state=state_text, shown=shown_places(chat_state) if state_text else (),
                          named_place=place, search_point=point, saved_plan=saved)

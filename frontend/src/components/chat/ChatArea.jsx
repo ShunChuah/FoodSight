@@ -8,7 +8,7 @@ import ChatSkeleton from "./ChatSkeleton";
 import ErrorBoundary from "../ErrorBoundary";
 import UserQuestionBubble from "./UserQuestionBubble";
 import AIExplanationPanel from "../explanation/AIExplanationPanel";
-import { prefetchLocation, sendErrorText, submitChatQuery } from "../../services/submitChatQuery";
+import { prefetchLocation, submitChatQuery } from "../../services/submitChatQuery";
 import { detailTabs, isGraphPending } from "../../services/detailsPresentation";
 import { hasMapView } from "../../services/mapPresentation";
 import { answerPlaces } from "../../services/mapPlaces";
@@ -24,6 +24,9 @@ function ChatArea({
   selectedChat,
   onPrepareQuery,
   onSendQuery,
+  // A message that could not be sent at all: its question and why, shown with Try again.
+  failedSend = null,
+  onClearFailedSend,
   isSending = false,
   darkMode = false,
   showGraphEvidence = true,
@@ -45,8 +48,6 @@ function ChatArea({
     (message) =>
       message.type === "user" && message.text.trim() === pendingQuery.trim(),
   );
-  // A message that could not be sent at all: its question and why, with Try again.
-  const [failedSend, setFailedSend] = useState(null);
   const opening = chatLoading || chatLoadFailed;
   const showWelcome =
     !opening && !hasPendingQuery && !failedSend && (!selectedChat || messages.length === 0);
@@ -147,12 +148,11 @@ function ChatArea({
     // A new question quiets the voice: an answer read aloud can resume later, and the tour pauses.
     narrator.interrupt();
     submissionInFlight.current = true;
-    setFailedSend(null);
+    onClearFailedSend?.();
     try {
       await submitChatQuery(query, { prepare: onPrepareQuery, send: onSendQuery });
       return true;
-    } catch (error) {
-      setFailedSend({ query, message: sendErrorText(error) });
+    } catch {
       return false;
     } finally {
       submissionInFlight.current = false;
@@ -166,7 +166,7 @@ function ChatArea({
       // Not sent: the failed answer comes back with its own Try again, not a second copy of the question.
       if (!sent) {
         onRetryQuery?.(null);
-        setFailedSend(null);
+        onClearFailedSend?.();
       }
     });
   };

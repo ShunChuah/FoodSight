@@ -2,12 +2,12 @@ import re
 from typing import Any
 
 from ..query_generation.cypher_generation import load_vocabulary
-from .answer_text import _and, area_label
+from .answer_text import _and, place_area
 from .presentation import distance_phrase, hours_label, money_label
 
 
 def _heading(row: dict[str, Any]) -> str:
-    return f"**{row['restaurant_name']}**" + (f" – {area_label(row['area'])}" if row.get("area") else "")
+    return f"**{row['restaurant_name']}**" + (f" – {place_area(row)}" if row.get("area") else "")
 
 
 CARD_SECTIONS = ("Restaurant highlights", "Opening hours", "Dining options", "Location and contact")

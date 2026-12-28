@@ -5,7 +5,7 @@ from typing import Any
 from ..query_generation.coverage import short_area
 from ..shared.messages import response, wording
 from .answer_prompts import CARD_FIELDS
-from .answer_text import _sentence, _without_markers, _without_technical, area_label, clean_opening
+from .answer_text import _sentence, _without_markers, _without_technical, area_label, clean_opening, place_area
 from .presentation import distance_phrase, hours_label, money_label
 from .restaurant_card import _profile_card
 
@@ -175,7 +175,7 @@ def _labelled(label: str, text: str, rows: list[dict[str, Any]] = ()) -> str:
 
 
 def _compare_entry(row: dict[str, Any], best_for: str | None) -> str:
-    area = area_label(row.get("area"))
+    area = place_area(row)
     lines = [f"**{row['restaurant_name']}" + (f" — {area}" if area else "") + "**"
              + (f" *(most-reviewed of {row['most_reviewed_branch']} branches found)*"
                 if row.get("most_reviewed_branch") else "")
@@ -198,7 +198,7 @@ def _compare_entry(row: dict[str, Any], best_for: str | None) -> str:
 
 
 def _list_entry(row: dict[str, Any], description: str | None) -> str:
-    area = area_label(row.get("area"))
+    area = place_area(row)
     label = f"{row['restaurant_name']} — {area}" if area else row["restaurant_name"]
     label += " (alternative pick)." if row.get("alternative") else "."
     text = _sentence(description) if description and description.strip() else _fact_sentence(row)
