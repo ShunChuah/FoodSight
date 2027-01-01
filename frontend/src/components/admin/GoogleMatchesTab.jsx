@@ -98,7 +98,7 @@ function DecisionPanel({ item, note, onNote, pin, onPin, busy, onDecide, onUndo 
         <div className="flex flex-col gap-3">
           <div className="flex gap-2">
             <TextInput className="min-w-0 flex-1" value={note} maxLength={300} onChange={(event) => onNote(event.target.value)}
-              placeholder="Note (optional): why you decided, e.g. same shop, checked on Google Maps" />
+              placeholder="Note (optional): why you decided, e.g. checked on Google Maps" />
             <ActionButton className="shrink-0" tone="primary" disabled={busy} onClick={() => onDecide(true)}
               title="The restaurant gets this Google place's details, rating and reviews">
               <Check /> Same place

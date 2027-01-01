@@ -41,3 +41,9 @@ html {
     height: calc(var(--icon, 24) * var(--px));
   }
 }
+
+/* The admin pages keep the height-based sizing; every other page scales with the window width. */
+html:has(.admin-page) {
+  --px: 1px;
+  font-size: clamp(9px, 1.8vh, 16px);
+}
